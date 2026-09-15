@@ -1,0 +1,49 @@
+[project]
+name = "engineering-review-board"
+version = "0.1.0"
+description = "AI-powered engineering review system for software repositories"
+readme = "README.md"
+requires-python = ">=3.13"
+license = { text = "MIT" }
+dependencies = [
+    "pydantic>=2.11,<3",
+    "typer>=0.16,<1",
+    "rich>=14,<15",
+]
+
+[project.scripts]
+erb = "erb.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4,<9",
+    "pytest-cov>=6,<7",
+    "ruff>=0.12,<1",
+]
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "I",
+    "B",
+    "UP",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
