@@ -1,0 +1,46 @@
+from abc import ABC, abstractmethod
+
+from pydantic import BaseModel, Field
+
+from erb.core.finding import Finding
+
+
+class AgentResult(BaseModel):
+    agent_name: str
+    summary: str
+
+    score: float = Field(ge=0.0, le=5.0)
+
+    strengths: list[str] = Field(default_factory=list)
+    findings: list[Finding] = Field(default_factory=list)
+
+    limitations: list[str] = Field(default_factory=list)
+
+
+class AgentContext(BaseModel):
+    repository_path: str
+    repository_name: str
+
+    languages: list[str] = Field(default_factory=list)
+    frameworks: list[str] = Field(default_factory=list)
+
+    files: list[str] = Field(default_factory=list)
+
+    metadata: dict[str, object] = Field(default_factory=dict)
+
+
+class Agent(ABC):
+    """Base contract for every engineering review agent."""
+
+    name: str
+    description: str
+
+    @abstractmethod
+    def should_run(self, context: AgentContext) -> bool:
+        """Determine whether this agent applies to the repository."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def run(self, context: AgentContext) -> AgentResult:
+        """Execute the review."""
+        raise NotImplementedError
