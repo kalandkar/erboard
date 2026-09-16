@@ -1,0 +1,68 @@
+from pathlib import Path
+
+from erb.repository.dependencies import detect_dependency_manifests
+from erb.repository.documentation import detect_documentation
+from erb.repository.frameworks import detect_frameworks
+from erb.repository.git import collect_git_metadata
+from erb.repository.infrastructure import detect_ci, detect_infrastructure
+from erb.repository.intelligence import RepositoryIntelligence
+from erb.repository.languages import detect_languages
+from erb.repository.scanner import RepositoryScanner
+from erb.repository.statistics import collect_file_statistics
+from erb.repository.tests import detect_test_files
+
+
+class RepositoryAnalyzer:
+    def __init__(self, repository_path: Path) -> None:
+        self.repository_path = repository_path.resolve()
+
+    def analyze(self) -> RepositoryIntelligence:
+        scanner = RepositoryScanner(self.repository_path)
+
+        files = scanner.relative_files()
+
+        languages = detect_languages(files)
+        frameworks = detect_frameworks(files)
+
+        manifests, package_managers = detect_dependency_manifests(
+            files,
+        )
+
+        infrastructure = detect_infrastructure(files)
+        ci = detect_ci(files)
+        documentation = detect_documentation(files)
+        test_files = detect_test_files(files)
+
+        statistics = collect_file_statistics(
+            self.repository_path,
+            files,
+        )
+
+        git_metadata = collect_git_metadata(
+            self.repository_path,
+        )
+
+        characteristics = {
+            "has_tests": bool(test_files),
+            "has_documentation": bool(documentation),
+            "has_ci": bool(ci),
+            "has_infrastructure": bool(infrastructure),
+            "has_git": bool(git_metadata.get("is_git_repository")),
+        }
+
+        return RepositoryIntelligence(
+            repository_path=str(self.repository_path),
+            repository_name=self.repository_path.name,
+            files=files,
+            languages=languages,
+            frameworks=frameworks,
+            package_managers=package_managers,
+            dependency_manifests=manifests,
+            infrastructure_files=infrastructure,
+            ci_files=ci,
+            documentation_files=documentation,
+            test_files=test_files,
+            statistics=statistics,
+            git=git_metadata,
+            characteristics=characteristics,
+        )
