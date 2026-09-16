@@ -4,6 +4,7 @@ import typer
 from rich.console import Console
 from rich.json import JSON
 
+from erb.evidence.selector import EvidenceSelector
 from erb.repository.analyzer import RepositoryAnalyzer
 
 app = typer.Typer(
@@ -53,6 +54,31 @@ def analyze(
     console.print(
         JSON(
             intelligence.model_dump_json(
+                indent=2,
+            )
+        )
+    )
+
+
+@app.command()
+def evidence(
+    repository: Path = REPOSITORY_ARGUMENT,
+) -> None:
+    """Display selected repository evidence."""
+
+    intelligence = RepositoryAnalyzer(
+        repository,
+    ).analyze()
+
+    context = EvidenceSelector(
+        repository,
+    ).select(
+        intelligence,
+    )
+
+    console.print(
+        JSON(
+            context.model_dump_json(
                 indent=2,
             )
         )
