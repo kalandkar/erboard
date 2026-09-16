@@ -22,7 +22,10 @@ class RepositoryAnalyzer:
         files = scanner.relative_files()
 
         languages = detect_languages(files)
-        frameworks = detect_frameworks(files)
+        frameworks = detect_frameworks(
+            self.repository_path,
+            files,
+        )
 
         manifests, package_managers = detect_dependency_manifests(
             files,
