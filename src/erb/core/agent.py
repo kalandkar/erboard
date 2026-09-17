@@ -9,7 +9,11 @@ class AgentResult(BaseModel):
     agent_name: str
     summary: str
 
-    score: float = Field(ge=0.0, le=5.0)
+    score: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=5.0,
+    )
 
     strengths: list[str] = Field(default_factory=list)
     findings: list[Finding] = Field(default_factory=list)

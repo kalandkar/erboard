@@ -1,5 +1,11 @@
+from typing import TypeVar
+
+from pydantic import BaseModel
+
 from erb.llm.models import LLMRequest, LLMResponse
 from erb.llm.provider import LLMProviderClient
+
+T = TypeVar("T", bound=BaseModel)
 
 
 class LLMService:
@@ -17,4 +23,17 @@ class LLMService:
     ) -> LLMResponse:
         return self.provider.generate(
             request,
+        )
+
+    def generate_structured(
+        self,
+        request: LLMRequest,
+        output_model: type[T],
+    ) -> T:
+        response = self.generate(
+            request,
+        )
+
+        return output_model.model_validate_json(
+            response.content,
         )
