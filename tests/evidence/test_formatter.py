@@ -1,0 +1,75 @@
+from erb.evidence.formatter import EvidenceFormatter
+from erb.evidence.models import (
+    EvidenceContext,
+    EvidenceItem,
+    EvidenceType,
+)
+
+
+def test_formatter_includes_repository_metadata() -> None:
+    context = EvidenceContext(
+        repository_name="example",
+        repository_path="/tmp/example",
+        items=[],
+        total_items=0,
+        total_characters=0,
+    )
+
+    result = EvidenceFormatter().format(
+        context,
+    )
+
+    assert "## Repository" in result
+    assert "Name: example" in result
+    assert "Evidence items: 0" in result
+
+
+def test_formatter_includes_evidence_content() -> None:
+    context = EvidenceContext(
+        repository_name="example",
+        repository_path="/tmp/example",
+        items=[
+            EvidenceItem(
+                path="package.json",
+                evidence_type=EvidenceType.DEPENDENCY,
+                content='{"dependencies": {}}',
+                relevance=1.0,
+                reason="Dependency manifest.",
+            )
+        ],
+        total_items=1,
+        total_characters=22,
+    )
+
+    result = EvidenceFormatter().format(
+        context,
+    )
+
+    assert "Path: package.json" in result
+    assert "Type: dependency" in result
+    assert "Dependency manifest." in result
+    assert '{"dependencies": {}}' in result
+
+
+def test_formatter_marks_omitted_content() -> None:
+    context = EvidenceContext(
+        repository_name="example",
+        repository_path="/tmp/example",
+        items=[
+            EvidenceItem(
+                path="large.py",
+                evidence_type=EvidenceType.SOURCE,
+                content=None,
+                relevance=0.5,
+                reason="File exceeds size limit.",
+            )
+        ],
+        total_items=1,
+        total_characters=0,
+    )
+
+    result = EvidenceFormatter().format(
+        context,
+    )
+
+    assert "Content: [omitted]" in result
