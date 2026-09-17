@@ -1,0 +1,63 @@
+import pytest
+
+from erb.llm.errors import (
+    LLMConfigurationError,
+    LLMResponseError,
+)
+from erb.llm.gemini import GeminiProvider
+from erb.llm.models import (
+    LLMMessage,
+    LLMMessageRole,
+    LLMRequest,
+)
+
+
+def test_gemini_requires_api_key() -> None:
+    with pytest.raises(
+        LLMConfigurationError,
+        match="ERB_GEMINI_API_KEY",
+    ):
+        GeminiProvider(
+            api_key=None,
+        )
+
+
+def test_gemini_message_split() -> None:
+    request = LLMRequest(
+        messages=[
+            LLMMessage(
+                role=LLMMessageRole.SYSTEM,
+                content="You are an engineer.",
+            ),
+            LLMMessage(
+                role=LLMMessageRole.USER,
+                content="Analyze this repository.",
+            ),
+        ],
+        model="test-model",
+    )
+
+    system, user = GeminiProvider._split_messages(
+        request,
+    )
+
+    assert system == "You are an engineer."
+    assert user == "Analyze this repository."
+
+
+def test_gemini_requires_user_message() -> None:
+    request = LLMRequest(
+        messages=[
+            LLMMessage(
+                role=LLMMessageRole.SYSTEM,
+                content="System only.",
+            ),
+        ],
+        model="test-model",
+    )
+
+    with pytest.raises(
+        LLMResponseError,
+        match="at least one user message",
+    ):
+        GeminiProvider._split_messages(request)

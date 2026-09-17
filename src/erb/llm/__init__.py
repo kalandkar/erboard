@@ -1,3 +1,10 @@
+from erb.llm.config import LLMConfig
+from erb.llm.errors import (
+    LLMConfigurationError,
+    LLMError,
+    LLMProviderError,
+    LLMResponseError,
+)
 from erb.llm.models import (
     LLMMessage,
     LLMMessageRole,
@@ -10,12 +17,17 @@ from erb.llm.provider import LLMProviderClient
 from erb.llm.service import LLMService
 
 __all__ = [
+    "LLMConfigurationError",
+    "LLMConfig",
+    "LLMError",
     "LLMMessage",
     "LLMMessageRole",
     "LLMProvider",
     "LLMProviderClient",
+    "LLMProviderError",
     "LLMRequest",
     "LLMResponse",
+    "LLMResponseError",
     "LLMService",
     "LLMUsage",
 ]
