@@ -4,7 +4,12 @@ import typer
 from rich.console import Console
 from rich.json import JSON
 
+from erb.agents.repository_analyst.agent import (
+    RepositoryAnalystAgent,
+)
+from erb.core.agent import AgentContext
 from erb.evidence.selector import EvidenceSelector
+from erb.llm.runtime import create_llm_service
 from erb.repository.analyzer import RepositoryAnalyzer
 
 app = typer.Typer(
@@ -79,6 +84,53 @@ def evidence(
     console.print(
         JSON(
             context.model_dump_json(
+                indent=2,
+            )
+        )
+    )
+
+
+@app.command()
+def review(
+    repository: Path = REPOSITORY_ARGUMENT,
+) -> None:
+    """Run an AI engineering review."""
+
+    intelligence = RepositoryAnalyzer(
+        repository,
+    ).analyze()
+
+    context = AgentContext(
+        repository_path=str(repository.resolve()),
+        repository_name=intelligence.repository_name,
+        languages=intelligence.languages,
+        frameworks=intelligence.frameworks,
+        files=intelligence.files,
+        metadata={
+            "package_managers": intelligence.package_managers,
+            "dependency_manifests": (intelligence.dependency_manifests),
+            "infrastructure_files": (intelligence.infrastructure_files),
+            "ci_files": intelligence.ci_files,
+            "documentation_files": (intelligence.documentation_files),
+            "test_files": intelligence.test_files,
+            "characteristics": intelligence.characteristics,
+        },
+    )
+
+    agent = RepositoryAnalystAgent(
+        create_llm_service(),
+    )
+
+    if not agent.should_run(context):
+        raise typer.BadParameter("Repository contains no reviewable files.")
+
+    result = agent.run(
+        context,
+    )
+
+    console.print(
+        JSON(
+            result.model_dump_json(
                 indent=2,
             )
         )

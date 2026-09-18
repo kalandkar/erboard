@@ -30,8 +30,14 @@ class LLMService:
         request: LLMRequest,
         output_model: type[T],
     ) -> T:
+        structured_request = request.model_copy(
+            update={
+                "response_schema": output_model.model_json_schema(),
+            }
+        )
+
         response = self.generate(
-            request,
+            structured_request,
         )
 
         return output_model.model_validate_json(

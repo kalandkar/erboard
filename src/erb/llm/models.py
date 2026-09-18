@@ -22,10 +22,10 @@ class LLMMessage(BaseModel):
 class LLMRequest(BaseModel):
     messages: list[LLMMessage]
 
-    model: str
+    model: str | None = None
 
-    temperature: float = Field(
-        default=0.0,
+    temperature: float | None = Field(
+        default=None,
         ge=0.0,
         le=2.0,
     )
@@ -34,6 +34,8 @@ class LLMRequest(BaseModel):
         default=None,
         gt=0,
     )
+
+    response_schema: dict[str, object] | None = None
 
 
 class LLMUsage(BaseModel):

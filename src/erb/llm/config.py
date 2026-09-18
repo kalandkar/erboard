@@ -1,13 +1,14 @@
 import os
 
+from dotenv import load_dotenv
 from pydantic import BaseModel, Field
+
+load_dotenv()
 
 
 class LLMConfig(BaseModel):
     provider: str = "gemini"
-
-    model: str = "gemini-3.1-flash-lite"
-
+    model: str = "gemini-2.5-flash"
     gemini_api_key: str | None = None
 
     temperature: float = Field(
@@ -30,7 +31,7 @@ class LLMConfig(BaseModel):
             ),
             model=os.getenv(
                 "ERB_LLM_MODEL",
-                "gemini-2.5-flash",
+                "gemini-3.1-flash",
             ),
             gemini_api_key=os.getenv(
                 "ERB_GEMINI_API_KEY",

@@ -26,7 +26,7 @@ def test_llm_request_is_valid() -> None:
 
     assert request.model == "test-model"
     assert len(request.messages) == 2
-    assert request.temperature == 0.0
+    assert request.temperature is None
 
 
 def test_llm_request_rejects_invalid_temperature() -> None:

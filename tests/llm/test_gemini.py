@@ -19,6 +19,7 @@ def test_gemini_requires_api_key() -> None:
     ):
         GeminiProvider(
             api_key=None,
+            model="gemini-3.1-flash-lite",
         )
 
 

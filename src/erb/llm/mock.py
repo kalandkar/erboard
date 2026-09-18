@@ -12,8 +12,10 @@ class MockLLMProvider(LLMProviderClient):
     def __init__(
         self,
         response: str = "Mock LLM response.",
+        model: str = "mock-model",
     ) -> None:
         self.response = response
+        self.model = model
 
     def generate(
         self,
@@ -21,6 +23,6 @@ class MockLLMProvider(LLMProviderClient):
     ) -> LLMResponse:
         return LLMResponse(
             content=self.response,
-            model=request.model,
+            model=request.model or self.model,
             provider=LLMProvider.OLLAMA,
         )

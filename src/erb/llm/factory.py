@@ -10,6 +10,7 @@ def create_llm_provider(
     if config.provider == "gemini":
         return GeminiProvider(
             api_key=config.gemini_api_key,
+            model=config.model,
         )
 
     raise LLMConfigurationError(f"Unsupported LLM provider: {config.provider}")

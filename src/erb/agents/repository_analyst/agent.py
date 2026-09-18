@@ -75,8 +75,6 @@ class RepositoryAnalystAgent(Agent):
                     ),
                 ),
             ],
-            model="repository-analyst",
-            temperature=0.0,
         )
 
         analysis = self.llm_service.generate_structured(

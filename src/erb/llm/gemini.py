@@ -21,9 +21,15 @@ class GeminiProvider(LLMProviderClient):
     def __init__(
         self,
         api_key: str | None,
+        model: str,
     ) -> None:
         if not api_key:
             raise LLMConfigurationError("ERB_GEMINI_API_KEY is not configured.")
+
+        if not model:
+            raise LLMConfigurationError("ERB_LLM_MODEL is not configured.")
+
+        self.model = model
 
         self.client = genai.Client(
             api_key=api_key,
@@ -35,14 +41,33 @@ class GeminiProvider(LLMProviderClient):
     ) -> LLMResponse:
         system_instruction, user_content = self._split_messages(request)
 
+        config_kwargs: dict[str, object] = {
+            "system_instruction": system_instruction,
+        }
+
+        if request.response_schema is not None:
+            config_kwargs.update(
+                {
+                    "response_mime_type": "application/json",
+                    "response_schema": request.response_schema,
+                }
+            )
+
+        if request.max_output_tokens is not None:
+            config_kwargs["max_output_tokens"] = request.max_output_tokens
+
+        # Gemini 3.x has deprecated the traditional sampling
+        # parameters such as temperature. Only send temperature
+        # when explicitly requested by a caller.
+        if request.temperature is not None:
+            config_kwargs["temperature"] = request.temperature
+
         try:
             response = self.client.models.generate_content(
-                model=request.model,
+                model=request.model or self.model,
                 contents=user_content,
                 config=types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    temperature=request.temperature,
-                    max_output_tokens=request.max_output_tokens,
+                    **config_kwargs,
                 ),
             )
         except Exception as exc:
@@ -59,7 +84,7 @@ class GeminiProvider(LLMProviderClient):
 
         return LLMResponse(
             content=content,
-            model=request.model,
+            model=request.model or self.model,
             provider=LLMProvider.GEMINI,
             usage=usage,
             raw_response=response,
