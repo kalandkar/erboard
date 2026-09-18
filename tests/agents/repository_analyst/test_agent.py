@@ -71,6 +71,10 @@ def test_repository_analyst_runs(
         "Uses TypeScript.",
     ]
 
+    assert result.data["primary_language"] == "TypeScript"
+    assert result.data["frameworks"] == ["Express"]
+    assert result.data["confidence"] == 0.95
+
 
 def test_repository_analyst_should_run_when_files_exist() -> None:
     agent = RepositoryAnalystAgent(

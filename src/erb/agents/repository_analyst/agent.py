@@ -89,4 +89,5 @@ class RepositoryAnalystAgent(Agent):
             strengths=analysis.strengths,
             findings=[],
             limitations=analysis.unknowns,
+            data=analysis.model_dump(),
         )

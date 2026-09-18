@@ -15,10 +15,21 @@ class AgentResult(BaseModel):
         le=5.0,
     )
 
-    strengths: list[str] = Field(default_factory=list)
-    findings: list[Finding] = Field(default_factory=list)
+    strengths: list[str] = Field(
+        default_factory=list,
+    )
 
-    limitations: list[str] = Field(default_factory=list)
+    findings: list[Finding] = Field(
+        default_factory=list,
+    )
+
+    limitations: list[str] = Field(
+        default_factory=list,
+    )
+
+    data: dict[str, object] = Field(
+        default_factory=dict,
+    )
 
 
 class AgentContext(BaseModel):
