@@ -1,13 +1,17 @@
+import json
 from pathlib import Path
 
 import typer
 from rich.console import Console
 from rich.json import JSON
 
-from erb.agents.repository_analyst.agent import (
-    RepositoryAnalystAgent,
+from erb.agents.defaults import (
+    create_default_agent_registry,
 )
-from erb.core.agent import AgentContext
+from erb.agents.runner import (
+    AgentRunner,
+    build_agent_context,
+)
 from erb.evidence.selector import EvidenceSelector
 from erb.llm.runtime import create_llm_service
 from erb.repository.analyzer import RepositoryAnalyzer
@@ -96,41 +100,33 @@ def review(
 ) -> None:
     """Run an AI engineering review."""
 
-    intelligence = RepositoryAnalyzer(
+    llm_service = create_llm_service()
+
+    registry = create_default_agent_registry(
+        llm_service,
+    )
+
+    runner = AgentRunner(
+        registry,
+    )
+
+    context = build_agent_context(
         repository,
-    ).analyze()
-
-    context = AgentContext(
-        repository_path=str(repository.resolve()),
-        repository_name=intelligence.repository_name,
-        languages=intelligence.languages,
-        frameworks=intelligence.frameworks,
-        files=intelligence.files,
-        metadata={
-            "package_managers": intelligence.package_managers,
-            "dependency_manifests": (intelligence.dependency_manifests),
-            "infrastructure_files": (intelligence.infrastructure_files),
-            "ci_files": intelligence.ci_files,
-            "documentation_files": (intelligence.documentation_files),
-            "test_files": intelligence.test_files,
-            "characteristics": intelligence.characteristics,
-        },
     )
 
-    agent = RepositoryAnalystAgent(
-        create_llm_service(),
-    )
-
-    if not agent.should_run(context):
-        raise typer.BadParameter("Repository contains no reviewable files.")
-
-    result = agent.run(
+    results = runner.run_all(
         context,
     )
 
     console.print(
         JSON(
-            result.model_dump_json(
+            json.dumps(
+                [
+                    result.model_dump(
+                        mode="json",
+                    )
+                    for result in results
+                ],
                 indent=2,
             )
         )
