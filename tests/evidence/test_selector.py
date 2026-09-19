@@ -103,3 +103,51 @@ def test_large_file_is_not_loaded(
     assert context.total_items == 1
     assert context.items[0].content is None
     assert "size limit" in context.items[0].reason
+
+
+def test_selector_prioritizes_representative_source_roles(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "package.json").write_text(
+        '{"dependencies": {"express": "^5.0.0"}}',
+        encoding="utf-8",
+    )
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "server.ts").write_text(
+        "console.log('server');",
+        encoding="utf-8",
+    )
+
+    (tmp_path / "src" / "routes").mkdir()
+    (tmp_path / "src" / "routes" / "users.ts").write_text(
+        "export const users = {};",
+        encoding="utf-8",
+    )
+
+    (tmp_path / "src" / "services").mkdir()
+    (tmp_path / "src" / "services" / "user.ts").write_text(
+        "export const userService = {};",
+        encoding="utf-8",
+    )
+
+    intelligence = RepositoryAnalyzer(
+        tmp_path,
+    ).analyze()
+
+    context = EvidenceSelector(
+        tmp_path,
+    ).select(
+        intelligence,
+    )
+
+    paths = {item.path for item in context.items}
+
+    assert "package.json" in paths
+    assert "src/server.ts" in paths
+    assert "src/routes/users.ts" in paths
+    assert "src/services/user.ts" in paths
+
+    source_items = [item for item in context.items if item.evidence_type == EvidenceType.SOURCE]
+
+    assert source_items

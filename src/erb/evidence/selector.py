@@ -5,6 +5,10 @@ from erb.evidence.models import (
     EvidenceItem,
     EvidenceType,
 )
+from erb.evidence.source_roles import (
+    SourceRole,
+    classify_source_file,
+)
 from erb.repository.intelligence import RepositoryIntelligence
 
 
@@ -13,6 +17,14 @@ class EvidenceSelector:
 
     DEFAULT_MAX_FILES = 40
     DEFAULT_MAX_FILE_SIZE = 100_000
+    SOURCE_ROLE_LIMITS = {
+        SourceRole.ENTRYPOINT: 4,
+        SourceRole.API: 5,
+        SourceRole.SERVICE: 5,
+        SourceRole.DATA: 5,
+        SourceRole.WORKER: 5,
+        SourceRole.GENERIC: 8,
+    }
 
     def __init__(
         self,
@@ -30,12 +42,19 @@ class EvidenceSelector:
     ) -> EvidenceContext:
         items: list[EvidenceItem] = []
         warnings: list[str] = []
+        selected_paths: set[str] = set()
 
         prioritized_files = self._prioritize_files(
             intelligence,
         )
 
-        for filename, evidence_type, reason in prioritized_files[: self.max_files]:
+        for filename, evidence_type, reason in prioritized_files:
+            if filename in selected_paths:
+                continue
+
+            if len(items) >= self.max_files:
+                break
+
             item = self._load_file(
                 filename=filename,
                 evidence_type=evidence_type,
@@ -47,6 +66,7 @@ class EvidenceSelector:
                 continue
 
             items.append(item)
+            selected_paths.add(filename)
 
         total_characters = sum(len(item.content or "") for item in items)
 
@@ -77,8 +97,10 @@ class EvidenceSelector:
                     (
                         filename,
                         EvidenceType.DEPENDENCY,
-                        "Dependency manifest used to identify "
-                        "libraries, frameworks, and runtime components.",
+                        (
+                            "Dependency manifest used to identify "
+                            "libraries, frameworks, and runtime components."
+                        ),
                         100,
                     )
                 )
@@ -89,7 +111,10 @@ class EvidenceSelector:
                     (
                         filename,
                         EvidenceType.INFRASTRUCTURE,
-                        "Infrastructure configuration reveals deployment and runtime architecture.",
+                        (
+                            "Infrastructure configuration reveals "
+                            "deployment and runtime architecture."
+                        ),
                         95,
                     )
                 )
@@ -100,8 +125,10 @@ class EvidenceSelector:
                     (
                         filename,
                         EvidenceType.CI,
-                        "CI/CD configuration reveals build, "
-                        "test, quality, and deployment practices.",
+                        (
+                            "CI/CD configuration reveals build, test, "
+                            "quality, and deployment practices."
+                        ),
                         90,
                     )
                 )
@@ -112,7 +139,7 @@ class EvidenceSelector:
                     (
                         filename,
                         EvidenceType.DOCUMENTATION,
-                        "Documentation provides architectural and operational context.",
+                        ("Documentation provides architectural and operational context."),
                         85,
                     )
                 )
@@ -123,7 +150,7 @@ class EvidenceSelector:
                     (
                         filename,
                         EvidenceType.TEST,
-                        "Tests reveal expected behavior and testing practices.",
+                        ("Tests reveal expected behavior and testing practices."),
                         75,
                     )
                 )
@@ -134,22 +161,27 @@ class EvidenceSelector:
                     (
                         filename,
                         EvidenceType.CONFIGURATION,
-                        "Configuration can reveal runtime, "
-                        "architecture, and operational decisions.",
+                        (
+                            "Configuration can reveal runtime, "
+                            "architecture, and operational decisions."
+                        ),
                         70,
                     )
                 )
-                continue
 
-            if self._looks_like_source(filename):
-                candidates.append(
-                    (
-                        filename,
-                        EvidenceType.SOURCE,
-                        "Source code provides implementation evidence for engineering review.",
-                        50,
-                    )
-                )
+        source_candidates = self._select_representative_source_files(
+            intelligence,
+        )
+
+        candidates.extend(
+            (
+                filename,
+                evidence_type,
+                reason,
+                50,
+            )
+            for filename, evidence_type, reason in source_candidates
+        )
 
         candidates.sort(
             key=lambda candidate: (
@@ -279,3 +311,71 @@ class EvidenceSelector:
             ".swift",
             ".scala",
         }
+
+    def _select_representative_source_files(
+        self,
+        intelligence: RepositoryIntelligence,
+    ) -> list[tuple[str, EvidenceType, str]]:
+        source_files = [
+            filename for filename in intelligence.files if self._looks_like_source(filename)
+        ]
+
+        by_role: dict[
+            SourceRole,
+            list[str],
+        ] = {role: [] for role in SourceRole}
+
+        for filename in source_files:
+            role = classify_source_file(filename)
+            by_role[role].append(filename)
+
+        selected: list[tuple[str, EvidenceType, str]] = []
+
+        role_reasons = {
+            SourceRole.ENTRYPOINT: (
+                "Entry point provides evidence about application startup and top-level composition."
+            ),
+            SourceRole.API: (
+                "API-layer source provides evidence about external interfaces and request handling."
+            ),
+            SourceRole.SERVICE: (
+                "Service-layer source provides evidence about business "
+                "logic and application orchestration."
+            ),
+            SourceRole.DATA: (
+                "Data-layer source provides evidence about persistence and data access."
+            ),
+            SourceRole.WORKER: (
+                "Worker or consumer source provides evidence about "
+                "background and asynchronous processing."
+            ),
+            SourceRole.GENERIC: (
+                "Representative source code provides implementation "
+                "evidence for repository analysis."
+            ),
+        }
+
+        for role in (
+            SourceRole.ENTRYPOINT,
+            SourceRole.API,
+            SourceRole.SERVICE,
+            SourceRole.DATA,
+            SourceRole.WORKER,
+            SourceRole.GENERIC,
+        ):
+            files_for_role = sorted(
+                by_role[role],
+            )
+
+            limit = self.SOURCE_ROLE_LIMITS[role]
+
+            for filename in files_for_role[:limit]:
+                selected.append(
+                    (
+                        filename,
+                        EvidenceType.SOURCE,
+                        role_reasons[role],
+                    )
+                )
+
+        return selected
