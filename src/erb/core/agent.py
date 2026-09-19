@@ -3,6 +3,7 @@ from abc import ABC, abstractmethod
 from pydantic import BaseModel, Field
 
 from erb.core.finding import Finding
+from erb.evidence.policy import EvidencePolicy
 
 
 class AgentResult(BaseModel):
@@ -50,12 +51,23 @@ class Agent(ABC):
     name: str
     description: str
 
+    @property
+    def evidence_policy(self) -> EvidencePolicy:
+        """Return the repository evidence required by this agent."""
+        return EvidencePolicy()
+
     @abstractmethod
-    def should_run(self, context: AgentContext) -> bool:
+    def should_run(
+        self,
+        context: AgentContext,
+    ) -> bool:
         """Determine whether this agent applies to the repository."""
         raise NotImplementedError
 
     @abstractmethod
-    def run(self, context: AgentContext) -> AgentResult:
+    def run(
+        self,
+        context: AgentContext,
+    ) -> AgentResult:
         """Execute the review."""
         raise NotImplementedError

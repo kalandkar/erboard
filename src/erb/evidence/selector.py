@@ -5,6 +5,7 @@ from erb.evidence.models import (
     EvidenceItem,
     EvidenceType,
 )
+from erb.evidence.policy import EvidencePolicy
 from erb.evidence.source_roles import (
     SourceRole,
     classify_source_file,
@@ -29,12 +30,27 @@ class EvidenceSelector:
     def __init__(
         self,
         repository_path: Path,
-        max_files: int = DEFAULT_MAX_FILES,
-        max_file_size: int = DEFAULT_MAX_FILE_SIZE,
+        policy: EvidencePolicy | None = None,
+        max_files: int | None = None,
+        max_file_size: int | None = None,
     ) -> None:
         self.repository_path = repository_path.resolve()
-        self.max_files = max_files
-        self.max_file_size = max_file_size
+
+        self.policy = policy or EvidencePolicy()
+
+        if max_files is not None:
+            self.policy = self.policy.model_copy(
+                update={
+                    "max_files": max_files,
+                },
+            )
+
+        if max_file_size is not None:
+            self.policy = self.policy.model_copy(
+                update={
+                    "max_file_size": max_file_size,
+                },
+            )
 
     def select(
         self,
@@ -52,7 +68,7 @@ class EvidenceSelector:
             if filename in selected_paths:
                 continue
 
-            if len(items) >= self.max_files:
+            if len(items) >= self.policy.max_files:
                 break
 
             item = self._load_file(
@@ -92,7 +108,7 @@ class EvidenceSelector:
         test_set = set(intelligence.test_files)
 
         for filename in intelligence.files:
-            if filename in dependency_set:
+            if filename in dependency_set and self.policy.include_dependencies:
                 candidates.append(
                     (
                         filename,
@@ -106,7 +122,7 @@ class EvidenceSelector:
                 )
                 continue
 
-            if filename in infrastructure_set:
+            if filename in infrastructure_set and self.policy.include_infrastructure:
                 candidates.append(
                     (
                         filename,
@@ -120,7 +136,7 @@ class EvidenceSelector:
                 )
                 continue
 
-            if filename in ci_set:
+            if filename in ci_set and self.policy.include_ci:
                 candidates.append(
                     (
                         filename,
@@ -134,7 +150,7 @@ class EvidenceSelector:
                 )
                 continue
 
-            if filename in documentation_set:
+            if filename in documentation_set and self.policy.include_documentation:
                 candidates.append(
                     (
                         filename,
@@ -145,7 +161,7 @@ class EvidenceSelector:
                 )
                 continue
 
-            if filename in test_set:
+            if filename in test_set and self.policy.include_tests:
                 candidates.append(
                     (
                         filename,
@@ -156,7 +172,7 @@ class EvidenceSelector:
                 )
                 continue
 
-            if self._looks_like_configuration(filename):
+            if self._looks_like_configuration(filename) and self.policy.include_configuration:
                 candidates.append(
                     (
                         filename,
@@ -169,18 +185,10 @@ class EvidenceSelector:
                     )
                 )
 
-        source_candidates = self._select_representative_source_files(
-            intelligence,
-        )
-
         candidates.extend(
-            (
-                filename,
-                evidence_type,
-                reason,
-                50,
+            self._select_representative_source_files(
+                intelligence,
             )
-            for filename, evidence_type, reason in source_candidates
         )
 
         candidates.sort(
@@ -208,7 +216,7 @@ class EvidenceSelector:
         path = self.repository_path / filename
 
         try:
-            if path.stat().st_size > self.max_file_size:
+            if path.stat().st_size > self.policy.max_file_size:
                 return EvidenceItem(
                     path=filename,
                     evidence_type=evidence_type,
@@ -315,7 +323,7 @@ class EvidenceSelector:
     def _select_representative_source_files(
         self,
         intelligence: RepositoryIntelligence,
-    ) -> list[tuple[str, EvidenceType, str]]:
+    ) -> list[tuple[str, EvidenceType, str, int]]:
         source_files = [
             filename for filename in intelligence.files if self._looks_like_source(filename)
         ]
@@ -329,7 +337,7 @@ class EvidenceSelector:
             role = classify_source_file(filename)
             by_role[role].append(filename)
 
-        selected: list[tuple[str, EvidenceType, str]] = []
+        selected: list[tuple[str, EvidenceType, str, int]] = []
 
         role_reasons = {
             SourceRole.ENTRYPOINT: (
@@ -351,8 +359,17 @@ class EvidenceSelector:
             ),
             SourceRole.GENERIC: (
                 "Representative source code provides implementation "
-                "evidence for repository analysis."
+                "evidence for engineering review."
             ),
+        }
+
+        role_priority = {
+            SourceRole.ENTRYPOINT: 65,
+            SourceRole.API: 60,
+            SourceRole.SERVICE: 55,
+            SourceRole.DATA: 50,
+            SourceRole.WORKER: 45,
+            SourceRole.GENERIC: 40,
         }
 
         for role in (
@@ -363,6 +380,9 @@ class EvidenceSelector:
             SourceRole.WORKER,
             SourceRole.GENERIC,
         ):
+            if role not in self.policy.source_roles:
+                continue
+
             files_for_role = sorted(
                 by_role[role],
             )
@@ -375,6 +395,7 @@ class EvidenceSelector:
                         filename,
                         EvidenceType.SOURCE,
                         role_reasons[role],
+                        role_priority[role],
                     )
                 )
 

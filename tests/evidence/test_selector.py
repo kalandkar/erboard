@@ -1,7 +1,9 @@
 from pathlib import Path
 
 from erb.evidence.models import EvidenceType
+from erb.evidence.policy import EvidencePolicy
 from erb.evidence.selector import EvidenceSelector
+from erb.evidence.source_roles import SourceRole
 from erb.repository.analyzer import RepositoryAnalyzer
 
 
@@ -151,3 +153,54 @@ def test_selector_prioritizes_representative_source_roles(
     source_items = [item for item in context.items if item.evidence_type == EvidenceType.SOURCE]
 
     assert source_items
+
+
+def test_selector_respects_source_role_policy(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "server.ts").write_text(
+        "console.log('server');",
+        encoding="utf-8",
+    )
+
+    (tmp_path / "src" / "routes").mkdir()
+    (tmp_path / "src" / "routes" / "users.ts").write_text(
+        "export const users = {};",
+        encoding="utf-8",
+    )
+
+    (tmp_path / "src" / "services").mkdir()
+    (tmp_path / "src" / "services" / "user.ts").write_text(
+        "export const userService = {};",
+        encoding="utf-8",
+    )
+
+    intelligence = RepositoryAnalyzer(
+        tmp_path,
+    ).analyze()
+
+    policy = EvidencePolicy(
+        source_roles=[
+            SourceRole.API,
+        ],
+        include_dependencies=False,
+        include_infrastructure=False,
+        include_ci=False,
+        include_documentation=False,
+        include_tests=False,
+        include_configuration=False,
+    )
+
+    context = EvidenceSelector(
+        tmp_path,
+        policy=policy,
+    ).select(
+        intelligence,
+    )
+
+    paths = {item.path for item in context.items}
+
+    assert "src/routes/users.ts" in paths
+    assert "src/server.ts" not in paths
+    assert "src/services/user.ts" not in paths

@@ -12,7 +12,9 @@ from erb.core.agent import (
     AgentContext,
     AgentResult,
 )
+from erb.evidence.policy import EvidencePolicy
 from erb.evidence.selector import EvidenceSelector
+from erb.evidence.source_roles import SourceRole
 from erb.llm import (
     LLMMessage,
     LLMMessageRole,
@@ -44,6 +46,27 @@ class RepositoryAnalystAgent(Agent):
     ) -> bool:
         return bool(context.files)
 
+    @property
+    def evidence_policy(self) -> EvidencePolicy:
+        return EvidencePolicy(
+            source_roles=[
+                SourceRole.ENTRYPOINT,
+                SourceRole.API,
+                SourceRole.SERVICE,
+                SourceRole.DATA,
+                SourceRole.WORKER,
+                SourceRole.GENERIC,
+            ],
+            include_dependencies=True,
+            include_infrastructure=True,
+            include_ci=True,
+            include_documentation=True,
+            include_tests=True,
+            include_configuration=True,
+            max_files=40,
+            max_file_size=100_000,
+        )
+
     def run(
         self,
         context: AgentContext,
@@ -58,6 +81,7 @@ class RepositoryAnalystAgent(Agent):
 
         evidence_context = EvidenceSelector(
             repository_path,
+            policy=self.evidence_policy,
         ).select(
             intelligence,
         )
