@@ -70,10 +70,16 @@ class RepositoryAnalystAgent(Agent):
         self,
         context: AgentContext,
     ) -> AgentResult:
+        review_state = context.review_state
+
+        if review_state is None:
+            raise ValueError("Review state is required for repository analysis.")
+
         review_context = ReviewContextBuilder().build(
             agent=self,
             repository_path=context.repository_path,
             instructions=USER_INSTRUCTIONS,
+            intelligence=review_state.repository,
         )
 
         request = LLMRequest(

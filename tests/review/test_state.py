@@ -1,0 +1,117 @@
+from erb.core.agent import AgentResult
+from erb.repository.analyzer import RepositoryAnalyzer
+from erb.review.state import ReviewState
+
+
+def test_review_state_stores_agent_results(
+    tmp_path,
+) -> None:
+    intelligence = RepositoryAnalyzer(
+        tmp_path,
+    ).analyze()
+
+    state = ReviewState(
+        repository=intelligence,
+    )
+
+    result = AgentResult(
+        agent_name="repository-analyst",
+        summary="Repository analyzed.",
+    )
+
+    state.add_result(result)
+
+    assert state.has_result(
+        "repository-analyst",
+    )
+
+    assert (
+        state.get_result(
+            "repository-analyst",
+        )
+        == result
+    )
+
+
+def test_review_state_returns_none_for_unknown_agent(
+    tmp_path,
+) -> None:
+    intelligence = RepositoryAnalyzer(
+        tmp_path,
+    ).analyze()
+
+    state = ReviewState(
+        repository=intelligence,
+    )
+
+    assert (
+        state.get_result(
+            "architecture-review",
+        )
+        is None
+    )
+
+
+def test_review_state_replaces_existing_result(
+    tmp_path,
+) -> None:
+    intelligence = RepositoryAnalyzer(
+        tmp_path,
+    ).analyze()
+
+    state = ReviewState(
+        repository=intelligence,
+    )
+
+    first = AgentResult(
+        agent_name="repository-analyst",
+        summary="First result.",
+    )
+
+    second = AgentResult(
+        agent_name="repository-analyst",
+        summary="Second result.",
+    )
+
+    state.add_result(first)
+    state.add_result(second)
+
+    assert (
+        state.get_result(
+            "repository-analyst",
+        )
+        == second
+    )
+
+    assert len(state.agent_results) == 1
+
+
+def test_review_state_lists_completed_agents(
+    tmp_path,
+) -> None:
+    intelligence = RepositoryAnalyzer(
+        tmp_path,
+    ).analyze()
+
+    state = ReviewState(
+        repository=intelligence,
+    )
+
+    state.add_result(
+        AgentResult(
+            agent_name="security-review",
+            summary="Security reviewed.",
+        )
+    )
+
+    state.add_result(
+        AgentResult(
+            agent_name="architecture-review",
+            summary="Architecture reviewed.",
+        )
+    )
+
+    assert state.completed_agents() == [
+        "architecture-review",
+        "security-review",
+    ]

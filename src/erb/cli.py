@@ -9,7 +9,6 @@ from erb.agents.defaults import (
     create_default_agent_registry,
 )
 from erb.agents.runner import AgentRunner
-from erb.context.agent_context import build_agent_context
 from erb.evidence.selector import EvidenceSelector
 from erb.llm.runtime import create_llm_service
 from erb.repository.analyzer import RepositoryAnalyzer
@@ -108,12 +107,8 @@ def review(
         registry,
     )
 
-    context = build_agent_context(
+    results = runner.run(
         repository,
-    )
-
-    results = runner.run_all(
-        context,
     )
 
     console.print(

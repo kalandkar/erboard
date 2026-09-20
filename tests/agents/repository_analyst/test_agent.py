@@ -7,6 +7,8 @@ from erb.agents.repository_analyst.agent import (
 from erb.core.agent import AgentContext
 from erb.llm.mock import MockLLMProvider
 from erb.llm.service import LLMService
+from erb.repository.analyzer import RepositoryAnalyzer
+from erb.review.state import ReviewState
 
 
 def test_repository_analyst_runs(
@@ -60,6 +62,11 @@ def test_repository_analyst_runs(
             "package.json",
             "server.ts",
         ],
+        review_state=ReviewState(
+            repository=RepositoryAnalyzer(
+                tmp_path,
+            ).analyze(),
+        ),
     )
 
     result = agent.run(context)

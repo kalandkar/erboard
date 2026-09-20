@@ -4,7 +4,7 @@ from erb.context.models import ReviewContext
 from erb.core.agent import Agent
 from erb.evidence.formatter import EvidenceFormatter
 from erb.evidence.selector import EvidenceSelector
-from erb.repository.analyzer import RepositoryAnalyzer
+from erb.repository.intelligence import RepositoryIntelligence
 
 
 class ReviewContextBuilder:
@@ -21,15 +21,10 @@ class ReviewContextBuilder:
         agent: Agent,
         repository_path: str,
         instructions: str,
+        intelligence: RepositoryIntelligence,
     ) -> ReviewContext:
-        path = Path(repository_path)
-
-        intelligence = RepositoryAnalyzer(
-            path,
-        ).analyze()
-
         evidence_context = EvidenceSelector(
-            path,
+            Path(repository_path),
             policy=agent.evidence_policy,
         ).select(
             intelligence,

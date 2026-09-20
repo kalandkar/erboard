@@ -15,6 +15,7 @@ from erb.evidence.policy import EvidencePolicy
 from erb.evidence.source_roles import SourceRole
 from erb.llm.mock import MockLLMProvider
 from erb.llm.service import LLMService
+from erb.repository.analyzer import RepositoryAnalyzer
 
 
 class APIOnlyAgent(Agent):
@@ -66,11 +67,15 @@ def test_review_context_builder_builds_context(
             MockLLMProvider(),
         )
     )
+    intelligence = RepositoryAnalyzer(
+        tmp_path,
+    ).analyze()
 
     context = ReviewContextBuilder().build(
         agent=agent,
         repository_path=str(tmp_path),
         instructions="Analyze the repository.",
+        intelligence=intelligence,
     )
 
     assert context.repository_name == tmp_path.name
@@ -99,11 +104,15 @@ def test_review_context_builder_respects_agent_policy(
     )
 
     agent = APIOnlyAgent()
+    intelligence = RepositoryAnalyzer(
+        tmp_path,
+    ).analyze()
 
     context = ReviewContextBuilder().build(
         agent=agent,
         repository_path=str(tmp_path),
         instructions="Analyze APIs.",
+        intelligence=intelligence,
     )
 
     assert "src/routes/users.ts" in (context.evidence)

@@ -2,16 +2,24 @@ from pathlib import Path
 
 from erb.core.agent import AgentContext
 from erb.repository.analyzer import RepositoryAnalyzer
+from erb.repository.intelligence import RepositoryIntelligence
+from erb.review.state import ReviewState
 
 
 def build_agent_context(
     repository_path: str | Path,
+    review_state: ReviewState | None = None,
 ) -> AgentContext:
     """Build the shared agent context for a repository."""
 
-    intelligence = RepositoryAnalyzer(
-        Path(repository_path),
-    ).analyze()
+    intelligence: RepositoryIntelligence
+
+    if review_state is not None:
+        intelligence = review_state.repository
+    else:
+        intelligence = RepositoryAnalyzer(
+            Path(repository_path),
+        ).analyze()
 
     return AgentContext(
         repository_path=intelligence.repository_path,
@@ -28,4 +36,5 @@ def build_agent_context(
             "test_files": intelligence.test_files,
             "characteristics": intelligence.characteristics,
         },
+        review_state=review_state,
     )

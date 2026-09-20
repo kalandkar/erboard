@@ -1,9 +1,15 @@
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
 from erb.core.finding import Finding
 from erb.evidence.policy import EvidencePolicy
+
+if TYPE_CHECKING:
+    from erb.review.state import ReviewState
+else:
+    ReviewState = object
 
 
 class AgentResult(BaseModel):
@@ -44,6 +50,8 @@ class AgentContext(BaseModel):
 
     metadata: dict[str, object] = Field(default_factory=dict)
 
+    review_state: "ReviewState | None" = None
+
 
 class Agent(ABC):
     """Base contract for every engineering review agent."""
@@ -71,3 +79,6 @@ class Agent(ABC):
     ) -> AgentResult:
         """Execute the review."""
         raise NotImplementedError
+
+
+AgentContext.model_rebuild()

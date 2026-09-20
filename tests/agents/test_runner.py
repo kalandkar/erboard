@@ -4,10 +4,62 @@ from pathlib import Path
 from erb.agents.defaults import (
     create_default_agent_registry,
 )
+from erb.agents.registry import AgentRegistry
 from erb.agents.runner import AgentRunner
 from erb.context.agent_context import build_agent_context
+from erb.core.agent import (
+    Agent,
+    AgentContext,
+    AgentResult,
+)
 from erb.llm.mock import MockLLMProvider
 from erb.llm.service import LLMService
+
+
+class FirstAgent(Agent):
+    name = "first-agent"
+    description = "Produces a result."
+
+    def should_run(
+        self,
+        context: AgentContext,
+    ) -> bool:
+        return True
+
+    def run(
+        self,
+        context: AgentContext,
+    ) -> AgentResult:
+        return AgentResult(
+            agent_name=self.name,
+            summary="First agent completed.",
+        )
+
+
+class SecondAgent(Agent):
+    name = "second-agent"
+    description = "Consumes a previous result."
+
+    def should_run(
+        self,
+        context: AgentContext,
+    ) -> bool:
+        return True
+
+    def run(
+        self,
+        context: AgentContext,
+    ) -> AgentResult:
+        assert context.review_state is not None
+
+        previous = context.review_state.get_result(
+            "first-agent",
+        )
+
+        return AgentResult(
+            agent_name=self.name,
+            summary=(previous.summary if previous is not None else "missing"),
+        )
 
 
 def _create_mock_llm() -> LLMService:
@@ -48,9 +100,10 @@ def test_build_agent_context(
     assert context.repository_name == tmp_path.name
     assert "server.ts" in context.files
     assert "TypeScript" in context.languages
+    assert context.review_state is None
 
 
-def test_runner_runs_named_agent(
+def test_runner_runs_registered_agents(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "server.ts").write_text(
@@ -62,45 +115,30 @@ def test_runner_runs_named_agent(
         _create_mock_llm(),
     )
 
-    runner = AgentRunner(
+    results = AgentRunner(
         registry,
-    )
-
-    context = build_agent_context(
+    ).run(
         tmp_path,
-    )
-
-    result = runner.run(
-        "repository-analyst",
-        context,
-    )
-
-    assert result.agent_name == ("repository-analyst")
-
-
-def test_runner_runs_all_agents(
-    tmp_path: Path,
-) -> None:
-    (tmp_path / "server.ts").write_text(
-        "console.log('server');",
-        encoding="utf-8",
-    )
-
-    registry = create_default_agent_registry(
-        _create_mock_llm(),
-    )
-
-    runner = AgentRunner(
-        registry,
-    )
-
-    context = build_agent_context(
-        tmp_path,
-    )
-
-    results = runner.run_all(
-        context,
     )
 
     assert len(results) == 1
-    assert results[0].agent_name == ("repository-analyst")
+    assert results[0].agent_name == "repository-analyst"
+
+
+def test_runner_propagates_prior_agent_results(
+    tmp_path: Path,
+) -> None:
+    registry = AgentRegistry(
+        [
+            FirstAgent(),
+            SecondAgent(),
+        ]
+    )
+
+    results = AgentRunner(
+        registry,
+    ).run(
+        tmp_path,
+    )
+
+    assert results[1].summary == "First agent completed."
