@@ -24,6 +24,8 @@ class EvidenceItem(BaseModel):
     line_start: int | None = None
     line_end: int | None = None
 
+    is_excerpt: bool = False
+
     relevance: float = Field(
         ge=0.0,
         le=1.0,

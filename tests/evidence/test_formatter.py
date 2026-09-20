@@ -73,3 +73,31 @@ def test_formatter_marks_omitted_content() -> None:
     )
 
     assert "Content: [omitted]" in result
+
+
+def test_formatter_marks_excerpts() -> None:
+    context = EvidenceContext(
+        repository_name="example",
+        repository_path="/tmp/example",
+        items=[
+            EvidenceItem(
+                path="src/server.py",
+                evidence_type=EvidenceType.SOURCE,
+                content="def main():\n    pass",
+                line_start=40,
+                line_end=41,
+                is_excerpt=True,
+                relevance=0.8,
+                reason="Representative source excerpt.",
+            )
+        ],
+        total_items=1,
+        total_characters=20,
+    )
+
+    formatted = EvidenceFormatter().format(
+        context,
+    )
+
+    assert "Lines: 40-41" in formatted
+    assert ("Scope: representative excerpt; the complete file was not provided.") in formatted

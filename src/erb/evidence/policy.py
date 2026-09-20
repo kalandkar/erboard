@@ -14,7 +14,7 @@ class EvidencePolicy(BaseModel):
             SourceRole.DATA,
             SourceRole.WORKER,
             SourceRole.GENERIC,
-        ],
+        ]
     )
 
     include_dependencies: bool = True
@@ -26,3 +26,6 @@ class EvidencePolicy(BaseModel):
 
     max_files: int = 40
     max_file_size: int = 100_000
+
+    max_source_lines: int = 120
+    source_context_lines: int = 8

@@ -204,3 +204,52 @@ def test_selector_respects_source_role_policy(
     assert "src/routes/users.ts" in paths
     assert "src/server.ts" not in paths
     assert "src/services/user.ts" not in paths
+
+
+def test_selector_adds_line_ranges_to_source_evidence(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "src").mkdir()
+
+    lines = [f"line {number}" for number in range(1, 201)]
+
+    lines[99] = "def important_function():"
+
+    (tmp_path / "src" / "server.py").write_text(
+        "\n".join(lines),
+        encoding="utf-8",
+    )
+
+    intelligence = RepositoryAnalyzer(
+        tmp_path,
+    ).analyze()
+
+    policy = EvidencePolicy(
+        source_roles=[
+            SourceRole.ENTRYPOINT,
+        ],
+        include_dependencies=False,
+        include_infrastructure=False,
+        include_ci=False,
+        include_documentation=False,
+        include_tests=False,
+        include_configuration=False,
+        max_source_lines=30,
+        source_context_lines=3,
+    )
+
+    context = EvidenceSelector(
+        tmp_path,
+        policy=policy,
+    ).select(
+        intelligence,
+    )
+
+    assert len(context.items) == 1
+
+    item = context.items[0]
+
+    assert item.path == "src/server.py"
+    assert item.line_start == 97
+    assert item.line_end == 126
+    assert "def important_function():" in (item.content or "")

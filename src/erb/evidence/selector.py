@@ -1,5 +1,8 @@
 from pathlib import Path
 
+from erb.evidence.excerpts import (
+    extract_relevant_excerpt,
+)
 from erb.evidence.models import (
     EvidenceContext,
     EvidenceItem,
@@ -228,20 +231,36 @@ class EvidenceSelector:
                     ),
                 )
 
-            content = path.read_text(
-                encoding="utf-8",
-            )
+            if evidence_type == EvidenceType.SOURCE:
+                (
+                    content,
+                    line_start,
+                    line_end,
+                    is_excerpt,
+                ) = extract_relevant_excerpt(
+                    path,
+                    max_lines=self.policy.max_source_lines,
+                    context_lines=self.policy.source_context_lines,
+                )
+            else:
+                content = path.read_text(
+                    encoding="utf-8",
+                )
 
-        except (
-            OSError,
-            UnicodeDecodeError,
-        ):
+                line_start = 1
+                line_end = len(content.splitlines())
+                is_excerpt = False
+
+        except (OSError, UnicodeDecodeError):
             return None
 
         return EvidenceItem(
             path=filename,
             evidence_type=evidence_type,
             content=content,
+            line_start=line_start,
+            line_end=line_end,
+            is_excerpt=is_excerpt,
             relevance=self._relevance_for_type(
                 evidence_type,
             ),
@@ -341,25 +360,34 @@ class EvidenceSelector:
 
         role_reasons = {
             SourceRole.ENTRYPOINT: (
-                "Entry point provides evidence about application startup and top-level composition."
+                "Entry point provides evidence about application startup "
+                "and top-level composition. A representative excerpt is "
+                "included rather than the full file."
             ),
             SourceRole.API: (
-                "API-layer source provides evidence about external interfaces and request handling."
+                "API-layer source provides evidence about external "
+                "interfaces and request handling. A representative excerpt "
+                "is included rather than the full file."
             ),
             SourceRole.SERVICE: (
                 "Service-layer source provides evidence about business "
-                "logic and application orchestration."
+                "logic and application orchestration. A representative "
+                "excerpt is included rather than the full file."
             ),
             SourceRole.DATA: (
-                "Data-layer source provides evidence about persistence and data access."
+                "Data-layer source provides evidence about persistence "
+                "and data access. A representative excerpt is included "
+                "rather than the full file."
             ),
             SourceRole.WORKER: (
                 "Worker or consumer source provides evidence about "
-                "background and asynchronous processing."
+                "background and asynchronous processing. A representative "
+                "excerpt is included rather than the full file."
             ),
             SourceRole.GENERIC: (
                 "Representative source code provides implementation "
-                "evidence for engineering review."
+                "evidence for engineering review. A representative "
+                "excerpt is included rather than the full file."
             ),
         }
 

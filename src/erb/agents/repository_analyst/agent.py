@@ -65,6 +65,8 @@ class RepositoryAnalystAgent(Agent):
             include_configuration=True,
             max_files=40,
             max_file_size=100_000,
+            max_source_lines=120,
+            source_context_lines=8,
         )
 
     def run(

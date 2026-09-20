@@ -50,6 +50,9 @@ class EvidenceFormatter:
         if item.line_start is not None:
             lines.append(f"Lines: {item.line_start}-{item.line_end}")
 
+        if item.is_excerpt:
+            lines.append("Scope: representative excerpt; the complete file was not provided.")
+
         if item.content is not None:
             lines.extend(
                 [
