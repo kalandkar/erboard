@@ -1,19 +1,17 @@
-from pathlib import Path
-
 from erb.agents.repository_analyst.models import (
     RepositoryAnalystResult,
 )
 from erb.agents.repository_analyst.prompt import (
     SYSTEM_PROMPT,
-    build_user_prompt,
+    USER_INSTRUCTIONS,
 )
+from erb.context.builder import ReviewContextBuilder
 from erb.core.agent import (
     Agent,
     AgentContext,
     AgentResult,
 )
 from erb.evidence.policy import EvidencePolicy
-from erb.evidence.selector import EvidenceSelector
 from erb.evidence.source_roles import SourceRole
 from erb.llm import (
     LLMMessage,
@@ -21,7 +19,6 @@ from erb.llm import (
     LLMRequest,
     LLMService,
 )
-from erb.repository.analyzer import RepositoryAnalyzer
 
 
 class RepositoryAnalystAgent(Agent):
@@ -73,19 +70,10 @@ class RepositoryAnalystAgent(Agent):
         self,
         context: AgentContext,
     ) -> AgentResult:
-        repository_path = Path(
-            context.repository_path,
-        )
-
-        intelligence = RepositoryAnalyzer(
-            repository_path,
-        ).analyze()
-
-        evidence_context = EvidenceSelector(
-            repository_path,
-            policy=self.evidence_policy,
-        ).select(
-            intelligence,
+        review_context = ReviewContextBuilder().build(
+            agent=self,
+            repository_path=context.repository_path,
+            instructions=USER_INSTRUCTIONS,
         )
 
         request = LLMRequest(
@@ -96,8 +84,10 @@ class RepositoryAnalystAgent(Agent):
                 ),
                 LLMMessage(
                     role=LLMMessageRole.USER,
-                    content=build_user_prompt(
-                        evidence_context,
+                    content=(
+                        f"{review_context.instructions}\n\n"
+                        f"Repository: {review_context.repository_name}\n\n"
+                        f"{review_context.evidence}"
                     ),
                 ),
             ],

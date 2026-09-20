@@ -4,10 +4,8 @@ from pathlib import Path
 from erb.agents.defaults import (
     create_default_agent_registry,
 )
-from erb.agents.runner import (
-    AgentRunner,
-    build_agent_context,
-)
+from erb.agents.runner import AgentRunner
+from erb.context.agent_context import build_agent_context
 from erb.llm.mock import MockLLMProvider
 from erb.llm.service import LLMService
 

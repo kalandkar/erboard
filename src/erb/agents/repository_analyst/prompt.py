@@ -1,5 +1,3 @@
-from erb.evidence.models import EvidenceContext
-
 SYSTEM_PROMPT = """
 You are the Repository Analyst for an engineering review board.
 
@@ -38,44 +36,10 @@ Every architectural claim should be traceable to supplied evidence.
 """.strip()
 
 
-def build_user_prompt(
-    context: EvidenceContext,
-) -> str:
-    evidence_sections: list[str] = []
+USER_INSTRUCTIONS = """
+Analyze the supplied software repository context.
 
-    for item in context.items:
-        content = item.content
-
-        if content is None:
-            content = "[Content omitted]"
-
-        evidence_sections.append(
-            "\n".join(
-                [
-                    f"### {item.path}",
-                    f"Evidence type: {item.evidence_type.value}",
-                    f"Reason: {item.reason}",
-                    "",
-                    content,
-                ]
-            )
-        )
-
-    evidence = "\n\n".join(
-        evidence_sections,
-    )
-
-    return f"""
-Analyze the following software repository.
-
-Repository:
-{context.repository_name}
-
-Evidence:
-
-{evidence}
-
-Return a structured repository analysis.
+Build a structured repository analysis.
 
 Be conservative.
 
@@ -84,4 +48,8 @@ If the evidence is insufficient to establish something, put it in
 
 If you identify something that deserves deeper investigation but cannot
 establish it as a defect, put it in "risks_to_investigate".
+
+Remember that source files may be represented by excerpts rather than
+their complete contents. Do not assume that omitted portions of a file
+do not exist.
 """.strip()

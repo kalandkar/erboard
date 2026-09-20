@@ -8,10 +8,8 @@ from rich.json import JSON
 from erb.agents.defaults import (
     create_default_agent_registry,
 )
-from erb.agents.runner import (
-    AgentRunner,
-    build_agent_context,
-)
+from erb.agents.runner import AgentRunner
+from erb.context.agent_context import build_agent_context
 from erb.evidence.selector import EvidenceSelector
 from erb.llm.runtime import create_llm_service
 from erb.repository.analyzer import RepositoryAnalyzer
