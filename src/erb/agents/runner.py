@@ -6,6 +6,7 @@ from erb.core.agent import (
     AgentResult,
 )
 from erb.repository.analyzer import RepositoryAnalyzer
+from erb.review.dependencies import AgentDependencyResolver
 from erb.review.state import ReviewState
 
 
@@ -39,15 +40,24 @@ class AgentRunner:
         state = self._create_review_state(
             repository_path,
         )
+        resolver = AgentDependencyResolver(
+            self.registry.all(),
+        )
+        ordered_agents = resolver.resolve()
         results: list[AgentResult] = []
 
-        for agent in self.registry.all():
+        for agent in ordered_agents:
+            if any(state.was_skipped(dependency) for dependency in agent.dependencies):
+                state.mark_skipped(agent.name)
+                continue
+
             context = build_agent_context(
                 repository_path,
                 review_state=state,
             )
 
             if not agent.should_run(context):
+                state.mark_skipped(agent.name)
                 continue
 
             result = agent.run(context)

@@ -115,3 +115,20 @@ def test_review_state_lists_completed_agents(
         "architecture-review",
         "security-review",
     ]
+
+
+def test_tracks_skipped_agents(
+    tmp_path,
+) -> None:
+    intelligence = RepositoryAnalyzer(
+        tmp_path,
+    ).analyze()
+    state = ReviewState(
+        repository=intelligence,
+    )
+
+    assert state.was_skipped("architecture") is False
+
+    state.mark_skipped("architecture")
+
+    assert state.was_skipped("architecture") is True

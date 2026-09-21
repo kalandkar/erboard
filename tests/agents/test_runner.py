@@ -40,6 +40,10 @@ class SecondAgent(Agent):
     name = "second-agent"
     description = "Consumes a previous result."
 
+    @property
+    def dependencies(self) -> tuple[str, ...]:
+        return ("first-agent",)
+
     def should_run(
         self,
         context: AgentContext,
@@ -130,8 +134,8 @@ def test_runner_propagates_prior_agent_results(
 ) -> None:
     registry = AgentRegistry(
         [
-            FirstAgent(),
             SecondAgent(),
+            FirstAgent(),
         ]
     )
 

@@ -64,6 +64,11 @@ class Agent(ABC):
         """Return the repository evidence required by this agent."""
         return EvidencePolicy()
 
+    @property
+    def dependencies(self) -> tuple[str, ...]:
+        """Return agent names that must complete before this agent runs."""
+        return ()
+
     @abstractmethod
     def should_run(
         self,

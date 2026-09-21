@@ -15,6 +15,10 @@ class ReviewState(BaseModel):
         default_factory=dict,
     )
 
+    skipped_agents: set[str] = Field(
+        default_factory=set,
+    )
+
     started_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC),
     )
@@ -46,6 +50,22 @@ class ReviewState(BaseModel):
         """Return whether an agent has already produced a result."""
 
         return agent_name in self.agent_results
+
+    def mark_skipped(
+        self,
+        agent_name: str,
+    ) -> None:
+        """Record that an agent did not run."""
+
+        self.skipped_agents.add(agent_name)
+
+    def was_skipped(
+        self,
+        agent_name: str,
+    ) -> bool:
+        """Return whether an agent was skipped."""
+
+        return agent_name in self.skipped_agents
 
     def completed_agents(self) -> list[str]:
         """Return completed agent names in deterministic order."""
