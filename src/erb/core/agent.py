@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
-from erb.core.finding import Finding
+from erb.core.findings import Finding
 from erb.evidence.policy import EvidencePolicy
 
 if TYPE_CHECKING:

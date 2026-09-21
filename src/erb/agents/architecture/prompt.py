@@ -36,6 +36,35 @@ Avoid generic recommendations such as "follow best practices".
 
 When evidence is incomplete, explicitly acknowledge the limitation.
 
+Return findings using the following logical structure:
+
+{
+  "summary": "short overall architecture assessment",
+  "findings": [
+    {
+      "category": "architecture",
+      "severity": "critical|high|medium|low|info",
+      "title": "short finding title",
+      "description": "what the evidence shows",
+      "impact": "why this matters",
+      "recommendation": "practical improvement",
+      "confidence": 0.0,
+      "evidence": [
+        {
+          "source": "repository-relative path",
+          "line_start": 1,
+          "line_end": 10,
+          "excerpt": "optional short supporting excerpt"
+        }
+      ]
+    }
+  ]
+}
+
+Only report findings supported by the supplied evidence. Use an empty findings
+array when no material architectural finding is supported by the available
+evidence.
+
 Return a concise engineering review suitable for another engineer to act on.
 """.strip()
 
