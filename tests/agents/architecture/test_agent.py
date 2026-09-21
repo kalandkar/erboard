@@ -1,0 +1,113 @@
+from pathlib import Path
+
+from erb.agents.architecture import ArchitectureAgent
+from erb.core.agent import AgentContext, AgentResult
+from erb.evidence.source_roles import SourceRole
+from erb.llm.mock import MockLLMProvider
+from erb.llm.models import LLMRequest
+from erb.llm.service import LLMService
+from erb.repository.analyzer import RepositoryAnalyzer
+from erb.review.state import ReviewState
+
+
+def _create_context(
+    tmp_path: Path,
+    state: ReviewState,
+) -> AgentContext:
+    return AgentContext(
+        repository_path=str(tmp_path),
+        repository_name=tmp_path.name,
+        files=state.repository.files,
+        review_state=state,
+    )
+
+
+class RecordingMockLLMProvider(MockLLMProvider):
+    last_request: LLMRequest | None = None
+
+    def generate(self, request: LLMRequest):
+        self.last_request = request
+        return super().generate(request)
+
+
+def test_agent_name() -> None:
+    agent = ArchitectureAgent(
+        LLMService(MockLLMProvider()),
+    )
+
+    assert agent.name == "architecture"
+
+
+def test_agent_depends_on_repository_analyst() -> None:
+    agent = ArchitectureAgent(
+        LLMService(MockLLMProvider()),
+    )
+
+    assert agent.dependencies == ("repository-analyst",)
+
+
+def test_agent_evidence_policy() -> None:
+    agent = ArchitectureAgent(
+        LLMService(MockLLMProvider()),
+    )
+    policy = agent.evidence_policy
+
+    assert policy.source_roles == [
+        SourceRole.ENTRYPOINT,
+        SourceRole.API,
+        SourceRole.SERVICE,
+        SourceRole.DATA,
+        SourceRole.WORKER,
+        SourceRole.GENERIC,
+    ]
+    assert policy.include_documentation is True
+    assert policy.include_configuration is True
+    assert policy.include_dependencies is False
+    assert policy.include_infrastructure is False
+    assert policy.include_ci is False
+    assert policy.include_tests is False
+    assert policy.max_files == 12
+    assert policy.max_source_lines == 160
+    assert policy.source_context_lines == 10
+
+
+def test_agent_should_run(tmp_path: Path) -> None:
+    state = ReviewState(
+        repository=RepositoryAnalyzer(tmp_path).analyze(),
+    )
+    agent = ArchitectureAgent(
+        LLMService(MockLLMProvider()),
+    )
+
+    assert agent.should_run(_create_context(tmp_path, state)) is True
+
+
+def test_run_uses_shared_review_context(tmp_path: Path) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text(
+        "def main() -> None:\n    pass\n",
+        encoding="utf-8",
+    )
+
+    state = ReviewState(
+        repository=RepositoryAnalyzer(tmp_path).analyze(),
+    )
+    state.add_result(
+        AgentResult(
+            agent_name="repository-analyst",
+            summary="Repository baseline.",
+        )
+    )
+    provider = RecordingMockLLMProvider(
+        "Architecture is appropriately modular.",
+    )
+    agent = ArchitectureAgent(LLMService(provider))
+
+    result = agent.run(_create_context(tmp_path, state))
+
+    assert result.agent_name == "architecture"
+    assert result.summary == "Architecture is appropriately modular."
+    assert provider.last_request is not None
+    prompt = "\n".join(message.content for message in provider.last_request.messages)
+    assert "src/app.py" in prompt
+    assert "Repository Analyst baseline:\nRepository baseline." in prompt

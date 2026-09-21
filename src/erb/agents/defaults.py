@@ -1,3 +1,4 @@
+from erb.agents.architecture import ArchitectureAgent
 from erb.agents.registry import AgentRegistry
 from erb.agents.repository_analyst.agent import (
     RepositoryAnalystAgent,
@@ -11,6 +12,9 @@ def create_default_agent_registry(
     return AgentRegistry(
         [
             RepositoryAnalystAgent(
+                llm_service,
+            ),
+            ArchitectureAgent(
                 llm_service,
             ),
         ]

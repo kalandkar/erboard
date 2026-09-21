@@ -125,8 +125,10 @@ def test_runner_runs_registered_agents(
         tmp_path,
     )
 
-    assert len(results) == 1
-    assert results[0].agent_name == "repository-analyst"
+    assert [result.agent_name for result in results] == [
+        "repository-analyst",
+        "architecture",
+    ]
 
 
 def test_runner_propagates_prior_agent_results(
