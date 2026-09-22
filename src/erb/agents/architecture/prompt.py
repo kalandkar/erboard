@@ -36,44 +36,20 @@ Avoid generic recommendations such as "follow best practices".
 
 When evidence is incomplete, explicitly acknowledge the limitation.
 
-Return findings using the following logical structure:
+Return an overall summary and identify only material architecture findings.
 
-{
-  "summary": "short overall architecture assessment",
-  "findings": [
-    {
-      "category": "architecture",
-      "severity": "critical|high|medium|low|info",
-      "title": "short finding title",
-      "description": "what the evidence shows",
-      "impact": "why this matters",
-      "recommendation": "practical improvement",
-      "confidence": 0.0,
-      "evidence": [
-        {
-          "source": "repository-relative path",
-          "line_start": 1,
-          "line_end": 10,
-          "excerpt": "optional short supporting excerpt"
-        }
-      ]
-    }
-  ]
-}
+Each finding must:
 
-Only report findings supported by the supplied evidence. Use an empty findings
-array when no material architectural finding is supported by the available
-evidence.
+- be supported by supplied evidence
+- explain the observed architectural issue
+- explain its engineering impact
+- provide a practical recommendation
+- include supporting evidence
+- assign an appropriate severity
+- assign a confidence value
 
-The response must contain only the JSON object represented by the requested
-schema. Do not wrap the JSON in Markdown fences. Do not add commentary before
-or after the JSON.
-
-Do not provide or infer an agent_name field. ERB assigns the agent name.
-
-The top-level object must contain summary and findings. Each finding must
-contain category, severity, title, description, impact, recommendation,
-confidence, and evidence.
+Use no findings when no material architectural concern is supported by the
+available evidence.
 
 Return a concise engineering review suitable for another engineer to act on.
 """.strip()

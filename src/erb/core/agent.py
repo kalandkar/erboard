@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from erb.core.findings import Finding
 from erb.evidence.policy import EvidencePolicy
@@ -34,7 +35,7 @@ class AgentResult(BaseModel):
         default_factory=list,
     )
 
-    data: dict[str, object] = Field(
+    data: SkipJsonSchema[dict[str, object]] = Field(
         default_factory=dict,
     )
 

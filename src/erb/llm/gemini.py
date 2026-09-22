@@ -1,12 +1,15 @@
 from copy import deepcopy
+from typing import TypeVar
 
 from google import genai
 from google.genai import types
+from pydantic import BaseModel, ValidationError
 
 from erb.llm.errors import (
     LLMConfigurationError,
     LLMProviderError,
     LLMResponseError,
+    StructuredOutputError,
 )
 from erb.llm.models import (
     LLMProvider,
@@ -15,6 +18,8 @@ from erb.llm.models import (
     LLMUsage,
 )
 from erb.llm.provider import LLMProviderClient
+
+T = TypeVar("T", bound=BaseModel)
 
 
 class GeminiProvider(LLMProviderClient):
@@ -43,39 +48,15 @@ class GeminiProvider(LLMProviderClient):
     ) -> LLMResponse:
         system_instruction, user_content = self._split_messages(request)
 
-        config_kwargs: dict[str, object] = {
-            "system_instruction": system_instruction,
-        }
-
-        if request.response_schema is not None:
-            config_kwargs.update(
-                {
-                    "response_mime_type": "application/json",
-                    "response_schema": self._prepare_response_schema(
-                        request.response_schema,
-                    ),
-                }
-            )
-
-        if request.max_output_tokens is not None:
-            config_kwargs["max_output_tokens"] = request.max_output_tokens
-
-        # Gemini 3.x has deprecated the traditional sampling
-        # parameters such as temperature. Only send temperature
-        # when explicitly requested by a caller.
-        if request.temperature is not None:
-            config_kwargs["temperature"] = request.temperature
-
-        try:
-            response = self.client.models.generate_content(
-                model=request.model or self.model,
-                contents=user_content,
-                config=types.GenerateContentConfig(
-                    **config_kwargs,
-                ),
-            )
-        except Exception as exc:
-            raise LLMProviderError(f"Gemini request failed: {exc}") from exc
+        response = self._generate_content(
+            request,
+            user_content,
+            self._build_config(
+                request,
+                response_schema=request.response_schema,
+                system_instruction=system_instruction,
+            ),
+        )
 
         content = response.text
 
@@ -92,6 +73,90 @@ class GeminiProvider(LLMProviderClient):
             provider=LLMProvider.GEMINI,
             usage=usage,
             raw_response=response,
+        )
+
+    def generate_structured(
+        self,
+        request: LLMRequest,
+        output_model: type[T],
+    ) -> T:
+        """Generate structured output using Gemini's native Pydantic schema support."""
+
+        system_instruction, user_content = self._split_messages(request)
+        response = self._generate_content(
+            request,
+            user_content,
+            self._build_config(
+                request,
+                response_schema=output_model,
+                system_instruction=system_instruction,
+            ),
+        )
+        content = getattr(response, "text", None)
+
+        if not content:
+            raise StructuredOutputError(
+                "Gemini returned an empty structured response.",
+            )
+
+        try:
+            return output_model.model_validate_json(content)
+        except ValidationError as exc:
+            raise StructuredOutputError(
+                f"Gemini response failed {output_model.__name__} validation.",
+            ) from exc
+
+    def _generate_content(
+        self,
+        request: LLMRequest,
+        user_content: str,
+        config: types.GenerateContentConfig,
+    ) -> object:
+        try:
+            return self.client.models.generate_content(
+                model=request.model or self.model,
+                contents=user_content,
+                config=config,
+            )
+        except Exception as exc:
+            raise LLMProviderError(f"Gemini request failed: {exc}") from exc
+
+    def _build_config(
+        self,
+        request: LLMRequest,
+        response_schema: dict[str, object] | type[BaseModel] | None,
+        system_instruction: str | None,
+    ) -> types.GenerateContentConfig:
+        config_kwargs: dict[str, object] = {
+            "system_instruction": system_instruction,
+        }
+
+        if response_schema is not None:
+            schema: dict[str, object] | type[BaseModel]
+
+            if isinstance(response_schema, dict):
+                schema = self._prepare_response_schema(response_schema)
+            else:
+                schema = response_schema
+
+            config_kwargs.update(
+                {
+                    "response_mime_type": "application/json",
+                    "response_schema": schema,
+                }
+            )
+
+        if request.max_output_tokens is not None:
+            config_kwargs["max_output_tokens"] = request.max_output_tokens
+
+        # Gemini 3.x has deprecated the traditional sampling
+        # parameters such as temperature. Only send temperature
+        # when explicitly requested by a caller.
+        if request.temperature is not None:
+            config_kwargs["temperature"] = request.temperature
+
+        return types.GenerateContentConfig(
+            **config_kwargs,
         )
 
     @staticmethod

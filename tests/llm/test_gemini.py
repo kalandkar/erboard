@@ -1,8 +1,13 @@
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import pytest
 
+from erb.core.agent import AgentResult
 from erb.llm.errors import (
     LLMConfigurationError,
     LLMResponseError,
+    StructuredOutputError,
 )
 from erb.llm.gemini import GeminiProvider
 from erb.llm.models import (
@@ -10,6 +15,14 @@ from erb.llm.models import (
     LLMMessageRole,
     LLMRequest,
 )
+
+
+def _create_provider(client: Mock) -> GeminiProvider:
+    provider = object.__new__(GeminiProvider)
+    provider.model = "test-model"
+    provider.client = client
+
+    return provider
 
 
 def test_gemini_requires_api_key() -> None:
@@ -81,3 +94,84 @@ def test_gemini_prepares_response_schema() -> None:
     assert "additionalProperties" not in prepared
     assert "additionalProperties" not in prepared["properties"]["data"]
     assert schema["additionalProperties"] is True
+
+
+def test_generate_structured_uses_pydantic_response_schema() -> None:
+    client = Mock()
+    client.models.generate_content.return_value = SimpleNamespace(
+        text='{"summary": "done", "findings": []}',
+    )
+    provider = _create_provider(client)
+    request = LLMRequest(
+        messages=[
+            LLMMessage(
+                role=LLMMessageRole.SYSTEM,
+                content="You are an architecture reviewer.",
+            ),
+            LLMMessage(
+                role=LLMMessageRole.USER,
+                content="Review this repository.",
+            ),
+        ],
+    )
+
+    result = provider.generate_structured(
+        request,
+        AgentResult,
+    )
+
+    assert result.summary == "done"
+    assert result.findings == []
+
+    config = client.models.generate_content.call_args.kwargs["config"]
+
+    assert config.response_mime_type == "application/json"
+    assert config.response_schema is AgentResult
+
+
+def test_generate_structured_rejects_invalid_response() -> None:
+    client = Mock()
+    client.models.generate_content.return_value = SimpleNamespace(
+        text='{"summary": 123, "findings": []}',
+    )
+    provider = _create_provider(client)
+    request = LLMRequest(
+        messages=[
+            LLMMessage(
+                role=LLMMessageRole.USER,
+                content="Review this repository.",
+            ),
+        ],
+    )
+
+    with pytest.raises(
+        StructuredOutputError,
+        match="failed AgentResult validation",
+    ):
+        provider.generate_structured(
+            request,
+            AgentResult,
+        )
+
+
+def test_generate_structured_rejects_empty_response() -> None:
+    client = Mock()
+    client.models.generate_content.return_value = SimpleNamespace(text="")
+    provider = _create_provider(client)
+    request = LLMRequest(
+        messages=[
+            LLMMessage(
+                role=LLMMessageRole.USER,
+                content="Review this repository.",
+            ),
+        ],
+    )
+
+    with pytest.raises(
+        StructuredOutputError,
+        match="empty structured response",
+    ):
+        provider.generate_structured(
+            request,
+            AgentResult,
+        )

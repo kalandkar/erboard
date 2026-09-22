@@ -4,7 +4,6 @@ from pydantic import BaseModel
 
 from erb.llm.models import LLMRequest, LLMResponse
 from erb.llm.provider import LLMProviderClient
-from erb.llm.structured import parse_structured_output
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -31,17 +30,7 @@ class LLMService:
         request: LLMRequest,
         output_model: type[T],
     ) -> T:
-        structured_request = request.model_copy(
-            update={
-                "response_schema": output_model.model_json_schema(),
-            }
-        )
-
-        response = self.generate(
-            structured_request,
-        )
-
-        return parse_structured_output(
-            response.content,
+        return self.provider.generate_structured(
+            request,
             output_model,
         )

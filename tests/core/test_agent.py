@@ -90,3 +90,9 @@ def test_parses_agent_result_with_findings() -> None:
     assert finding.category == FindingCategory.ARCHITECTURE
     assert finding.severity == FindingSeverity.HIGH
     assert finding.confidence == 0.91
+
+
+def test_agent_result_excludes_internal_data_from_json_schema() -> None:
+    schema = AgentResult.model_json_schema()
+
+    assert "data" not in schema["properties"]
