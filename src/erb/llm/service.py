@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 from erb.llm.models import LLMRequest, LLMResponse
 from erb.llm.provider import LLMProviderClient
+from erb.llm.structured import parse_structured_output
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -40,6 +41,7 @@ class LLMService:
             structured_request,
         )
 
-        return output_model.model_validate_json(
+        return parse_structured_output(
             response.content,
+            output_model,
         )

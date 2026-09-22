@@ -62,3 +62,22 @@ def test_gemini_requires_user_message() -> None:
         match="at least one user message",
     ):
         GeminiProvider._split_messages(request)
+
+
+def test_gemini_prepares_response_schema() -> None:
+    schema = {
+        "type": "object",
+        "additionalProperties": True,
+        "properties": {
+            "data": {
+                "type": "object",
+                "additionalProperties": True,
+            },
+        },
+    }
+
+    prepared = GeminiProvider._prepare_response_schema(schema)
+
+    assert "additionalProperties" not in prepared
+    assert "additionalProperties" not in prepared["properties"]["data"]
+    assert schema["additionalProperties"] is True

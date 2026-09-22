@@ -98,11 +98,13 @@ class ArchitectureAgent(Agent):
                 )
             )
 
-        response = self.llm_service.generate(
+        result = self.llm_service.generate_structured(
             LLMRequest(messages=messages),
+            AgentResult,
         )
 
-        return AgentResult(
-            agent_name=self.name,
-            summary=response.content,
+        return result.model_copy(
+            update={
+                "agent_name": self.name,
+            },
         )

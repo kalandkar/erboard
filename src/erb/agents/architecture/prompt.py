@@ -65,6 +65,16 @@ Only report findings supported by the supplied evidence. Use an empty findings
 array when no material architectural finding is supported by the available
 evidence.
 
+The response must contain only the JSON object represented by the requested
+schema. Do not wrap the JSON in Markdown fences. Do not add commentary before
+or after the JSON.
+
+Do not provide or infer an agent_name field. ERB assigns the agent name.
+
+The top-level object must contain summary and findings. Each finding must
+contain category, severity, title, description, impact, recommendation,
+confidence, and evidence.
+
 Return a concise engineering review suitable for another engineer to act on.
 """.strip()
 

@@ -13,7 +13,7 @@ else:
 
 
 class AgentResult(BaseModel):
-    agent_name: str
+    agent_name: str = ""
     summary: str
 
     score: float | None = Field(

@@ -99,7 +99,23 @@ def test_run_uses_shared_review_context(tmp_path: Path) -> None:
         )
     )
     provider = RecordingMockLLMProvider(
-        "Architecture is appropriately modular.",
+        """
+        {
+          "summary": "Architecture is appropriately modular.",
+          "findings": [
+            {
+              "category": "architecture",
+              "severity": "low",
+              "title": "Example finding",
+              "description": "Example evidence-backed observation.",
+              "impact": "Example impact.",
+              "recommendation": "Example recommendation.",
+              "confidence": 0.8,
+              "evidence": []
+            }
+          ]
+        }
+        """,
     )
     agent = ArchitectureAgent(LLMService(provider))
 
@@ -107,7 +123,9 @@ def test_run_uses_shared_review_context(tmp_path: Path) -> None:
 
     assert result.agent_name == "architecture"
     assert result.summary == "Architecture is appropriately modular."
+    assert len(result.findings) == 1
     assert provider.last_request is not None
+    assert provider.last_request.response_schema is not None
     prompt = "\n".join(message.content for message in provider.last_request.messages)
     assert "src/app.py" in prompt
     assert "Repository Analyst baseline:\nRepository baseline." in prompt

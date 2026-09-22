@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 from google import genai
 from google.genai import types
 
@@ -49,7 +51,9 @@ class GeminiProvider(LLMProviderClient):
             config_kwargs.update(
                 {
                     "response_mime_type": "application/json",
-                    "response_schema": request.response_schema,
+                    "response_schema": self._prepare_response_schema(
+                        request.response_schema,
+                    ),
                 }
             )
 
@@ -151,3 +155,29 @@ class GeminiProvider(LLMProviderClient):
             output_tokens=output_tokens,
             total_tokens=total_tokens,
         )
+
+    @staticmethod
+    def _prepare_response_schema(
+        schema: dict[str, object],
+    ) -> dict[str, object]:
+        """Remove JSON Schema keywords unsupported by Gemini Developer API."""
+
+        def clean(value: object) -> object:
+            if isinstance(value, dict):
+                return {
+                    key: clean(child)
+                    for key, child in value.items()
+                    if key != "additionalProperties"
+                }
+
+            if isinstance(value, list):
+                return [clean(item) for item in value]
+
+            return value
+
+        prepared = clean(deepcopy(schema))
+
+        if not isinstance(prepared, dict):
+            raise TypeError("Response schema must be a dictionary.")
+
+        return prepared

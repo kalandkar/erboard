@@ -4,6 +4,7 @@ from erb.llm.errors import (
     LLMError,
     LLMProviderError,
     LLMResponseError,
+    StructuredOutputError,
 )
 from erb.llm.models import (
     LLMMessage,
@@ -30,4 +31,5 @@ __all__ = [
     "LLMResponseError",
     "LLMService",
     "LLMUsage",
+    "StructuredOutputError",
 ]

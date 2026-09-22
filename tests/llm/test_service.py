@@ -1,11 +1,11 @@
 import json
 
 import pytest
-from pydantic import ValidationError
 
 from erb.agents.repository_analyst.models import (
     RepositoryAnalystResult,
 )
+from erb.llm.errors import StructuredOutputError
 from erb.llm.mock import MockLLMProvider
 from erb.llm.models import (
     LLMMessage,
@@ -127,7 +127,7 @@ def test_llm_service_rejects_invalid_structured_output() -> None:
         model="mock-model",
     )
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(StructuredOutputError):
         service.generate_structured(
             request,
             RepositoryAnalystResult,
