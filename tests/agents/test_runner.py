@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from erb.agents.defaults import (
     create_default_agent_registry,
 )
@@ -12,6 +14,13 @@ from erb.core.agent import (
     AgentContext,
     AgentResult,
 )
+from erb.core.findings import (
+    EvidenceReference,
+    Finding,
+    FindingCategory,
+    FindingSeverity,
+)
+from erb.core.validation import FindingValidationError
 from erb.llm.mock import MockLLMProvider
 from erb.llm.service import LLMService
 
@@ -63,6 +72,51 @@ class SecondAgent(Agent):
         return AgentResult(
             agent_name=self.name,
             summary=(previous.summary if previous is not None else "missing"),
+        )
+
+
+class InvalidFindingAgent(Agent):
+    name = "invalid-finding"
+    description = "Produces an invalid finding for runner validation tests."
+
+    def __init__(self) -> None:
+        self.review_state = None
+
+    @property
+    def allowed_finding_categories(self) -> frozenset[FindingCategory]:
+        return frozenset({FindingCategory.ARCHITECTURE})
+
+    def should_run(
+        self,
+        context: AgentContext,
+    ) -> bool:
+        return True
+
+    def run(
+        self,
+        context: AgentContext,
+    ) -> AgentResult:
+        self.review_state = context.review_state
+
+        return AgentResult(
+            agent_name=self.name,
+            summary="Invalid result.",
+            findings=[
+                Finding(
+                    category=FindingCategory.SECURITY,
+                    severity=FindingSeverity.MEDIUM,
+                    title="Disallowed category",
+                    description="Example description.",
+                    impact="Example impact.",
+                    recommendation="Example recommendation.",
+                    confidence=0.9,
+                    evidence=[
+                        EvidenceReference(
+                            source="src/example.py",
+                        )
+                    ],
+                )
+            ],
         )
 
 
@@ -148,3 +202,18 @@ def test_runner_propagates_prior_agent_results(
     )
 
     assert results[1].summary == "First agent completed."
+
+
+def test_runner_rejects_invalid_finding_before_storing_result(
+    tmp_path: Path,
+) -> None:
+    agent = InvalidFindingAgent()
+
+    with pytest.raises(
+        FindingValidationError,
+        match="not allowed",
+    ):
+        AgentRunner(AgentRegistry([agent])).run(tmp_path)
+
+    assert agent.review_state is not None
+    assert agent.review_state.get_result(agent.name) is None

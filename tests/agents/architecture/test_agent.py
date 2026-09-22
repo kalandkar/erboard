@@ -2,6 +2,7 @@ from pathlib import Path
 
 from erb.agents.architecture import ArchitectureAgent
 from erb.core.agent import AgentContext, AgentResult
+from erb.core.findings import FindingCategory
 from erb.evidence.source_roles import SourceRole
 from erb.llm.mock import MockLLMProvider
 from erb.llm.models import LLMRequest
@@ -44,6 +45,16 @@ def test_agent_depends_on_repository_analyst() -> None:
     )
 
     assert agent.dependencies == ("repository-analyst",)
+
+
+def test_agent_only_allows_architecture_findings() -> None:
+    agent = ArchitectureAgent(
+        LLMService(MockLLMProvider()),
+    )
+
+    assert agent.allowed_finding_categories == frozenset(
+        {FindingCategory.ARCHITECTURE},
+    )
 
 
 def test_agent_evidence_policy() -> None:

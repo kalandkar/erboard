@@ -40,6 +40,9 @@ Return an overall summary and identify only material architecture findings.
 
 Each finding must:
 
+- set `category` to exactly `architecture`. This agent is not permitted to
+  return any other category; omit a concern that belongs to another review
+  discipline rather than recategorizing it.
 - be supported by supplied evidence
 - explain the observed architectural issue
 - explain its engineering impact
@@ -61,6 +64,7 @@ Review the supplied repository evidence from an architectural perspective.
 For each significant finding:
 
 - identify the architectural issue
+- set its category to `architecture` (and no other category)
 - explain the concrete evidence
 - explain the engineering impact
 - provide a practical recommendation

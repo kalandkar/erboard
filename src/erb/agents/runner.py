@@ -5,6 +5,7 @@ from erb.context.agent_context import build_agent_context
 from erb.core.agent import (
     AgentResult,
 )
+from erb.core.finding_validator import FindingValidator
 from erb.repository.analyzer import RepositoryAnalyzer
 from erb.review.dependencies import AgentDependencyResolver
 from erb.review.state import ReviewState
@@ -44,6 +45,7 @@ class AgentRunner:
             self.registry.all(),
         )
         ordered_agents = resolver.resolve()
+        validator = FindingValidator()
         results: list[AgentResult] = []
 
         for agent in ordered_agents:
@@ -61,6 +63,11 @@ class AgentRunner:
                 continue
 
             result = agent.run(context)
+            validator.validate(
+                result,
+                repository_path=repository_path,
+                allowed_categories=agent.allowed_finding_categories,
+            )
             state.add_result(result)
             results.append(result)
 

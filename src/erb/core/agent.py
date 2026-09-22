@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 from pydantic.json_schema import SkipJsonSchema
 
-from erb.core.findings import Finding
+from erb.core.findings import Finding, FindingCategory
 from erb.evidence.policy import EvidencePolicy
 
 if TYPE_CHECKING:
@@ -69,6 +69,11 @@ class Agent(ABC):
     def dependencies(self) -> tuple[str, ...]:
         """Return agent names that must complete before this agent runs."""
         return ()
+
+    @property
+    def allowed_finding_categories(self) -> frozenset[FindingCategory]:
+        """Return finding categories this agent is allowed to produce."""
+        return frozenset(FindingCategory)
 
     @abstractmethod
     def should_run(

@@ -8,6 +8,7 @@ from erb.core.agent import (
     AgentContext,
     AgentResult,
 )
+from erb.core.findings import FindingCategory
 from erb.evidence.policy import EvidencePolicy
 from erb.llm import (
     LLMMessage,
@@ -36,6 +37,10 @@ class ArchitectureAgent(Agent):
     @property
     def dependencies(self) -> tuple[str, ...]:
         return ("repository-analyst",)
+
+    @property
+    def allowed_finding_categories(self) -> frozenset[FindingCategory]:
+        return frozenset({FindingCategory.ARCHITECTURE})
 
     @property
     def evidence_policy(self) -> EvidencePolicy:
