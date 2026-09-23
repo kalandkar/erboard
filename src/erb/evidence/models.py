@@ -16,6 +16,10 @@ class EvidenceType(StrEnum):
 
 
 class EvidenceItem(BaseModel):
+    evidence_id: str = Field(
+        pattern=r"^ev-[0-9a-f]{16}$",
+    )
+
     path: str
     evidence_type: EvidenceType
 

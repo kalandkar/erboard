@@ -47,7 +47,10 @@ Each finding must:
 - explain the observed architectural issue
 - explain its engineering impact
 - provide a practical recommendation
-- include supporting evidence
+- include one or more supplied Evidence IDs in `evidence_ids`
+- never invent an Evidence ID
+- do not include repository paths, line numbers, or source excerpts as finding
+  provenance; provenance is represented exclusively by `evidence_ids`
 - assign an appropriate severity
 - assign a confidence value
 
@@ -68,7 +71,12 @@ For each significant finding:
 - explain the concrete evidence
 - explain the engineering impact
 - provide a practical recommendation
-- identify the evidence source
+- identify the evidence through its supplied Evidence ID
+
+For every finding, `evidence_ids` must contain one or more Evidence IDs from
+the supplied evidence. Never invent an Evidence ID. If the supplied evidence
+does not support a finding, do not produce that finding, and do not invent
+evidence merely to satisfy a requested number of findings.
 
 Prioritize findings that materially affect maintainability, changeability,
 reliability, scalability, or the ability to evolve the system.

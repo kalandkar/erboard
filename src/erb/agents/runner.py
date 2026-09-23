@@ -65,8 +65,8 @@ class AgentRunner:
             result = agent.run(context)
             validator.validate(
                 result,
-                repository_path=repository_path,
                 allowed_categories=agent.allowed_finding_categories,
+                allowed_evidence_ids=state.evidence_ids_for(agent.name),
             )
             state.add_result(result)
             results.append(result)

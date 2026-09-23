@@ -16,6 +16,7 @@ from erb.evidence.source_roles import SourceRole
 from erb.llm.mock import MockLLMProvider
 from erb.llm.service import LLMService
 from erb.repository.analyzer import RepositoryAnalyzer
+from erb.review.state import ReviewState
 
 
 class APIOnlyAgent(Agent):
@@ -118,3 +119,24 @@ def test_review_context_builder_respects_agent_policy(
     assert "src/routes/users.ts" in (context.evidence)
 
     assert "src/server.ts" not in (context.evidence)
+
+
+def test_review_context_builder_registers_selected_evidence(tmp_path: Path) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "server.ts").write_text(
+        "console.log('server');",
+        encoding="utf-8",
+    )
+    agent = RepositoryAnalystAgent(LLMService(MockLLMProvider()))
+    intelligence = RepositoryAnalyzer(tmp_path).analyze()
+    state = ReviewState(repository=intelligence)
+
+    ReviewContextBuilder().build(
+        agent=agent,
+        repository_path=str(tmp_path),
+        instructions="Analyze the repository.",
+        intelligence=intelligence,
+        review_state=state,
+    )
+
+    assert state.evidence_ids_for(agent.name)

@@ -40,6 +40,7 @@ def test_agent_result_can_contain_findings() -> None:
         impact="Example impact",
         recommendation="Example recommendation",
         confidence=0.8,
+        evidence_ids=["ev-7c9d2f4a8b31e612"],
     )
     result = AgentResult(
         agent_name="architecture",
@@ -64,13 +65,7 @@ def test_parses_agent_result_with_findings() -> None:
           "impact": "Changes become harder to isolate and test.",
           "recommendation": "Move persistence operations behind a repository layer.",
           "confidence": 0.91,
-          "evidence": [
-            {
-              "source": "src/api/orders.py",
-              "line_start": 42,
-              "line_end": 71
-            }
-          ]
+          "evidence_ids": ["ev-7c9d2f4a8b31e612"]
         }
       ]
     }
@@ -90,6 +85,7 @@ def test_parses_agent_result_with_findings() -> None:
     assert finding.category == FindingCategory.ARCHITECTURE
     assert finding.severity == FindingSeverity.HIGH
     assert finding.confidence == 0.91
+    assert finding.evidence_ids == ["ev-7c9d2f4a8b31e612"]
 
 
 def test_agent_result_excludes_internal_data_from_json_schema() -> None:

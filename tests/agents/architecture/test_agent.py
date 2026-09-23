@@ -122,7 +122,7 @@ def test_run_uses_shared_review_context(tmp_path: Path) -> None:
               "impact": "Example impact.",
               "recommendation": "Example recommendation.",
               "confidence": 0.8,
-              "evidence": []
+              "evidence_ids": ["ev-7c9d2f4a8b31e612"]
             }
           ]
         }
@@ -135,8 +135,11 @@ def test_run_uses_shared_review_context(tmp_path: Path) -> None:
     assert result.agent_name == "architecture"
     assert result.summary == "Architecture is appropriately modular."
     assert len(result.findings) == 1
+    assert result.findings[0].evidence_ids == ["ev-7c9d2f4a8b31e612"]
     assert provider.last_request is not None
     assert provider.last_request.response_schema is not None
     prompt = "\n".join(message.content for message in provider.last_request.messages)
     assert "src/app.py" in prompt
+    assert "Evidence ID: ev-" in prompt
+    assert state.evidence_ids_for("architecture")
     assert "Repository Analyst baseline:\nRepository baseline." in prompt

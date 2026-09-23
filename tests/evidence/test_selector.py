@@ -253,3 +253,14 @@ def test_selector_adds_line_ranges_to_source_evidence(
     assert item.line_start == 97
     assert item.line_end == 126
     assert "def important_function():" in (item.content or "")
+
+
+def test_selector_assigns_stable_evidence_ids(tmp_path: Path) -> None:
+    (tmp_path / "README.md").write_text("# Example\n", encoding="utf-8")
+    intelligence = RepositoryAnalyzer(tmp_path).analyze()
+
+    first = EvidenceSelector(tmp_path).select(intelligence)
+    second = EvidenceSelector(tmp_path).select(intelligence)
+
+    assert first.items[0].evidence_id == second.items[0].evidence_id
+    assert first.items[0].evidence_id.startswith("ev-")

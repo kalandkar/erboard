@@ -2,7 +2,6 @@ import pytest
 from pydantic import ValidationError
 
 from erb.core.findings import (
-    EvidenceReference,
     Finding,
     FindingCategory,
     FindingSeverity,
@@ -24,19 +23,13 @@ def test_creates_finding() -> None:
         ),
         recommendation=("Move business logic into a dedicated application/service layer."),
         confidence=0.92,
-        evidence=[
-            EvidenceReference(
-                source="src/api/orders.py",
-                line_start=42,
-                line_end=71,
-            ),
-        ],
+        evidence_ids=["ev-7c9d2f4a8b31e612"],
     )
 
     assert finding.category == FindingCategory.ARCHITECTURE
     assert finding.severity == FindingSeverity.HIGH
     assert finding.confidence == 0.92
-    assert len(finding.evidence) == 1
+    assert finding.evidence_ids == ["ev-7c9d2f4a8b31e612"]
 
 
 def test_confidence_must_be_between_zero_and_one() -> None:
@@ -49,6 +42,7 @@ def test_confidence_must_be_between_zero_and_one() -> None:
             impact="Example impact",
             recommendation="Example recommendation",
             confidence=1.5,
+            evidence_ids=["ev-7c9d2f4a8b31e612"],
         )
 
 
@@ -61,6 +55,7 @@ def test_finding_serializes_to_json() -> None:
         impact="Example",
         recommendation="Example",
         confidence=0.99,
+        evidence_ids=["ev-7c9d2f4a8b31e612"],
     )
 
     data = finding.model_dump(mode="json")

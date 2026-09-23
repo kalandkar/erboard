@@ -1,24 +1,17 @@
-from pathlib import Path
-
 import pytest
 
 from erb.core.agent import AgentResult
 from erb.core.finding_validator import FindingValidator
-from erb.core.findings import (
-    EvidenceReference,
-    Finding,
-    FindingCategory,
-    FindingSeverity,
-)
+from erb.core.findings import Finding, FindingCategory, FindingSeverity
 from erb.core.validation import FindingValidationError
+
+KNOWN_EVIDENCE_ID = "ev-7c9d2f4a8b31e612"
 
 
 def _make_finding(
     *,
     category: FindingCategory = FindingCategory.ARCHITECTURE,
-    source: str = "src/orders/service.py",
-    line_start: int | None = 10,
-    line_end: int | None = 20,
+    evidence_ids: list[str] | None = None,
     title: str = "Example finding",
 ) -> Finding:
     return Finding(
@@ -29,13 +22,7 @@ def _make_finding(
         impact="Example impact.",
         recommendation="Example recommendation.",
         confidence=0.9,
-        evidence=[
-            EvidenceReference(
-                source=source,
-                line_start=line_start,
-                line_end=line_end,
-            ),
-        ],
+        evidence_ids=evidence_ids or [KNOWN_EVIDENCE_ID],
     )
 
 
@@ -51,116 +38,44 @@ def _allowed_categories() -> frozenset[FindingCategory]:
     return frozenset({FindingCategory.ARCHITECTURE})
 
 
-def test_accepts_valid_finding(tmp_path: Path) -> None:
+def _validate(result: AgentResult) -> None:
     FindingValidator().validate(
-        _make_result(_make_finding()),
-        repository_path=tmp_path,
+        result,
         allowed_categories=_allowed_categories(),
+        allowed_evidence_ids={KNOWN_EVIDENCE_ID},
     )
 
 
-def test_rejects_disallowed_category(tmp_path: Path) -> None:
-    with pytest.raises(
-        FindingValidationError,
-        match="category",
-    ):
-        FindingValidator().validate(
-            _make_result(
-                _make_finding(category=FindingCategory.SECURITY),
-            ),
-            repository_path=tmp_path,
-            allowed_categories=_allowed_categories(),
-        )
+def test_accepts_valid_finding() -> None:
+    _validate(_make_result(_make_finding()))
 
 
-def test_rejects_missing_evidence(tmp_path: Path) -> None:
-    finding = _make_finding()
-    finding.evidence = []
-
-    with pytest.raises(
-        FindingValidationError,
-        match="no evidence",
-    ):
-        FindingValidator().validate(
-            _make_result(finding),
-            repository_path=tmp_path,
-            allowed_categories=_allowed_categories(),
-        )
+def test_rejects_disallowed_category() -> None:
+    with pytest.raises(FindingValidationError, match="category"):
+        _validate(_make_result(_make_finding(category=FindingCategory.SECURITY)))
 
 
-@pytest.mark.parametrize(
-    ("source", "message"),
-    [
-        ("/etc/passwd", "repository-relative"),
-        ("../outside.py", "parent-directory traversal"),
-    ],
-)
-def test_rejects_unsafe_evidence_path(
-    tmp_path: Path,
-    source: str,
-    message: str,
-) -> None:
-    with pytest.raises(FindingValidationError, match=message):
-        FindingValidator().validate(
-            _make_result(_make_finding(source=source)),
-            repository_path=tmp_path,
-            allowed_categories=_allowed_categories(),
-        )
-
-
-@pytest.mark.parametrize(
-    ("line_start", "line_end", "message"),
-    [
-        (0, 20, "invalid line_start"),
-        (10, 0, "invalid line_end"),
-        (30, 20, "line_start greater"),
-    ],
-)
-def test_rejects_invalid_line_ranges(
-    tmp_path: Path,
-    line_start: int,
-    line_end: int,
-    message: str,
-) -> None:
-    with pytest.raises(FindingValidationError, match=message):
-        FindingValidator().validate(
-            _make_result(
-                _make_finding(
-                    line_start=line_start,
-                    line_end=line_end,
-                )
-            ),
-            repository_path=tmp_path,
-            allowed_categories=_allowed_categories(),
-        )
-
-
-def test_rejects_duplicate_titles(tmp_path: Path) -> None:
+def test_rejects_duplicate_titles() -> None:
     first = _make_finding(title="Duplicate finding")
-    second = _make_finding(
-        title="duplicate finding",
-        source="src/other/service.py",
+    second = _make_finding(title="duplicate finding")
+
+    with pytest.raises(FindingValidationError, match="Duplicate finding title"):
+        _validate(_make_result(first, second))
+
+
+def test_rejects_unknown_evidence_id() -> None:
+    result = _make_result(
+        _make_finding(evidence_ids=["ev-doesnotexist1234"]),
     )
 
-    with pytest.raises(
-        FindingValidationError,
-        match="Duplicate finding title",
-    ):
-        FindingValidator().validate(
-            _make_result(first, second),
-            repository_path=tmp_path,
-            allowed_categories=_allowed_categories(),
-        )
+    with pytest.raises(FindingValidationError, match="was not supplied"):
+        _validate(result)
 
 
-def test_rejects_evidence_not_supplied_to_agent(tmp_path: Path) -> None:
-    with pytest.raises(
-        FindingValidationError,
-        match="was not supplied",
-    ):
-        FindingValidator().validate(
-            _make_result(_make_finding()),
-            repository_path=tmp_path,
-            allowed_categories=_allowed_categories(),
-            evidence_sources={"README.md"},
-        )
+def test_rejects_duplicate_evidence_ids() -> None:
+    result = _make_result(
+        _make_finding(evidence_ids=[KNOWN_EVIDENCE_ID, KNOWN_EVIDENCE_ID]),
+    )
+
+    with pytest.raises(FindingValidationError, match="duplicate evidence ID"):
+        _validate(result)

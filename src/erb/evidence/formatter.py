@@ -41,6 +41,7 @@ class EvidenceFormatter:
     def _format_item(item: EvidenceItem) -> str:
         lines = [
             "## Evidence",
+            f"Evidence ID: {item.evidence_id}",
             f"Path: {item.path}",
             f"Type: {item.evidence_type.value}",
             f"Relevance: {item.relevance:.2f}",

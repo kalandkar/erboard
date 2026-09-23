@@ -34,15 +34,6 @@ class FindingCategory(StrEnum):
     GENERAL = "general"
 
 
-class EvidenceReference(BaseModel):
-    """Reference to repository evidence supporting a finding."""
-
-    source: str
-    line_start: int | None = None
-    line_end: int | None = None
-    excerpt: str | None = None
-
-
 class Finding(BaseModel):
     """A single evidence-backed engineering finding."""
 
@@ -60,6 +51,6 @@ class Finding(BaseModel):
         le=1.0,
     )
 
-    evidence: list[EvidenceReference] = Field(
-        default_factory=list,
+    evidence_ids: list[str] = Field(
+        min_length=1,
     )

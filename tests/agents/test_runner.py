@@ -15,7 +15,6 @@ from erb.core.agent import (
     AgentResult,
 )
 from erb.core.findings import (
-    EvidenceReference,
     Finding,
     FindingCategory,
     FindingSeverity,
@@ -110,11 +109,7 @@ class InvalidFindingAgent(Agent):
                     impact="Example impact.",
                     recommendation="Example recommendation.",
                     confidence=0.9,
-                    evidence=[
-                        EvidenceReference(
-                            source="src/example.py",
-                        )
-                    ],
+                    evidence_ids=["ev-7c9d2f4a8b31e612"],
                 )
             ],
         )

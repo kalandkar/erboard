@@ -9,6 +9,7 @@ from erb.evidence.models import (
     EvidenceType,
 )
 from erb.evidence.policy import EvidencePolicy
+from erb.evidence.provenance import build_evidence_id
 from erb.evidence.source_roles import (
     SourceRole,
     classify_source_file,
@@ -221,6 +222,12 @@ class EvidenceSelector:
         try:
             if path.stat().st_size > self.policy.max_file_size:
                 return EvidenceItem(
+                    evidence_id=build_evidence_id(
+                        source=filename,
+                        line_start=None,
+                        line_end=None,
+                        content="",
+                    ),
                     path=filename,
                     evidence_type=evidence_type,
                     content=None,
@@ -255,6 +262,12 @@ class EvidenceSelector:
             return None
 
         return EvidenceItem(
+            evidence_id=build_evidence_id(
+                source=filename,
+                line_start=line_start,
+                line_end=line_end,
+                content=content,
+            ),
             path=filename,
             evidence_type=evidence_type,
             content=content,

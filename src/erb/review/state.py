@@ -15,6 +15,10 @@ class ReviewState(BaseModel):
         default_factory=dict,
     )
 
+    agent_evidence_ids: dict[str, set[str]] = Field(
+        default_factory=dict,
+    )
+
     skipped_agents: set[str] = Field(
         default_factory=set,
     )
@@ -50,6 +54,23 @@ class ReviewState(BaseModel):
         """Return whether an agent has already produced a result."""
 
         return agent_name in self.agent_results
+
+    def register_evidence(
+        self,
+        agent_name: str,
+        evidence_ids: set[str],
+    ) -> None:
+        """Record the evidence IDs supplied to an agent."""
+
+        self.agent_evidence_ids[agent_name] = set(evidence_ids)
+
+    def evidence_ids_for(
+        self,
+        agent_name: str,
+    ) -> set[str]:
+        """Return a copy of the evidence IDs supplied to an agent."""
+
+        return set(self.agent_evidence_ids.get(agent_name, set()))
 
     def mark_skipped(
         self,

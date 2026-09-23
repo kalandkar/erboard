@@ -1,11 +1,5 @@
-from pathlib import Path
-
 from erb.core.agent import AgentResult
-from erb.core.findings import (
-    EvidenceReference,
-    Finding,
-    FindingCategory,
-)
+from erb.core.findings import Finding, FindingCategory
 from erb.core.validation import FindingValidationError
 
 
@@ -16,9 +10,8 @@ class FindingValidator:
         self,
         result: AgentResult,
         *,
-        repository_path: str | Path,
         allowed_categories: frozenset[FindingCategory],
-        evidence_sources: set[str] | None = None,
+        allowed_evidence_ids: set[str],
     ) -> None:
         """Validate all findings in an agent result."""
 
@@ -28,9 +21,8 @@ class FindingValidator:
             self._validate_finding(
                 finding,
                 index=index,
-                repository_path=repository_path,
                 allowed_categories=allowed_categories,
-                evidence_sources=evidence_sources,
+                allowed_evidence_ids=allowed_evidence_ids,
                 seen_titles=seen_titles,
             )
 
@@ -39,9 +31,8 @@ class FindingValidator:
         finding: Finding,
         *,
         index: int,
-        repository_path: str | Path,
         allowed_categories: frozenset[FindingCategory],
-        evidence_sources: set[str] | None,
+        allowed_evidence_ids: set[str],
         seen_titles: set[str],
     ) -> None:
         if finding.category not in allowed_categories:
@@ -50,9 +41,9 @@ class FindingValidator:
                 f"'{finding.category}', which is not allowed for this agent.",
             )
 
-        if not finding.evidence:
+        if not finding.evidence_ids:
             raise FindingValidationError(
-                f"Finding {index} has no evidence.",
+                f"Finding {index} has no evidence IDs.",
             )
 
         normalized_title = finding.title.strip().casefold()
@@ -64,78 +55,18 @@ class FindingValidator:
 
         seen_titles.add(normalized_title)
 
-        for evidence_index, evidence in enumerate(finding.evidence):
-            self._validate_evidence(
-                evidence,
-                finding_index=index,
-                evidence_index=evidence_index,
-                repository_path=repository_path,
-                evidence_sources=evidence_sources,
-            )
+        seen_evidence_ids: set[str] = set()
 
-    def _validate_evidence(
-        self,
-        evidence: EvidenceReference,
-        *,
-        finding_index: int,
-        evidence_index: int,
-        repository_path: str | Path,
-        evidence_sources: set[str] | None,
-    ) -> None:
-        source = evidence.source.strip()
+        for evidence_id in finding.evidence_ids:
+            if evidence_id in seen_evidence_ids:
+                raise FindingValidationError(
+                    f"Finding {index} contains duplicate evidence ID: '{evidence_id}'.",
+                )
 
-        if not source:
-            raise FindingValidationError(
-                f"Finding {finding_index} evidence {evidence_index} has an empty source.",
-            )
+            seen_evidence_ids.add(evidence_id)
 
-        source_path = Path(source)
-
-        if source_path.is_absolute():
-            raise FindingValidationError(
-                f"Finding {finding_index} evidence {evidence_index} must use "
-                f"a repository-relative source path: '{source}'.",
-            )
-
-        if ".." in source_path.parts:
-            raise FindingValidationError(
-                f"Finding {finding_index} evidence {evidence_index} contains "
-                f"parent-directory traversal: '{source}'.",
-            )
-
-        repository = Path(repository_path).resolve()
-        resolved_source = (repository / source_path).resolve()
-
-        try:
-            resolved_source.relative_to(repository)
-        except ValueError as exc:
-            raise FindingValidationError(
-                f"Finding {finding_index} evidence {evidence_index} points "
-                f"outside the repository: '{source}'.",
-            ) from exc
-
-        if evidence.line_start is not None and evidence.line_start < 1:
-            raise FindingValidationError(
-                f"Finding {finding_index} evidence {evidence_index} has invalid line_start.",
-            )
-
-        if evidence.line_end is not None and evidence.line_end < 1:
-            raise FindingValidationError(
-                f"Finding {finding_index} evidence {evidence_index} has invalid line_end.",
-            )
-
-        if (
-            evidence.line_start is not None
-            and evidence.line_end is not None
-            and evidence.line_start > evidence.line_end
-        ):
-            raise FindingValidationError(
-                f"Finding {finding_index} evidence {evidence_index} has "
-                "line_start greater than line_end.",
-            )
-
-        if evidence_sources is not None and source not in evidence_sources:
-            raise FindingValidationError(
-                f"Finding {finding_index} evidence {evidence_index} references "
-                f"source '{source}', which was not supplied to the agent.",
-            )
+            if evidence_id not in allowed_evidence_ids:
+                raise FindingValidationError(
+                    f"Finding {index} references evidence ID "
+                    f"'{evidence_id}', which was not supplied to the agent.",
+                )

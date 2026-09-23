@@ -30,6 +30,7 @@ def test_formatter_includes_evidence_content() -> None:
         repository_path="/tmp/example",
         items=[
             EvidenceItem(
+                evidence_id="ev-7c9d2f4a8b31e612",
                 path="package.json",
                 evidence_type=EvidenceType.DEPENDENCY,
                 content='{"dependencies": {}}',
@@ -57,6 +58,7 @@ def test_formatter_marks_omitted_content() -> None:
         repository_path="/tmp/example",
         items=[
             EvidenceItem(
+                evidence_id="ev-7c9d2f4a8b31e612",
                 path="large.py",
                 evidence_type=EvidenceType.SOURCE,
                 content=None,
@@ -81,6 +83,7 @@ def test_formatter_marks_excerpts() -> None:
         repository_path="/tmp/example",
         items=[
             EvidenceItem(
+                evidence_id="ev-7c9d2f4a8b31e612",
                 path="src/server.py",
                 evidence_type=EvidenceType.SOURCE,
                 content="def main():\n    pass",
@@ -101,3 +104,24 @@ def test_formatter_marks_excerpts() -> None:
 
     assert "Lines: 40-41" in formatted
     assert ("Scope: representative excerpt; the complete file was not provided.") in formatted
+
+
+def test_formatter_includes_evidence_id() -> None:
+    context = EvidenceContext(
+        repository_name="example",
+        repository_path="/tmp/example",
+        items=[
+            EvidenceItem(
+                evidence_id="ev-7c9d2f4a8b31e612",
+                path="src/server.py",
+                evidence_type=EvidenceType.SOURCE,
+                content="pass",
+                relevance=0.8,
+                reason="Representative source excerpt.",
+            )
+        ],
+    )
+
+    formatted = EvidenceFormatter().format(context)
+
+    assert "Evidence ID: ev-7c9d2f4a8b31e612" in formatted

@@ -132,3 +132,30 @@ def test_tracks_skipped_agents(
     state.mark_skipped("architecture")
 
     assert state.was_skipped("architecture") is True
+
+
+def test_review_state_tracks_agent_evidence(tmp_path) -> None:
+    state = ReviewState(
+        repository=RepositoryAnalyzer(tmp_path).analyze(),
+    )
+
+    state.register_evidence(
+        "architecture",
+        {
+            "ev-7c9d2f4a8b31e612",
+            "ev-91a8c2d4e5f60718",
+        },
+    )
+
+    assert state.evidence_ids_for("architecture") == {
+        "ev-7c9d2f4a8b31e612",
+        "ev-91a8c2d4e5f60718",
+    }
+
+
+def test_unknown_agent_has_no_evidence(tmp_path) -> None:
+    state = ReviewState(
+        repository=RepositoryAnalyzer(tmp_path).analyze(),
+    )
+
+    assert state.evidence_ids_for("security") == set()

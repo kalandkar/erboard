@@ -80,6 +80,7 @@ class RepositoryAnalystAgent(Agent):
             repository_path=context.repository_path,
             instructions=USER_INSTRUCTIONS,
             intelligence=review_state.repository,
+            review_state=review_state,
         )
 
         request = LLMRequest(
