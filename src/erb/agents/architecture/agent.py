@@ -71,7 +71,8 @@ class ArchitectureAgent(Agent):
         if review_state is None:
             raise ValueError("Review state is required for architecture review.")
 
-        review_context = ReviewContextBuilder().build(
+        context_builder = ReviewContextBuilder()
+        review_context = context_builder.build(
             agent=self,
             repository_path=context.repository_path,
             instructions=USER_INSTRUCTIONS,
@@ -86,23 +87,9 @@ class ArchitectureAgent(Agent):
             ),
             LLMMessage(
                 role=LLMMessageRole.USER,
-                content=(
-                    f"{review_context.instructions}\n\n"
-                    f"Repository: {review_context.repository_name}\n\n"
-                    f"{review_context.evidence}"
-                ),
+                content=context_builder.format_for_llm(review_context),
             ),
         ]
-
-        analyst_result = review_state.get_result("repository-analyst")
-
-        if analyst_result is not None:
-            messages.append(
-                LLMMessage(
-                    role=LLMMessageRole.USER,
-                    content=(f"Repository Analyst baseline:\n{analyst_result.summary}"),
-                )
-            )
 
         result = self.llm_service.generate_structured(
             LLMRequest(messages=messages),

@@ -82,4 +82,19 @@ Prioritize findings that materially affect maintainability, changeability,
 reliability, scalability, or the ability to evolve the system.
 
 Do not make claims that cannot be supported by the supplied evidence.
+
+Prior agent findings are contextual analysis, not source-of-truth evidence.
+
+Do not treat a prior finding as proof by itself.
+
+Any finding you produce must reference Evidence IDs supplied
+directly in your current review context.
+
+Use prior findings to:
+- identify areas worth examining,
+- understand earlier observations,
+- avoid duplicating analysis,
+- refine or challenge earlier conclusions.
+
+Do not copy prior findings merely because they exist.
 """.strip()

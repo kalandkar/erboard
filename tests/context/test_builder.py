@@ -53,6 +53,28 @@ class APIOnlyAgent(Agent):
         )
 
 
+class DependencyAgent(Agent):
+    description = "Dependency-scoped test agent."
+
+    def __init__(
+        self,
+        name: str,
+        dependencies: tuple[str, ...] = (),
+    ) -> None:
+        self.name = name
+        self._dependencies = dependencies
+
+    @property
+    def dependencies(self) -> tuple[str, ...]:
+        return self._dependencies
+
+    def should_run(self, context: AgentContext) -> bool:
+        return True
+
+    def run(self, context: AgentContext) -> AgentResult:
+        return AgentResult(agent_name=self.name, summary="Test.")
+
+
 def test_review_context_builder_builds_context(
     tmp_path: Path,
 ) -> None:
@@ -140,3 +162,40 @@ def test_review_context_builder_registers_selected_evidence(tmp_path: Path) -> N
     )
 
     assert state.evidence_ids_for(agent.name)
+
+
+def test_review_context_builder_includes_only_dependency_results(tmp_path: Path) -> None:
+    intelligence = RepositoryAnalyzer(tmp_path).analyze()
+    state = ReviewState(repository=intelligence)
+    state.add_result(AgentResult(agent_name="agent-a", summary="A completed."))
+    state.add_result(AgentResult(agent_name="agent-c", summary="C completed."))
+    agent = DependencyAgent("agent-b", dependencies=("agent-a",))
+
+    context = ReviewContextBuilder().build(
+        agent=agent,
+        repository_path=str(tmp_path),
+        instructions="Review.",
+        intelligence=intelligence,
+        review_state=state,
+    )
+
+    assert set(context.prior_results) == {"agent-a"}
+    assert "agent-c" not in context.prior_results
+
+
+def test_review_context_builder_does_not_include_transitive_results(tmp_path: Path) -> None:
+    intelligence = RepositoryAnalyzer(tmp_path).analyze()
+    state = ReviewState(repository=intelligence)
+    state.add_result(AgentResult(agent_name="agent-a", summary="A completed."))
+    state.add_result(AgentResult(agent_name="agent-b", summary="B completed."))
+    agent = DependencyAgent("agent-c", dependencies=("agent-b",))
+
+    context = ReviewContextBuilder().build(
+        agent=agent,
+        repository_path=str(tmp_path),
+        instructions="Review.",
+        intelligence=intelligence,
+        review_state=state,
+    )
+
+    assert set(context.prior_results) == {"agent-b"}

@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from erb.core.agent import AgentResult
 
 
 class ReviewContext(BaseModel):
@@ -9,3 +11,7 @@ class ReviewContext(BaseModel):
 
     instructions: str
     evidence: str
+
+    prior_results: dict[str, AgentResult] = Field(
+        default_factory=dict,
+    )

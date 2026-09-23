@@ -142,4 +142,6 @@ def test_run_uses_shared_review_context(tmp_path: Path) -> None:
     assert "src/app.py" in prompt
     assert "Evidence ID: ev-" in prompt
     assert state.evidence_ids_for("architecture")
-    assert "Repository Analyst baseline:\nRepository baseline." in prompt
+    assert "Prior Agent Findings" in prompt
+    assert "Agent: repository-analyst" in prompt
+    assert "Summary: Repository baseline." in prompt
