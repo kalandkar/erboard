@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import typer
@@ -15,6 +14,10 @@ from erb.evidence.selector import EvidenceSelector
 from erb.llm.config import LLMProviderName
 from erb.llm.configuration import build_llm_config
 from erb.llm.factory import create_llm_provider
+from erb.report import (
+    ReviewReportBuilder,
+    TextReportRenderer,
+)
 from erb.repository.analyzer import RepositoryAnalyzer
 
 app = typer.Typer(
@@ -203,22 +206,14 @@ def review(
         model=config.model,
     )
 
-    results = runner.run(
+    state = runner.run_review(
         repository,
     )
 
+    report = ReviewReportBuilder().build(state)
+
     console.print(
-        JSON(
-            json.dumps(
-                [
-                    result.model_dump(
-                        mode="json",
-                    )
-                    for result in results
-                ],
-                indent=2,
-            )
-        )
+        TextReportRenderer().render(report),
     )
 
 

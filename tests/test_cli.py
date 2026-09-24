@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -7,8 +8,28 @@ from erb.cli import app
 from erb.llm.config import LLMConfig, LLMProviderName
 from erb.llm.configuration import build_llm_config
 from erb.llm.defaults import DEFAULT_MODELS
+from erb.repository.analyzer import RepositoryAnalyzer
+from erb.review.execution import AgentExecutionStatus, ReviewExecution
+from erb.review.state import ReviewState
 
 runner = CliRunner()
+
+
+def _mock_review_state(repository_path: Path) -> ReviewState:
+    now = datetime.now(UTC)
+    intelligence = RepositoryAnalyzer(repository_path).analyze()
+    state = ReviewState(repository=intelligence)
+    state.execution = ReviewExecution(
+        repository_name=state.repository.repository_name,
+        repository_path=str(repository_path),
+        provider="gemini",
+        model="gemini-3.1-flash-lite",
+        started_at=now,
+        completed_at=now,
+        duration_ms=10.0,
+        status=AgentExecutionStatus.COMPLETED,
+    )
+    return state
 
 
 def test_hello() -> None:
@@ -36,9 +57,10 @@ def test_cli_rejects_conflicting_providers(tmp_path: Path) -> None:
 
 
 def test_cli_selection_gemini(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
     with (
         patch("erb.cli.create_llm_provider") as mock_factory,
-        patch("erb.cli.AgentRunner.run", return_value=[]),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -52,9 +74,10 @@ def test_cli_selection_gemini(tmp_path: Path) -> None:
 
 
 def test_cli_selection_openrouter(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
     with (
         patch("erb.cli.create_llm_provider") as mock_factory,
-        patch("erb.cli.AgentRunner.run", return_value=[]),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -68,9 +91,10 @@ def test_cli_selection_openrouter(tmp_path: Path) -> None:
 
 
 def test_cli_selection_ollama(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
     with (
         patch("erb.cli.create_llm_provider") as mock_factory,
-        patch("erb.cli.AgentRunner.run", return_value=[]),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -84,9 +108,10 @@ def test_cli_selection_ollama(tmp_path: Path) -> None:
 
 
 def test_cli_model_override(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
     with (
         patch("erb.cli.create_llm_provider") as mock_factory,
-        patch("erb.cli.AgentRunner.run", return_value=[]),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -98,6 +123,24 @@ def test_cli_model_override(tmp_path: Path) -> None:
         config: LLMConfig = mock_factory.call_args[0][0]
         assert config.provider == LLMProviderName.OLLAMA
         assert config.model == "qwen3.5:9b"
+
+
+def test_cli_review_renders_report(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path)],
+        )
+
+        assert result.exit_code == 0
+        assert f"Repository: {tmp_path.name}" in result.stdout
+        assert "Status: completed" in result.stdout
+        assert "Agents" in result.stdout
+        assert "Total findings: 0" in result.stdout
 
 
 def test_build_llm_config_precedence(monkeypatch) -> None:

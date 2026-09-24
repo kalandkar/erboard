@@ -18,6 +18,7 @@ from erb.review.execution import (
     AgentExecutionStatus,
     ReviewExecution,
 )
+from erb.review.results import results_from_state
 from erb.review.state import ReviewState
 from erb.review.timing import ReviewClock
 
@@ -67,11 +68,11 @@ class AgentRunner:
             repository=intelligence,
         )
 
-    def run(
+    def run_review(
         self,
         repository_path: str | Path,
-    ) -> list[AgentResult]:
-        """Run all applicable agents with shared review state and execution tracking."""
+    ) -> ReviewState:
+        """Run all applicable agents and return the resulting ReviewState."""
 
         review_started_at = self.clock.now()
         review_started_monotonic = self.clock.monotonic()
@@ -95,7 +96,6 @@ class AgentRunner:
         )
         ordered_agents = resolver.resolve()
         validator = FindingValidator()
-        results: list[AgentResult] = []
 
         for agent in ordered_agents:
             execution = AgentExecution(
@@ -159,8 +159,6 @@ class AgentRunner:
             execution.duration_ms = (self.clock.monotonic() - agent_started) * 1000
             execution.status = AgentExecutionStatus.COMPLETED
 
-            results.append(result)
-
         review_completed_at = self.clock.now()
         review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
 
@@ -169,4 +167,13 @@ class AgentRunner:
             review_duration,
         )
 
-        return results
+        return state
+
+    def run(
+        self,
+        repository_path: str | Path,
+    ) -> list[AgentResult]:
+        """Run all applicable agents and return ordered results."""
+
+        state = self.run_review(repository_path)
+        return results_from_state(state)

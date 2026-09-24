@@ -212,3 +212,30 @@ def test_runner_rejects_invalid_finding_before_storing_result(
 
     assert agent.review_state is not None
     assert agent.review_state.get_result(agent.name) is None
+
+
+def test_runner_run_review_and_run_results(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "server.ts").write_text(
+        "console.log('server');",
+        encoding="utf-8",
+    )
+
+    runner = AgentRunner(
+        AgentRegistry([FirstAgent()]),
+        provider="gemini",
+        model="test-model",
+    )
+
+    state = runner.run_review(tmp_path)
+    assert state.execution is not None
+    assert state.execution.repository_name == tmp_path.name
+    assert state.execution.provider == "gemini"
+    assert state.execution.model == "test-model"
+    assert len(state.execution.agents) == 1
+    assert state.execution.agents[0].agent_name == "first-agent"
+
+    results = runner.run(tmp_path)
+    assert len(results) == 1
+    assert results[0].agent_name == "first-agent"
