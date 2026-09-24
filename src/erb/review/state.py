@@ -1,9 +1,12 @@
+from __future__ import annotations
+
 from datetime import UTC, datetime
 
 from pydantic import BaseModel, Field
 
 from erb.core.agent import AgentResult
 from erb.repository.intelligence import RepositoryIntelligence
+from erb.review.execution import ReviewExecution
 
 
 class ReviewState(BaseModel):
@@ -30,6 +33,8 @@ class ReviewState(BaseModel):
     metadata: dict[str, object] = Field(
         default_factory=dict,
     )
+
+    execution: ReviewExecution | None = None
 
     def add_result(
         self,

@@ -199,6 +199,8 @@ def review(
     runner = AgentRunner(
         agents=registry.all(),
         llm=provider_instance,
+        provider=str(config.provider),
+        model=config.model,
     )
 
     results = runner.run(
