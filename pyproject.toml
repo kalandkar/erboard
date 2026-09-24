@@ -11,6 +11,7 @@ dependencies = [
     "rich>=14,<15",
     "google-genai>=2.23.0",
     "python-dotenv>=1.2.3",
+    "openai>=3.19.2",
 ]
 
 [project.scripts]

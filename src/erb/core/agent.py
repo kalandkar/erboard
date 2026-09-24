@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 from pydantic.json_schema import SkipJsonSchema
@@ -52,6 +52,7 @@ class AgentContext(BaseModel):
     metadata: dict[str, object] = Field(default_factory=dict)
 
     review_state: "ReviewState | None" = None
+    llm: Any = None
 
 
 class Agent(ABC):

@@ -1,21 +1,27 @@
+from __future__ import annotations
+
 from erb.agents.architecture import ArchitectureAgent
 from erb.agents.registry import AgentRegistry
 from erb.agents.repository_analyst.agent import (
     RepositoryAnalystAgent,
 )
+from erb.llm.provider import LLMProvider
 from erb.llm.service import LLMService
 
 
 def create_default_agent_registry(
-    llm_service: LLMService,
+    llm: LLMProvider | LLMService | None = None,
+    *,
+    llm_service: LLMService | None = None,
 ) -> AgentRegistry:
+    provider = llm if llm is not None else llm_service
     return AgentRegistry(
         [
             RepositoryAnalystAgent(
-                llm_service,
+                provider,
             ),
             ArchitectureAgent(
-                llm_service,
+                provider,
             ),
         ]
     )

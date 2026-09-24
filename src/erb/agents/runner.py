@@ -1,11 +1,16 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
 from pathlib import Path
 
 from erb.agents.registry import AgentRegistry
 from erb.context.agent_context import build_agent_context
 from erb.core.agent import (
+    Agent,
     AgentResult,
 )
 from erb.core.finding_validator import FindingValidator
+from erb.llm.provider import LLMProvider
 from erb.repository.analyzer import RepositoryAnalyzer
 from erb.review.dependencies import AgentDependencyResolver
 from erb.review.state import ReviewState
@@ -16,9 +21,25 @@ class AgentRunner:
 
     def __init__(
         self,
-        registry: AgentRegistry,
+        registry: AgentRegistry | None = None,
+        *,
+        agents: Sequence[Agent] | AgentRegistry | None = None,
+        llm: LLMProvider | None = None,
     ) -> None:
-        self.registry = registry
+        if registry is not None:
+            if isinstance(registry, AgentRegistry):
+                self.registry = registry
+            else:
+                self.registry = AgentRegistry(list(registry))
+        elif agents is not None:
+            if isinstance(agents, AgentRegistry):
+                self.registry = agents
+            else:
+                self.registry = AgentRegistry(list(agents))
+        else:
+            self.registry = AgentRegistry([])
+
+        self.llm = llm
 
     def _create_review_state(
         self,
@@ -53,9 +74,16 @@ class AgentRunner:
                 state.mark_skipped(agent.name)
                 continue
 
+            if self.llm is not None:
+                if not hasattr(agent, "llm") or agent.llm is None:
+                    agent.llm = self.llm
+                if hasattr(agent, "llm_service") and agent.llm_service is None:
+                    agent.llm_service = self.llm
+
             context = build_agent_context(
                 repository_path,
                 review_state=state,
+                llm=self.llm,
             )
 
             if not agent.should_run(context):

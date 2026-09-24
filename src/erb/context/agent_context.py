@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 from erb.core.agent import AgentContext
 from erb.repository.analyzer import RepositoryAnalyzer
@@ -9,6 +10,7 @@ from erb.review.state import ReviewState
 def build_agent_context(
     repository_path: str | Path,
     review_state: ReviewState | None = None,
+    llm: Any = None,
 ) -> AgentContext:
     """Build the shared agent context for a repository."""
 
@@ -37,4 +39,5 @@ def build_agent_context(
             "characteristics": intelligence.characteristics,
         },
         review_state=review_state,
+        llm=llm,
     )

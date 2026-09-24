@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from erb.agents.repository_analyst.models import (
     RepositoryAnalystResult,
 )
@@ -13,12 +15,8 @@ from erb.core.agent import (
 )
 from erb.evidence.policy import EvidencePolicy
 from erb.evidence.source_roles import SourceRole
-from erb.llm import (
-    LLMMessage,
-    LLMMessageRole,
-    LLMRequest,
-    LLMService,
-)
+from erb.llm.provider import LLMProvider
+from erb.llm.service import LLMService
 
 
 class RepositoryAnalystAgent(Agent):
@@ -33,9 +31,13 @@ class RepositoryAnalystAgent(Agent):
 
     def __init__(
         self,
-        llm_service: LLMService,
+        llm: LLMProvider | LLMService | None = None,
+        *,
+        llm_service: LLMService | None = None,
     ) -> None:
-        self.llm_service = llm_service
+        provider = llm if llm is not None else llm_service
+        self.llm = provider
+        self.llm_service = provider
 
     def should_run(
         self,
@@ -75,6 +77,13 @@ class RepositoryAnalystAgent(Agent):
         if review_state is None:
             raise ValueError("Review state is required for repository analysis.")
 
+        if self.llm is None and context.llm is not None:
+            self.llm = context.llm
+            self.llm_service = context.llm
+
+        if self.llm is None:
+            raise ValueError("LLM provider must be configured for repository analysis.")
+
         context_builder = ReviewContextBuilder()
         review_context = context_builder.build(
             agent=self,
@@ -84,22 +93,12 @@ class RepositoryAnalystAgent(Agent):
             review_state=review_state,
         )
 
-        request = LLMRequest(
-            messages=[
-                LLMMessage(
-                    role=LLMMessageRole.SYSTEM,
-                    content=SYSTEM_PROMPT,
-                ),
-                LLMMessage(
-                    role=LLMMessageRole.USER,
-                    content=context_builder.format_for_llm(review_context),
-                ),
-            ],
-        )
+        prompt = context_builder.format_for_llm(review_context)
 
-        analysis = self.llm_service.generate_structured(
-            request,
-            RepositoryAnalystResult,
+        analysis = self.llm.generate_structured(
+            system_prompt=SYSTEM_PROMPT,
+            user_prompt=prompt,
+            response_model=RepositoryAnalystResult,
         )
 
         return AgentResult(

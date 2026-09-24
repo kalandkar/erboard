@@ -1,12 +1,25 @@
+from __future__ import annotations
+
+from typing import Any, TypeVar
+
+from pydantic import BaseModel
+
 from erb.llm.models import (
-    LLMProvider,
+    LLMMessage,
+    LLMMessageRole,
     LLMRequest,
     LLMResponse,
 )
-from erb.llm.provider import LLMProviderClient
+from erb.llm.models import (
+    LLMProvider as LLMProviderEnum,
+)
+from erb.llm.provider import LLMProvider
+from erb.llm.structured import parse_structured_output
+
+T = TypeVar("T", bound=BaseModel)
 
 
-class MockLLMProvider(LLMProviderClient):
+class MockLLMProvider(LLMProvider):
     """Deterministic LLM provider used for development and tests."""
 
     def __init__(
@@ -19,10 +32,59 @@ class MockLLMProvider(LLMProviderClient):
 
     def generate(
         self,
-        request: LLMRequest,
-    ) -> LLMResponse:
-        return LLMResponse(
-            content=self.response,
-            model=request.model or self.model,
-            provider=LLMProvider.OLLAMA,
+        request: LLMRequest | None = None,
+        *,
+        system_prompt: str | None = None,
+        user_prompt: str | None = None,
+    ) -> Any:
+        if request is not None:
+            return LLMResponse(
+                content=self.response,
+                model=request.model or self.model,
+                provider=LLMProviderEnum.OLLAMA,
+            )
+
+        return self.response
+
+    def generate_structured(
+        self,
+        request: LLMRequest | None = None,
+        output_model: type[T] | None = None,
+        *,
+        system_prompt: str | None = None,
+        user_prompt: str | None = None,
+        response_model: type[T] | None = None,
+    ) -> T:
+        target_model = response_model or output_model
+        if target_model is None:
+            raise ValueError("response_model or output_model is required.")
+
+        if request is None:
+            messages = []
+            if system_prompt:
+                messages.append(
+                    LLMMessage(
+                        role=LLMMessageRole.SYSTEM,
+                        content=system_prompt,
+                    )
+                )
+            if user_prompt:
+                messages.append(
+                    LLMMessage(
+                        role=LLMMessageRole.USER,
+                        content=user_prompt,
+                    )
+                )
+            request = LLMRequest(
+                messages=messages,
+                model=self.model,
+                response_schema=target_model.model_json_schema(),
+            )
+
+        response = self.generate(request)
+        content = response.content if isinstance(response, LLMResponse) else str(response)
+
+        return parse_structured_output(
+            content,
+            target_model,
         )

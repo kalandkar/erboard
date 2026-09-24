@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 from pathlib import Path
 
@@ -10,7 +12,9 @@ from erb.agents.defaults import (
 )
 from erb.agents.runner import AgentRunner
 from erb.evidence.selector import EvidenceSelector
-from erb.llm.runtime import create_llm_service
+from erb.llm.config import LLMProviderName
+from erb.llm.configuration import build_llm_config
+from erb.llm.factory import create_llm_provider
 from erb.repository.analyzer import RepositoryAnalyzer
 
 app = typer.Typer(
@@ -27,6 +31,50 @@ REPOSITORY_ARGUMENT = typer.Argument(
     dir_okay=True,
     readable=True,
 )
+
+
+@app.callback()
+def main(
+    ctx: typer.Context,
+    gemini: bool = typer.Option(
+        False,
+        "--gemini",
+        help="Use Google Gemini.",
+    ),
+    openrouter: bool = typer.Option(
+        False,
+        "--openrouter",
+        help="Use OpenRouter.",
+    ),
+    ollama: bool = typer.Option(
+        False,
+        "--ollama",
+        help="Use local Ollama.",
+    ),
+    model: str | None = typer.Option(
+        None,
+        "--model",
+        help="LLM model override.",
+    ),
+) -> None:
+    selected_providers = [
+        name
+        for enabled, name in (
+            (gemini, LLMProviderName.GEMINI),
+            (openrouter, LLMProviderName.OPENROUTER),
+            (ollama, LLMProviderName.OLLAMA),
+        )
+        if enabled
+    ]
+
+    if len(selected_providers) > 1:
+        raise typer.BadParameter(
+            "Choose only one of --gemini, --openrouter, or --ollama.",
+        )
+
+    ctx.ensure_object(dict)
+    ctx.obj["provider"] = selected_providers[0] if selected_providers else None
+    ctx.obj["model"] = model
 
 
 @app.command()
@@ -93,18 +141,64 @@ def evidence(
 
 @app.command()
 def review(
+    ctx: typer.Context,
     repository: Path = REPOSITORY_ARGUMENT,
+    gemini: bool = typer.Option(
+        False,
+        "--gemini",
+        help="Use Google Gemini.",
+    ),
+    openrouter: bool = typer.Option(
+        False,
+        "--openrouter",
+        help="Use OpenRouter.",
+    ),
+    ollama: bool = typer.Option(
+        False,
+        "--ollama",
+        help="Use local Ollama.",
+    ),
+    model: str | None = typer.Option(
+        None,
+        "--model",
+        help="LLM model override.",
+    ),
 ) -> None:
     """Run an AI engineering review."""
 
-    llm_service = create_llm_service()
+    cmd_providers = [
+        name
+        for enabled, name in (
+            (gemini, LLMProviderName.GEMINI),
+            (openrouter, LLMProviderName.OPENROUTER),
+            (ollama, LLMProviderName.OLLAMA),
+        )
+        if enabled
+    ]
+
+    if len(cmd_providers) > 1:
+        raise typer.BadParameter(
+            "Choose only one of --gemini, --openrouter, or --ollama.",
+        )
+
+    root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
+    provider = cmd_providers[0] if cmd_providers else root_state.get("provider")
+    selected_model = model or root_state.get("model")
+
+    config = build_llm_config(
+        provider=provider,
+        model=selected_model,
+    )
+
+    provider_instance = create_llm_provider(config)
 
     registry = create_default_agent_registry(
-        llm_service,
+        provider_instance,
     )
 
     runner = AgentRunner(
-        registry,
+        agents=registry.all(),
+        llm=provider_instance,
     )
 
     results = runner.run(

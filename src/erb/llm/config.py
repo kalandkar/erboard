@@ -1,39 +1,34 @@
-import os
+from __future__ import annotations
 
-from dotenv import load_dotenv
-from pydantic import BaseModel, Field
+from enum import StrEnum
+from typing import Any
 
-load_dotenv()
+from pydantic import BaseModel
+
+
+class LLMProviderName(StrEnum):
+    GEMINI = "gemini"
+    OPENROUTER = "openrouter"
+    OLLAMA = "ollama"
 
 
 class LLMConfig(BaseModel):
-    provider: str = "gemini"
-    model: str = "gemini-2.5-flash"
-    gemini_api_key: str | None = None
+    provider: LLMProviderName | str
+    model: str = "gemini-3.1-flash-lite"
+    api_key: str | None = None
+    base_url: str | None = None
 
-    temperature: float = Field(
-        default=0.0,
-        ge=0.0,
-        le=2.0,
-    )
-
-    max_output_tokens: int | None = Field(
-        default=None,
-        gt=0,
-    )
+    def __init__(self, **data: Any) -> None:
+        if "gemini_api_key" in data and "api_key" not in data:
+            data["api_key"] = data.pop("gemini_api_key")
+        super().__init__(**data)
 
     @classmethod
-    def from_environment(cls) -> "LLMConfig":
-        return cls(
-            provider=os.getenv(
-                "ERB_LLM_PROVIDER",
-                "gemini",
-            ),
-            model=os.getenv(
-                "ERB_LLM_MODEL",
-                "gemini-3.1-flash",
-            ),
-            gemini_api_key=os.getenv(
-                "ERB_GEMINI_API_KEY",
-            ),
-        )
+    def from_environment(
+        cls,
+        provider: LLMProviderName | None = None,
+        model: str | None = None,
+    ) -> LLMConfig:
+        from erb.llm.configuration import build_llm_config
+
+        return build_llm_config(provider=provider, model=model)

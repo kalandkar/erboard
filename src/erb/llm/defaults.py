@@ -1,0 +1,13 @@
+from erb.llm.config import LLMProviderName
+
+DEFAULT_MODELS: dict[LLMProviderName, str] = {
+    LLMProviderName.GEMINI: "gemini-3.1-flash-lite",
+    LLMProviderName.OPENROUTER: "google/gemini-2.5-flash",
+    LLMProviderName.OLLAMA: "qwen3.5:9b",
+}
+
+DEFAULT_BASE_URLS: dict[LLMProviderName, str | None] = {
+    LLMProviderName.GEMINI: None,
+    LLMProviderName.OPENROUTER: "https://openrouter.ai/api/v1",
+    LLMProviderName.OLLAMA: "http://localhost:11434",
+}

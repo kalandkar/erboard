@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from erb.agents.architecture.prompt import (
     SYSTEM_PROMPT,
     USER_INSTRUCTIONS,
@@ -10,12 +12,8 @@ from erb.core.agent import (
 )
 from erb.core.findings import FindingCategory
 from erb.evidence.policy import EvidencePolicy
-from erb.llm import (
-    LLMMessage,
-    LLMMessageRole,
-    LLMRequest,
-    LLMService,
-)
+from erb.llm.provider import LLMProvider
+from erb.llm.service import LLMService
 
 
 class ArchitectureAgent(Agent):
@@ -30,9 +28,13 @@ class ArchitectureAgent(Agent):
 
     def __init__(
         self,
-        llm_service: LLMService,
+        llm: LLMProvider | LLMService | None = None,
+        *,
+        llm_service: LLMService | None = None,
     ) -> None:
-        self.llm_service = llm_service
+        provider = llm if llm is not None else llm_service
+        self.llm = provider
+        self.llm_service = provider
 
     @property
     def dependencies(self) -> tuple[str, ...]:
@@ -71,6 +73,13 @@ class ArchitectureAgent(Agent):
         if review_state is None:
             raise ValueError("Review state is required for architecture review.")
 
+        if self.llm is None and context.llm is not None:
+            self.llm = context.llm
+            self.llm_service = context.llm
+
+        if self.llm is None:
+            raise ValueError("LLM provider must be configured for architecture review.")
+
         context_builder = ReviewContextBuilder()
         review_context = context_builder.build(
             agent=self,
@@ -80,20 +89,12 @@ class ArchitectureAgent(Agent):
             review_state=review_state,
         )
 
-        messages = [
-            LLMMessage(
-                role=LLMMessageRole.SYSTEM,
-                content=SYSTEM_PROMPT,
-            ),
-            LLMMessage(
-                role=LLMMessageRole.USER,
-                content=context_builder.format_for_llm(review_context),
-            ),
-        ]
+        prompt = context_builder.format_for_llm(review_context)
 
-        result = self.llm_service.generate_structured(
-            LLMRequest(messages=messages),
-            AgentResult,
+        result = self.llm.generate_structured(
+            system_prompt=SYSTEM_PROMPT,
+            user_prompt=prompt,
+            response_model=AgentResult,
         )
 
         return result.model_copy(

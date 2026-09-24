@@ -1,40 +1,33 @@
-from abc import ABC, abstractmethod
-from typing import TypeVar
+from __future__ import annotations
+
+from typing import Any, TypeVar
 
 from pydantic import BaseModel
-
-from erb.llm.models import LLMRequest, LLMResponse
-from erb.llm.structured import parse_structured_output
 
 T = TypeVar("T", bound=BaseModel)
 
 
-class LLMProviderClient(ABC):
+class LLMProvider:
     """Provider-neutral interface for LLM implementations."""
 
-    @abstractmethod
     def generate(
         self,
-        request: LLMRequest,
-    ) -> LLMResponse:
-        """Generate a response from an LLM."""
+        *args: Any,
+        system_prompt: str | None = None,
+        user_prompt: str | None = None,
+        **kwargs: Any,
+    ) -> Any:
         raise NotImplementedError
 
     def generate_structured(
         self,
-        request: LLMRequest,
-        output_model: type[T],
+        *args: Any,
+        system_prompt: str | None = None,
+        user_prompt: str | None = None,
+        response_model: type[T] | None = None,
+        **kwargs: Any,
     ) -> T:
-        """Generate and validate structured output using the generic fallback."""
+        raise NotImplementedError
 
-        structured_request = request.model_copy(
-            update={
-                "response_schema": output_model.model_json_schema(),
-            }
-        )
-        response = self.generate(structured_request)
 
-        return parse_structured_output(
-            response.content,
-            output_model,
-        )
+LLMProviderClient = LLMProvider

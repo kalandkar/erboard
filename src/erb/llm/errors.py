@@ -2,7 +2,7 @@ class LLMError(Exception):
     """Base exception for LLM failures."""
 
 
-class LLMConfigurationError(LLMError):
+class LLMConfigurationError(LLMError, ValueError):
     """Raised when LLM configuration is invalid."""
 
 
