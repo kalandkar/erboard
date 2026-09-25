@@ -47,6 +47,12 @@ select = [
     "UP",
 ]
 
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+    "typer.Option",
+    "typer.Argument",
+]
+
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"

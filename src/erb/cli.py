@@ -15,8 +15,9 @@ from erb.llm.config import LLMProviderName
 from erb.llm.configuration import build_llm_config
 from erb.llm.factory import create_llm_provider
 from erb.report import (
+    ReportFormat,
     ReviewReportBuilder,
-    TextReportRenderer,
+    create_report_renderer,
 )
 from erb.repository.analyzer import RepositoryAnalyzer
 
@@ -146,6 +147,17 @@ def evidence(
 def review(
     ctx: typer.Context,
     repository: Path = REPOSITORY_ARGUMENT,
+    format: ReportFormat = typer.Option(
+        ReportFormat.TEXT,
+        "--format",
+        help="Report format.",
+    ),
+    output: Path | None = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Write the report to a file instead of standard output.",
+    ),
     gemini: bool = typer.Option(
         False,
         "--gemini",
@@ -212,9 +224,17 @@ def review(
 
     report = ReviewReportBuilder().build(state)
 
-    console.print(
-        TextReportRenderer().render(report),
-    )
+    renderer = create_report_renderer(format)
+    rendered = renderer.render(report)
+
+    if output is None:
+        typer.echo(rendered)
+    else:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(
+            rendered + "\n",
+            encoding="utf-8",
+        )
 
 
 if __name__ == "__main__":
