@@ -82,7 +82,11 @@ class GeminiProvider(LLMProvider):
         if not user_prompt:
             raise LLMResponseError("LLM request must contain at least one user message.")
 
-        config_kwargs: dict[str, object] = {}
+        config_kwargs: dict[str, object] = {
+            "automatic_function_calling": types.AutomaticFunctionCallingConfig(
+                disable=True,
+            ),
+        }
         if system_prompt:
             config_kwargs["system_instruction"] = system_prompt
 
@@ -136,6 +140,9 @@ class GeminiProvider(LLMProvider):
             system_instruction=system_instruction,
             response_mime_type="application/json",
             response_schema=target_model,
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                disable=True,
+            ),
         )
 
         try:
@@ -183,6 +190,9 @@ class GeminiProvider(LLMProvider):
     ) -> types.GenerateContentConfig:
         config_kwargs: dict[str, object] = {
             "system_instruction": system_instruction,
+            "automatic_function_calling": types.AutomaticFunctionCallingConfig(
+                disable=True,
+            ),
         }
 
         if response_schema is not None:

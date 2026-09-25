@@ -127,6 +127,8 @@ def test_generate_structured_uses_pydantic_response_schema() -> None:
 
     assert config.response_mime_type == "application/json"
     assert config.response_schema is AgentResult
+    assert config.automatic_function_calling is not None
+    assert config.automatic_function_calling.disable is True
 
 
 def test_generate_structured_rejects_invalid_response() -> None:
@@ -175,3 +177,63 @@ def test_generate_structured_rejects_empty_response() -> None:
             request,
             AgentResult,
         )
+
+
+def test_build_config_disables_gemini_afc() -> None:
+    request = LLMRequest(
+        messages=[
+            LLMMessage(
+                role=LLMMessageRole.USER,
+                content="Review this repository.",
+            ),
+        ],
+    )
+    provider = GeminiProvider(
+        api_key="test-key",
+        model="test-model",
+    )
+
+    config = provider._build_config(
+        request,
+        response_schema=None,
+        system_instruction="Review the repository.",
+    )
+
+    assert config.automatic_function_calling is not None
+    assert config.automatic_function_calling.disable is True
+
+
+def test_structured_config_disables_gemini_afc() -> None:
+    client = Mock()
+    client.models.generate_content.return_value = SimpleNamespace(
+        text='{"summary": "done", "findings": []}',
+    )
+    provider = _create_provider(client)
+    request = LLMRequest(
+        messages=[
+            LLMMessage(
+                role=LLMMessageRole.USER,
+                content="Review this repository.",
+            ),
+        ],
+    )
+
+    provider.generate_structured(request, AgentResult)
+
+    config = client.models.generate_content.call_args.kwargs["config"]
+    assert config.automatic_function_calling is not None
+    assert config.automatic_function_calling.disable is True
+
+
+def test_generate_disables_gemini_afc() -> None:
+    client = Mock()
+    client.models.generate_content.return_value = SimpleNamespace(
+        text="Analysis complete.",
+    )
+    provider = _create_provider(client)
+
+    provider.generate(user_prompt="Review repository.")
+
+    config = client.models.generate_content.call_args.kwargs["config"]
+    assert config.automatic_function_calling is not None
+    assert config.automatic_function_calling.disable is True
