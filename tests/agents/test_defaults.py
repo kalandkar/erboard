@@ -14,5 +14,6 @@ def test_default_registry_contains_review_agents() -> None:
 
     assert registry.names() == [
         "architecture",
+        "performance",
         "repository-analyst",
     ]

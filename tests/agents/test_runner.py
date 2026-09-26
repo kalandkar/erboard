@@ -177,6 +177,7 @@ def test_runner_runs_registered_agents(
     assert [result.agent_name for result in results] == [
         "repository-analyst",
         "architecture",
+        "performance",
     ]
 
 

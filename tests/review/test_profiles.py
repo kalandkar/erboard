@@ -32,6 +32,19 @@ def test_profile_resolver_architecture() -> None:
     assert requested == ["architecture"]
 
 
+def test_profile_resolver_performance() -> None:
+    from erb.agents.performance.agent import PerformanceAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    performance = PerformanceAgent()
+    registry = AgentRegistry([repo_analyst, performance])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.PERFORMANCE)
+
+    assert requested == ["performance"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)

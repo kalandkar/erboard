@@ -69,10 +69,21 @@ class EvidenceSelector:
         )
 
         for filename, evidence_type, reason in prioritized_files:
+            if (
+                self.policy.evidence_types is not None
+                and evidence_type not in self.policy.evidence_types
+            ):
+                continue
+
             if filename in selected_paths:
                 continue
 
-            if len(items) >= self.policy.max_files:
+            limit = (
+                self.policy.max_items
+                if self.policy.max_items is not None
+                else self.policy.max_files
+            )
+            if len(items) >= limit:
                 break
 
             item = self._load_file(
