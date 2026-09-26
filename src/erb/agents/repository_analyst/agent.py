@@ -13,6 +13,7 @@ from erb.core.agent import (
     AgentContext,
     AgentResult,
 )
+from erb.core.agent_group import AgentGroup
 from erb.evidence.policy import EvidencePolicy
 from erb.evidence.source_roles import SourceRole
 from erb.llm.provider import LLMProvider
@@ -44,6 +45,20 @@ class RepositoryAnalystAgent(Agent):
         context: AgentContext,
     ) -> bool:
         return bool(context.files)
+
+    @property
+    def group(self) -> AgentGroup:
+        return AgentGroup.FOUNDATION
+
+    @property
+    def tags(self) -> frozenset[str]:
+        return frozenset(
+            {
+                "repository",
+                "discovery",
+                "inventory",
+            },
+        )
 
     @property
     def evidence_policy(self) -> EvidencePolicy:

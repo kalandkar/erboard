@@ -1,4 +1,8 @@
+from __future__ import annotations
+
+from erb.agents.descriptor import AgentDescriptor
 from erb.core.agent import Agent
+from erb.core.agent_group import AgentGroup
 
 
 class AgentRegistry:
@@ -12,6 +16,10 @@ class AgentRegistry:
 
         for agent in agents or []:
             self.register(agent)
+
+    @property
+    def agents(self) -> list[Agent]:
+        return list(self._agents.values())
 
     def register(
         self,
@@ -36,3 +44,12 @@ class AgentRegistry:
 
     def names(self) -> list[str]:
         return sorted(self._agents.keys())
+
+    def descriptors(self) -> list[AgentDescriptor]:
+        return [AgentDescriptor.from_agent(agent) for agent in self._agents.values()]
+
+    def by_group(self, group: AgentGroup) -> list[Agent]:
+        return [agent for agent in self._agents.values() if agent.group == group]
+
+    def by_tag(self, tag: str) -> list[Agent]:
+        return [agent for agent in self._agents.values() if tag in agent.tags]

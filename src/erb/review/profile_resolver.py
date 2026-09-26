@@ -1,0 +1,28 @@
+from __future__ import annotations
+
+from erb.agents.registry import AgentRegistry
+from erb.core.agent_group import AgentGroup
+from erb.review.profiles import ReviewProfile
+
+
+class ReviewProfileResolver:
+    """Resolve a review profile into a list of requested agent names."""
+
+    def __init__(self, registry: AgentRegistry) -> None:
+        self.registry = registry
+
+    def resolve(self, profile: ReviewProfile) -> list[str]:
+        if profile == ReviewProfile.FULL:
+            return [agent.name for agent in self.registry.all()]
+
+        if profile == ReviewProfile.ARCHITECTURE:
+            return [
+                agent.name
+                for agent in self.registry.by_group(
+                    AgentGroup.ARCHITECTURE,
+                )
+            ]
+
+        raise ValueError(
+            f"Review profile '{profile}' is not available yet.",
+        )

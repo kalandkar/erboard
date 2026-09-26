@@ -10,6 +10,7 @@ from erb.core.agent import (
     AgentContext,
     AgentResult,
 )
+from erb.core.agent_group import AgentGroup
 from erb.core.findings import FindingCategory
 from erb.evidence.policy import EvidencePolicy
 from erb.llm.provider import LLMProvider
@@ -39,6 +40,21 @@ class ArchitectureAgent(Agent):
     @property
     def dependencies(self) -> tuple[str, ...]:
         return ("repository-analyst",)
+
+    @property
+    def group(self) -> AgentGroup:
+        return AgentGroup.ARCHITECTURE
+
+    @property
+    def tags(self) -> frozenset[str]:
+        return frozenset(
+            {
+                "design",
+                "boundaries",
+                "dependencies",
+                "maintainability",
+            },
+        )
 
     @property
     def allowed_finding_categories(self) -> frozenset[FindingCategory]:

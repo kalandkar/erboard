@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, Field
 from pydantic.json_schema import SkipJsonSchema
 
+from erb.core.agent_group import AgentGroup
 from erb.core.findings import Finding, FindingCategory
 from erb.evidence.policy import EvidencePolicy
 
@@ -70,6 +71,16 @@ class Agent(ABC):
     def dependencies(self) -> tuple[str, ...]:
         """Return agent names that must complete before this agent runs."""
         return ()
+
+    @property
+    def group(self) -> AgentGroup:
+        """Return the engineering domain reviewed by this agent."""
+        return AgentGroup.QUALITY
+
+    @property
+    def tags(self) -> frozenset[str]:
+        """Return metadata tags used for agent selection."""
+        return frozenset()
 
     @property
     def allowed_finding_categories(self) -> frozenset[FindingCategory]:

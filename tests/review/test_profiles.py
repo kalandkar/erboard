@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+import pytest
+
+from erb.agents.architecture.agent import ArchitectureAgent
+from erb.agents.registry import AgentRegistry
+from erb.agents.repository_analyst.agent import RepositoryAnalystAgent
+from erb.review.dependencies import AgentDependencyResolver
+from erb.review.profile_resolver import ReviewProfileResolver
+from erb.review.profiles import ReviewProfile
+
+
+def test_profile_resolver_full() -> None:
+    repo_analyst = RepositoryAnalystAgent()
+    architecture = ArchitectureAgent()
+    registry = AgentRegistry([repo_analyst, architecture])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.FULL)
+
+    assert requested == ["repository-analyst", "architecture"]
+
+
+def test_profile_resolver_architecture() -> None:
+    repo_analyst = RepositoryAnalystAgent()
+    architecture = ArchitectureAgent()
+    registry = AgentRegistry([repo_analyst, architecture])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.ARCHITECTURE)
+
+    assert requested == ["architecture"]
+
+
+def test_profile_resolver_unsupported_profile() -> None:
+    registry = AgentRegistry()
+    resolver = ReviewProfileResolver(registry)
+
+    with pytest.raises(
+        ValueError,
+        match="Review profile 'security' is not available yet.",
+    ):
+        resolver.resolve(ReviewProfile.SECURITY)
+
+
+def test_profile_resolver_integrates_with_dependency_resolver() -> None:
+    repo_analyst = RepositoryAnalystAgent()
+    architecture = ArchitectureAgent()
+    registry = AgentRegistry([repo_analyst, architecture])
+
+    profile_resolver = ReviewProfileResolver(registry)
+    requested_names = profile_resolver.resolve(ReviewProfile.ARCHITECTURE)
+
+    assert requested_names == ["architecture"]
+
+    dependency_resolver = AgentDependencyResolver(registry.all())
+    execution_plan = dependency_resolver.resolve(requested_names)
+
+    # Dependency resolver must expand dependencies and order repository-analyst before architecture
+    assert [agent.name for agent in execution_plan] == [
+        "repository-analyst",
+        "architecture",
+    ]
