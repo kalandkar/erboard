@@ -6,4 +6,5 @@ class ReviewProfile(StrEnum):
     ARCHITECTURE = "architecture"
     SECURITY = "security"
     PERFORMANCE = "performance"
+    RELIABILITY = "reliability"
     QUALITY = "quality"

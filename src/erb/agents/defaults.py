@@ -3,6 +3,7 @@ from __future__ import annotations
 from erb.agents.architecture import ArchitectureAgent
 from erb.agents.performance import PerformanceAgent
 from erb.agents.registry import AgentRegistry
+from erb.agents.reliability import ReliabilityAgent
 from erb.agents.repository_analyst.agent import (
     RepositoryAnalystAgent,
 )
@@ -25,6 +26,9 @@ def create_default_agent_registry(
                 provider,
             ),
             PerformanceAgent(
+                provider,
+            ),
+            ReliabilityAgent(
                 provider,
             ),
         ]

@@ -45,6 +45,19 @@ def test_profile_resolver_performance() -> None:
     assert requested == ["performance"]
 
 
+def test_profile_resolver_reliability() -> None:
+    from erb.agents.reliability.agent import ReliabilityAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    reliability = ReliabilityAgent()
+    registry = AgentRegistry([repo_analyst, reliability])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.RELIABILITY)
+
+    assert requested == ["reliability"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)
