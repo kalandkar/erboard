@@ -179,6 +179,7 @@ def test_runner_runs_registered_agents(
         "architecture",
         "performance",
         "reliability",
+        "data-architecture",
     ]
 
 

@@ -7,4 +7,5 @@ class ReviewProfile(StrEnum):
     SECURITY = "security"
     PERFORMANCE = "performance"
     RELIABILITY = "reliability"
+    DATA_ARCHITECTURE = "data-architecture"
     QUALITY = "quality"

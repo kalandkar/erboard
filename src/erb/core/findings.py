@@ -28,6 +28,7 @@ class FindingCategory(StrEnum):
     CI_CD = "ci-cd"
     DEPENDENCIES = "dependencies"
     DATA = "data"
+    DATA_ARCHITECTURE = "data-architecture"
     API = "api"
     CODE_QUALITY = "code-quality"
     OPERATIONS = "operations"

@@ -10,3 +10,4 @@ class AgentGroup(StrEnum):
     QUALITY = "quality"
     OPERATIONS = "operations"
     DOCUMENTATION = "documentation"
+    DATA_ARCHITECTURE = "data-architecture"

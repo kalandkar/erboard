@@ -39,6 +39,14 @@ class ReviewProfileResolver:
                 )
             ]
 
+        if profile == ReviewProfile.DATA_ARCHITECTURE:
+            return [
+                agent.name
+                for agent in self.registry.by_group(
+                    AgentGroup.DATA_ARCHITECTURE,
+                )
+            ]
+
         raise ValueError(
             f"Review profile '{profile}' is not available yet.",
         )

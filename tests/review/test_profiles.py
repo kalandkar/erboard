@@ -58,6 +58,19 @@ def test_profile_resolver_reliability() -> None:
     assert requested == ["reliability"]
 
 
+def test_profile_resolver_data_architecture() -> None:
+    from erb.agents.data_architecture.agent import DataArchitectureAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    data_arch = DataArchitectureAgent()
+    registry = AgentRegistry([repo_analyst, data_arch])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.DATA_ARCHITECTURE)
+
+    assert requested == ["data-architecture"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)
