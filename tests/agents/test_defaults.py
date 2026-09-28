@@ -19,4 +19,5 @@ def test_default_registry_contains_review_agents() -> None:
         "performance",
         "reliability",
         "repository-analyst",
+        "security",
     ]

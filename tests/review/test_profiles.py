@@ -84,15 +84,28 @@ def test_profile_resolver_caching() -> None:
     assert requested == ["caching"]
 
 
+def test_profile_resolver_security() -> None:
+    from erb.agents.security.agent import SecurityAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    security = SecurityAgent()
+    registry = AgentRegistry([repo_analyst, security])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.SECURITY)
+
+    assert requested == ["security"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)
 
     with pytest.raises(
         ValueError,
-        match="Review profile 'security' is not available yet.",
+        match="Review profile 'quality' is not available yet.",
     ):
-        resolver.resolve(ReviewProfile.SECURITY)
+        resolver.resolve(ReviewProfile.QUALITY)
 
 
 def test_profile_resolver_integrates_with_dependency_resolver() -> None:

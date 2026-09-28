@@ -9,6 +9,7 @@ from erb.agents.reliability import ReliabilityAgent
 from erb.agents.repository_analyst.agent import (
     RepositoryAnalystAgent,
 )
+from erb.agents.security import SecurityAgent
 from erb.llm.provider import LLMProvider
 from erb.llm.service import LLMService
 
@@ -37,6 +38,9 @@ def create_default_agent_registry(
                 provider,
             ),
             CachingAgent(
+                provider,
+            ),
+            SecurityAgent(
                 provider,
             ),
         ]

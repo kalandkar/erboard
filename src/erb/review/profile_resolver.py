@@ -55,6 +55,14 @@ class ReviewProfileResolver:
                 )
             ]
 
+        if profile == ReviewProfile.SECURITY:
+            return [
+                agent.name
+                for agent in self.registry.by_group(
+                    AgentGroup.SECURITY,
+                )
+            ]
+
         raise ValueError(
             f"Review profile '{profile}' is not available yet.",
         )
