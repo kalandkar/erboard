@@ -180,6 +180,7 @@ def test_runner_runs_registered_agents(
         "performance",
         "reliability",
         "data-architecture",
+        "caching",
     ]
 
 

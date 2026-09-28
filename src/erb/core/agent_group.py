@@ -11,3 +11,4 @@ class AgentGroup(StrEnum):
     OPERATIONS = "operations"
     DOCUMENTATION = "documentation"
     DATA_ARCHITECTURE = "data-architecture"
+    CACHING = "caching"

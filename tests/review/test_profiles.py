@@ -71,6 +71,19 @@ def test_profile_resolver_data_architecture() -> None:
     assert requested == ["data-architecture"]
 
 
+def test_profile_resolver_caching() -> None:
+    from erb.agents.caching.agent import CachingAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    caching = CachingAgent()
+    registry = AgentRegistry([repo_analyst, caching])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.CACHING)
+
+    assert requested == ["caching"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)

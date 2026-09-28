@@ -47,6 +47,14 @@ class ReviewProfileResolver:
                 )
             ]
 
+        if profile == ReviewProfile.CACHING:
+            return [
+                agent.name
+                for agent in self.registry.by_group(
+                    AgentGroup.CACHING,
+                )
+            ]
+
         raise ValueError(
             f"Review profile '{profile}' is not available yet.",
         )

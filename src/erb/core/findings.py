@@ -29,6 +29,7 @@ class FindingCategory(StrEnum):
     DEPENDENCIES = "dependencies"
     DATA = "data"
     DATA_ARCHITECTURE = "data-architecture"
+    CACHING = "caching"
     API = "api"
     CODE_QUALITY = "code-quality"
     OPERATIONS = "operations"
