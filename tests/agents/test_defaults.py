@@ -21,4 +21,5 @@ def test_default_registry_contains_review_agents() -> None:
         "reliability",
         "repository-analyst",
         "security",
+        "testing",
     ]

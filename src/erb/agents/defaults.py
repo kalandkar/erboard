@@ -11,6 +11,7 @@ from erb.agents.repository_analyst.agent import (
     RepositoryAnalystAgent,
 )
 from erb.agents.security import SecurityAgent
+from erb.agents.testing import TestingAgent
 from erb.llm.provider import LLMProvider
 from erb.llm.service import LLMService
 
@@ -45,6 +46,9 @@ def create_default_agent_registry(
                 provider,
             ),
             DependencySecurityAgent(
+                provider,
+            ),
+            TestingAgent(
                 provider,
             ),
         ]

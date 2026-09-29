@@ -6,6 +6,7 @@ from erb.agents.performance import PerformanceAgent
 from erb.agents.registry import AgentRegistry
 from erb.agents.reliability import ReliabilityAgent
 from erb.agents.security import SecurityAgent
+from erb.agents.testing import TestingAgent
 
 __all__ = [
     "AgentDescriptor",
@@ -16,4 +17,5 @@ __all__ = [
     "PerformanceAgent",
     "ReliabilityAgent",
     "SecurityAgent",
+    "TestingAgent",
 ]

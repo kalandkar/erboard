@@ -183,6 +183,7 @@ def test_runner_runs_registered_agents(
         "caching",
         "security",
         "dependency-security",
+        "testing",
     ]
 
 
