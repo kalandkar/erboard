@@ -3,6 +3,7 @@ from __future__ import annotations
 from erb.agents.architecture import ArchitectureAgent
 from erb.agents.caching import CachingAgent
 from erb.agents.data_architecture import DataArchitectureAgent
+from erb.agents.dependency_security import DependencySecurityAgent
 from erb.agents.performance import PerformanceAgent
 from erb.agents.registry import AgentRegistry
 from erb.agents.reliability import ReliabilityAgent
@@ -41,6 +42,9 @@ def create_default_agent_registry(
                 provider,
             ),
             SecurityAgent(
+                provider,
+            ),
+            DependencySecurityAgent(
                 provider,
             ),
         ]

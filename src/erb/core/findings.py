@@ -27,6 +27,7 @@ class FindingCategory(StrEnum):
     OBSERVABILITY = "observability"
     CI_CD = "ci-cd"
     DEPENDENCIES = "dependencies"
+    DEPENDENCY_SECURITY = "dependency-security"
     DATA = "data"
     DATA_ARCHITECTURE = "data-architecture"
     CACHING = "caching"

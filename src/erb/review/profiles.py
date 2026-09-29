@@ -9,4 +9,5 @@ class ReviewProfile(StrEnum):
     RELIABILITY = "reliability"
     DATA_ARCHITECTURE = "data-architecture"
     CACHING = "caching"
+    DEPENDENCY_SECURITY = "dependency-security"
     QUALITY = "quality"

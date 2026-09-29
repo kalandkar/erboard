@@ -97,6 +97,19 @@ def test_profile_resolver_security() -> None:
     assert requested == ["security"]
 
 
+def test_profile_resolver_dependency_security() -> None:
+    from erb.agents.dependency_security.agent import DependencySecurityAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    dep_sec = DependencySecurityAgent()
+    registry = AgentRegistry([repo_analyst, dep_sec])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.DEPENDENCY_SECURITY)
+
+    assert requested == ["dependency-security"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)
