@@ -136,6 +136,19 @@ def test_profile_resolver_observability() -> None:
     assert requested == ["observability"]
 
 
+def test_profile_resolver_devops() -> None:
+    from erb.agents.devops.agent import DevOpsAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    devops = DevOpsAgent()
+    registry = AgentRegistry([repo_analyst, devops])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.DEVOPS)
+
+    assert requested == ["devops"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)

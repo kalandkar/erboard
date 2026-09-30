@@ -185,6 +185,7 @@ def test_runner_runs_registered_agents(
         "dependency-security",
         "testing",
         "observability",
+        "devops",
     ]
 
 

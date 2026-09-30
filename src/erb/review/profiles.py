@@ -12,4 +12,5 @@ class ReviewProfile(StrEnum):
     DEPENDENCY_SECURITY = "dependency-security"
     TESTING = "testing"
     OBSERVABILITY = "observability"
+    DEVOPS = "devops"
     QUALITY = "quality"

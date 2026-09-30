@@ -25,6 +25,7 @@ class FindingCategory(StrEnum):
     TESTING = "testing"
     DOCUMENTATION = "documentation"
     OBSERVABILITY = "observability"
+    DEVOPS = "devops"
     CI_CD = "ci-cd"
     DEPENDENCIES = "dependencies"
     DEPENDENCY_SECURITY = "dependency-security"

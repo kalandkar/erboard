@@ -4,6 +4,7 @@ from erb.agents.architecture import ArchitectureAgent
 from erb.agents.caching import CachingAgent
 from erb.agents.data_architecture import DataArchitectureAgent
 from erb.agents.dependency_security import DependencySecurityAgent
+from erb.agents.devops import DevOpsAgent
 from erb.agents.observability import ObservabilityAgent
 from erb.agents.performance import PerformanceAgent
 from erb.agents.registry import AgentRegistry
@@ -53,6 +54,9 @@ def create_default_agent_registry(
                 provider,
             ),
             ObservabilityAgent(
+                provider,
+            ),
+            DevOpsAgent(
                 provider,
             ),
         ]
