@@ -123,6 +123,19 @@ def test_profile_resolver_testing() -> None:
     assert requested == ["testing"]
 
 
+def test_profile_resolver_observability() -> None:
+    from erb.agents.observability.agent import ObservabilityAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    observability = ObservabilityAgent()
+    registry = AgentRegistry([repo_analyst, observability])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.OBSERVABILITY)
+
+    assert requested == ["observability"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)

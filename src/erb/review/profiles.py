@@ -11,4 +11,5 @@ class ReviewProfile(StrEnum):
     CACHING = "caching"
     DEPENDENCY_SECURITY = "dependency-security"
     TESTING = "testing"
+    OBSERVABILITY = "observability"
     QUALITY = "quality"

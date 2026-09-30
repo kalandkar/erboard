@@ -79,6 +79,14 @@ class ReviewProfileResolver:
                 )
             ]
 
+        if profile == ReviewProfile.OBSERVABILITY:
+            return [
+                agent.name
+                for agent in self.registry.by_group(
+                    AgentGroup.OBSERVABILITY,
+                )
+            ]
+
         raise ValueError(
             f"Review profile '{profile}' is not available yet.",
         )

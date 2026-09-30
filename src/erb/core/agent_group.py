@@ -14,3 +14,4 @@ class AgentGroup(StrEnum):
     CACHING = "caching"
     DEPENDENCY_SECURITY = "dependency-security"
     TESTING = "testing"
+    OBSERVABILITY = "observability"
