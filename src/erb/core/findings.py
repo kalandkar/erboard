@@ -26,6 +26,7 @@ class FindingCategory(StrEnum):
     DOCUMENTATION = "documentation"
     OBSERVABILITY = "observability"
     DEVOPS = "devops"
+    PRODUCTION_READINESS = "production_readiness"
     CI_CD = "ci-cd"
     DEPENDENCIES = "dependencies"
     DEPENDENCY_SECURITY = "dependency-security"
@@ -36,6 +37,12 @@ class FindingCategory(StrEnum):
     CODE_QUALITY = "code-quality"
     OPERATIONS = "operations"
     GENERAL = "general"
+
+    @classmethod
+    def _missing_(cls, value: object):
+        if value == "production-readiness":
+            return cls.PRODUCTION_READINESS
+        return super()._missing_(value)
 
 
 class Finding(BaseModel):

@@ -5,6 +5,7 @@ from erb.agents.descriptor import AgentDescriptor
 from erb.agents.devops import DevOpsAgent
 from erb.agents.observability import ObservabilityAgent
 from erb.agents.performance import PerformanceAgent
+from erb.agents.production_readiness import ProductionReadinessAgent
 from erb.agents.registry import AgentRegistry
 from erb.agents.reliability import ReliabilityAgent
 from erb.agents.security import SecurityAgent
@@ -19,6 +20,7 @@ __all__ = [
     "DevOpsAgent",
     "ObservabilityAgent",
     "PerformanceAgent",
+    "ProductionReadinessAgent",
     "ReliabilityAgent",
     "SecurityAgent",
     "TestingAgent",

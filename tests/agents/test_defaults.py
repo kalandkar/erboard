@@ -20,6 +20,7 @@ def test_default_registry_contains_review_agents() -> None:
         "devops",
         "observability",
         "performance",
+        "production-readiness",
         "reliability",
         "repository-analyst",
         "security",

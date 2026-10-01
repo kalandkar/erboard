@@ -16,3 +16,4 @@ class AgentGroup(StrEnum):
     TESTING = "testing"
     OBSERVABILITY = "observability"
     DEVOPS = "devops"
+    PRODUCTION_READINESS = "production-readiness"

@@ -7,6 +7,7 @@ from erb.agents.dependency_security import DependencySecurityAgent
 from erb.agents.devops import DevOpsAgent
 from erb.agents.observability import ObservabilityAgent
 from erb.agents.performance import PerformanceAgent
+from erb.agents.production_readiness import ProductionReadinessAgent
 from erb.agents.registry import AgentRegistry
 from erb.agents.reliability import ReliabilityAgent
 from erb.agents.repository_analyst.agent import (
@@ -57,6 +58,9 @@ def create_default_agent_registry(
                 provider,
             ),
             DevOpsAgent(
+                provider,
+            ),
+            ProductionReadinessAgent(
                 provider,
             ),
         ]

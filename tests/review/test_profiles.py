@@ -149,6 +149,19 @@ def test_profile_resolver_devops() -> None:
     assert requested == ["devops"]
 
 
+def test_profile_resolver_production_readiness() -> None:
+    from erb.agents.production_readiness.agent import ProductionReadinessAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    production_readiness = ProductionReadinessAgent()
+    registry = AgentRegistry([repo_analyst, production_readiness])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.PRODUCTION_READINESS)
+
+    assert requested == ["production-readiness"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)

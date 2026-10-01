@@ -13,4 +13,5 @@ class ReviewProfile(StrEnum):
     TESTING = "testing"
     OBSERVABILITY = "observability"
     DEVOPS = "devops"
+    PRODUCTION_READINESS = "production-readiness"
     QUALITY = "quality"

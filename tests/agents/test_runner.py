@@ -186,6 +186,7 @@ def test_runner_runs_registered_agents(
         "testing",
         "observability",
         "devops",
+        "production-readiness",
     ]
 
 
