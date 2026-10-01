@@ -187,6 +187,7 @@ def test_runner_runs_registered_agents(
         "observability",
         "devops",
         "production-readiness",
+        "infrastructure-cost",
     ]
 
 

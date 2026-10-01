@@ -27,6 +27,7 @@ class FindingCategory(StrEnum):
     OBSERVABILITY = "observability"
     DEVOPS = "devops"
     PRODUCTION_READINESS = "production_readiness"
+    INFRASTRUCTURE_COST = "infrastructure_cost"
     CI_CD = "ci-cd"
     DEPENDENCIES = "dependencies"
     DEPENDENCY_SECURITY = "dependency-security"
@@ -42,6 +43,8 @@ class FindingCategory(StrEnum):
     def _missing_(cls, value: object):
         if value == "production-readiness":
             return cls.PRODUCTION_READINESS
+        if value == "infrastructure-cost":
+            return cls.INFRASTRUCTURE_COST
         return super()._missing_(value)
 
 

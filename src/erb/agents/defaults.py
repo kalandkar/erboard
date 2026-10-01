@@ -5,6 +5,7 @@ from erb.agents.caching import CachingAgent
 from erb.agents.data_architecture import DataArchitectureAgent
 from erb.agents.dependency_security import DependencySecurityAgent
 from erb.agents.devops import DevOpsAgent
+from erb.agents.infrastructure_cost import InfrastructureCostAgent
 from erb.agents.observability import ObservabilityAgent
 from erb.agents.performance import PerformanceAgent
 from erb.agents.production_readiness import ProductionReadinessAgent
@@ -61,6 +62,9 @@ def create_default_agent_registry(
                 provider,
             ),
             ProductionReadinessAgent(
+                provider,
+            ),
+            InfrastructureCostAgent(
                 provider,
             ),
         ]

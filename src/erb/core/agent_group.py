@@ -17,3 +17,4 @@ class AgentGroup(StrEnum):
     OBSERVABILITY = "observability"
     DEVOPS = "devops"
     PRODUCTION_READINESS = "production-readiness"
+    INFRASTRUCTURE_COST = "infrastructure-cost"

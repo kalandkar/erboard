@@ -162,6 +162,19 @@ def test_profile_resolver_production_readiness() -> None:
     assert requested == ["production-readiness"]
 
 
+def test_profile_resolver_infrastructure_cost() -> None:
+    from erb.agents.infrastructure_cost.agent import InfrastructureCostAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    infrastructure_cost = InfrastructureCostAgent()
+    registry = AgentRegistry([repo_analyst, infrastructure_cost])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.INFRASTRUCTURE_COST)
+
+    assert requested == ["infrastructure-cost"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)

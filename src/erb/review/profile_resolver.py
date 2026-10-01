@@ -103,6 +103,14 @@ class ReviewProfileResolver:
                 )
             ]
 
+        if profile == ReviewProfile.INFRASTRUCTURE_COST:
+            return [
+                agent.name
+                for agent in self.registry.by_group(
+                    AgentGroup.INFRASTRUCTURE_COST,
+                )
+            ]
+
         raise ValueError(
             f"Review profile '{profile}' is not available yet.",
         )

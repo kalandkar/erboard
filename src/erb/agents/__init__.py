@@ -3,6 +3,7 @@ from erb.agents.data_architecture import DataArchitectureAgent
 from erb.agents.dependency_security import DependencySecurityAgent
 from erb.agents.descriptor import AgentDescriptor
 from erb.agents.devops import DevOpsAgent
+from erb.agents.infrastructure_cost import InfrastructureCostAgent
 from erb.agents.observability import ObservabilityAgent
 from erb.agents.performance import PerformanceAgent
 from erb.agents.production_readiness import ProductionReadinessAgent
@@ -18,6 +19,7 @@ __all__ = [
     "DataArchitectureAgent",
     "DependencySecurityAgent",
     "DevOpsAgent",
+    "InfrastructureCostAgent",
     "ObservabilityAgent",
     "PerformanceAgent",
     "ProductionReadinessAgent",
