@@ -175,6 +175,19 @@ def test_profile_resolver_infrastructure_cost() -> None:
     assert requested == ["infrastructure-cost"]
 
 
+def test_profile_resolver_documentation() -> None:
+    from erb.agents.documentation.agent import DocumentationAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    documentation = DocumentationAgent()
+    registry = AgentRegistry([repo_analyst, documentation])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.DOCUMENTATION)
+
+    assert requested == ["documentation"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)

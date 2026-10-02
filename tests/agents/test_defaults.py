@@ -18,6 +18,7 @@ def test_default_registry_contains_review_agents() -> None:
         "data-architecture",
         "dependency-security",
         "devops",
+        "documentation",
         "infrastructure-cost",
         "observability",
         "performance",

@@ -15,4 +15,5 @@ class ReviewProfile(StrEnum):
     DEVOPS = "devops"
     PRODUCTION_READINESS = "production-readiness"
     INFRASTRUCTURE_COST = "infrastructure-cost"
+    DOCUMENTATION = "documentation"
     QUALITY = "quality"
