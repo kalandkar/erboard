@@ -4,6 +4,7 @@ from erb.agents.architecture import ArchitectureAgent
 from erb.agents.caching import CachingAgent
 from erb.agents.data_architecture import DataArchitectureAgent
 from erb.agents.dependency_security import DependencySecurityAgent
+from erb.agents.developer_experience import DeveloperExperienceAgent
 from erb.agents.devops import DevOpsAgent
 from erb.agents.documentation import DocumentationAgent
 from erb.agents.infrastructure_cost import InfrastructureCostAgent
@@ -69,6 +70,9 @@ def create_default_agent_registry(
                 provider,
             ),
             DocumentationAgent(
+                provider,
+            ),
+            DeveloperExperienceAgent(
                 provider,
             ),
         ]

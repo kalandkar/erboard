@@ -2,6 +2,7 @@ from erb.agents.caching import CachingAgent
 from erb.agents.data_architecture import DataArchitectureAgent
 from erb.agents.dependency_security import DependencySecurityAgent
 from erb.agents.descriptor import AgentDescriptor
+from erb.agents.developer_experience import DeveloperExperienceAgent
 from erb.agents.devops import DevOpsAgent
 from erb.agents.documentation import DocumentationAgent
 from erb.agents.infrastructure_cost import InfrastructureCostAgent
@@ -19,6 +20,7 @@ __all__ = [
     "CachingAgent",
     "DataArchitectureAgent",
     "DependencySecurityAgent",
+    "DeveloperExperienceAgent",
     "DevOpsAgent",
     "DocumentationAgent",
     "InfrastructureCostAgent",

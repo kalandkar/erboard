@@ -21,6 +21,9 @@ class AgentRegistry:
     def agents(self) -> list[Agent]:
         return list(self._agents.values())
 
+    def __iter__(self):
+        return iter(self._agents.values())
+
     def register(
         self,
         agent: Agent,
