@@ -201,6 +201,19 @@ def test_profile_resolver_developer_experience() -> None:
     assert requested == ["developer-experience"]
 
 
+def test_profile_resolver_product_engineering() -> None:
+    from erb.agents.product_engineering.agent import ProductEngineeringAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    prod_eng = ProductEngineeringAgent()
+    registry = AgentRegistry([repo_analyst, prod_eng])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.PRODUCT_ENGINEERING)
+
+    assert requested == ["product-engineering"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)

@@ -19,3 +19,4 @@ class AgentGroup(StrEnum):
     PRODUCTION_READINESS = "production-readiness"
     INFRASTRUCTURE_COST = "infrastructure-cost"
     DEVELOPER_EXPERIENCE = "developer-experience"
+    PRODUCT_ENGINEERING = "product-engineering"

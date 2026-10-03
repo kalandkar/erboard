@@ -29,6 +29,7 @@ class FindingCategory(StrEnum):
     PRODUCTION_READINESS = "production_readiness"
     INFRASTRUCTURE_COST = "infrastructure_cost"
     DEVELOPER_EXPERIENCE = "developer_experience"
+    PRODUCT_ENGINEERING = "product_engineering"
     CI_CD = "ci-cd"
     DEPENDENCIES = "dependencies"
     DEPENDENCY_SECURITY = "dependency-security"
@@ -48,6 +49,8 @@ class FindingCategory(StrEnum):
             return cls.INFRASTRUCTURE_COST
         if value == "developer-experience":
             return cls.DEVELOPER_EXPERIENCE
+        if value == "product-engineering":
+            return cls.PRODUCT_ENGINEERING
         return super()._missing_(value)
 
 

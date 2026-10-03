@@ -23,6 +23,7 @@ def test_default_registry_contains_review_agents() -> None:
         "infrastructure-cost",
         "observability",
         "performance",
+        "product-engineering",
         "production-readiness",
         "reliability",
         "repository-analyst",

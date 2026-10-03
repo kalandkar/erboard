@@ -190,6 +190,7 @@ def test_runner_runs_registered_agents(
         "infrastructure-cost",
         "documentation",
         "developer-experience",
+        "product-engineering",
     ]
 
 
