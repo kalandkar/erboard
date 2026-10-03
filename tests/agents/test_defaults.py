@@ -20,6 +20,7 @@ def test_default_registry_contains_review_agents() -> None:
         "developer-experience",
         "devops",
         "documentation",
+        "frontend-engineering",
         "infrastructure-cost",
         "observability",
         "performance",

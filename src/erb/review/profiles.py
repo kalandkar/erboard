@@ -18,4 +18,5 @@ class ReviewProfile(StrEnum):
     DOCUMENTATION = "documentation"
     DEVELOPER_EXPERIENCE = "developer-experience"
     PRODUCT_ENGINEERING = "product-engineering"
+    FRONTEND_ENGINEERING = "frontend-engineering"
     QUALITY = "quality"

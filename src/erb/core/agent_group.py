@@ -20,3 +20,4 @@ class AgentGroup(StrEnum):
     INFRASTRUCTURE_COST = "infrastructure-cost"
     DEVELOPER_EXPERIENCE = "developer-experience"
     PRODUCT_ENGINEERING = "product-engineering"
+    FRONTEND_ENGINEERING = "frontend-engineering"

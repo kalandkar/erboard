@@ -191,6 +191,7 @@ def test_runner_runs_registered_agents(
         "documentation",
         "developer-experience",
         "product-engineering",
+        "frontend-engineering",
     ]
 
 

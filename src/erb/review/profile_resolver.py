@@ -135,6 +135,14 @@ class ReviewProfileResolver:
                 )
             ]
 
+        if profile == ReviewProfile.FRONTEND_ENGINEERING:
+            return [
+                agent.name
+                for agent in self.registry.by_group(
+                    AgentGroup.FRONTEND_ENGINEERING,
+                )
+            ]
+
         raise ValueError(
             f"Review profile '{profile}' is not available yet.",
         )
