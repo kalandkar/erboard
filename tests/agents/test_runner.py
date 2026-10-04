@@ -193,6 +193,7 @@ def test_runner_runs_registered_agents(
         "product-engineering",
         "frontend-engineering",
         "ai-llm-engineering",
+        "portfolio-hiring",
     ]
 
 

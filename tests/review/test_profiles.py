@@ -240,6 +240,19 @@ def test_profile_resolver_ai_llm_engineering() -> None:
     assert requested == ["ai-llm-engineering"]
 
 
+def test_profile_resolver_portfolio_hiring() -> None:
+    from erb.agents.portfolio_hiring.agent import PortfolioHiringAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    port_eng = PortfolioHiringAgent()
+    registry = AgentRegistry([repo_analyst, port_eng])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.PORTFOLIO_HIRING)
+
+    assert requested == ["portfolio-hiring"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)

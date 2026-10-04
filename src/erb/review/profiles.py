@@ -20,4 +20,5 @@ class ReviewProfile(StrEnum):
     PRODUCT_ENGINEERING = "product-engineering"
     FRONTEND_ENGINEERING = "frontend-engineering"
     AI_LLM_ENGINEERING = "ai-llm-engineering"
+    PORTFOLIO_HIRING = "portfolio-hiring"
     QUALITY = "quality"

@@ -10,6 +10,7 @@ from erb.agents.frontend_engineering import FrontendEngineeringAgent
 from erb.agents.infrastructure_cost import InfrastructureCostAgent
 from erb.agents.observability import ObservabilityAgent
 from erb.agents.performance import PerformanceAgent
+from erb.agents.portfolio_hiring import PortfolioHiringAgent
 from erb.agents.product_engineering import ProductEngineeringAgent
 from erb.agents.production_readiness import ProductionReadinessAgent
 from erb.agents.registry import AgentRegistry
@@ -31,6 +32,7 @@ __all__ = [
     "InfrastructureCostAgent",
     "ObservabilityAgent",
     "PerformanceAgent",
+    "PortfolioHiringAgent",
     "ProductEngineeringAgent",
     "ProductionReadinessAgent",
     "ReliabilityAgent",

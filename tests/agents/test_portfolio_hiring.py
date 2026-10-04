@@ -1,0 +1,300 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from erb.agents.defaults import create_default_agent_registry
+from erb.agents.portfolio_hiring import PortfolioHiringAgent
+from erb.agents.portfolio_hiring.prompt import (
+    PORTFOLIO_HIRING_REVIEW_PROMPT,
+)
+from erb.core.agent import AgentContext, AgentResult
+from erb.core.agent_group import AgentGroup
+from erb.core.finding_validator import FindingValidator
+from erb.core.findings import Finding, FindingCategory, FindingSeverity
+from erb.core.validation import FindingValidationError
+from erb.evidence.source_roles import SourceRole
+from erb.llm.mock import MockLLMProvider
+from erb.llm.models import LLMRequest
+from erb.llm.service import LLMService
+from erb.repository.analyzer import RepositoryAnalyzer
+from erb.review.dependencies import AgentDependencyResolver
+from erb.review.state import ReviewState
+
+# Alias for compatibility with prompt specification
+build_agent_registry = create_default_agent_registry
+
+
+class RecordingMockLLMProvider(MockLLMProvider):
+    last_request: LLMRequest | None = None
+
+    def generate(self, request: LLMRequest):
+        self.last_request = request
+        return super().generate(request)
+
+
+def _create_context(tmp_path: Path, state: ReviewState) -> AgentContext:
+    return AgentContext(
+        repository_path=str(tmp_path),
+        repository_name=tmp_path.name,
+        files=state.repository.files,
+        review_state=state,
+    )
+
+
+def test_portfolio_hiring_agent_identity():
+    agent = PortfolioHiringAgent()
+
+    assert agent.name == "portfolio-hiring"
+    assert agent.dependencies == ("repository-analyst",)
+
+
+def test_portfolio_hiring_agent_name():
+    agent = PortfolioHiringAgent()
+    assert agent.name == "portfolio-hiring"
+
+
+def test_portfolio_hiring_agent_depends_on_repository_analyst():
+    agent = PortfolioHiringAgent()
+    assert agent.dependencies == ("repository-analyst",)
+
+
+def test_portfolio_hiring_agent_description():
+    agent = PortfolioHiringAgent()
+    assert len(agent.description) > 0
+    assert "portfolio" in agent.description.lower() or "hiring" in agent.description.lower()
+    assert agent.group == AgentGroup.PORTFOLIO_HIRING
+    assert "portfolio-hiring" in agent.tags
+    assert "portfolio" in agent.tags
+    assert "technical-depth" in agent.tags
+    assert "credibility" in agent.tags
+
+
+def test_portfolio_hiring_agent_allows_only_portfolio_hiring():
+    agent = PortfolioHiringAgent()
+
+    assert agent.allowed_categories == {
+        FindingCategory.PORTFOLIO_HIRING,
+    }
+    assert agent.allowed_finding_categories == frozenset(
+        {FindingCategory.PORTFOLIO_HIRING},
+    )
+
+
+def test_portfolio_hiring_agent_is_registered():
+    agents = build_agent_registry()
+
+    matches = [agent for agent in agents if agent.name == "portfolio-hiring"]
+
+    assert len(matches) == 1
+
+
+def test_portfolio_hiring_prompt_covers_core_portfolio_areas():
+    prompt = PORTFOLIO_HIRING_REVIEW_PROMPT
+
+    assert "engineering signal" in prompt.lower()
+    assert "reproducibility" in prompt.lower()
+    assert "benchmark claims" in prompt.lower()
+    assert "credibility" in prompt.lower()
+    assert "architecture" in prompt.lower()
+    assert "technical depth" in prompt.lower()
+
+
+def test_portfolio_hiring_prompt_prohibits_subjective_hiring_judgments():
+    prompt = PORTFOLIO_HIRING_REVIEW_PROMPT
+
+    assert "Do not predict whether the author will receive an interview or job offer" in prompt
+    assert "Do not assign a portfolio score" in prompt
+    assert "Do not rank the author against other candidates" in prompt
+    assert "hireable" in prompt.lower()
+    assert "unhireable" in prompt.lower()
+    assert "Do not compare the project against hypothetical candidates" in prompt
+
+
+def test_portfolio_hiring_prompt_enforces_technology_neutrality():
+    prompt = PORTFOLIO_HIRING_REVIEW_PROMPT
+
+    assert "Do not require GitHub Actions" in prompt
+    assert "Docker" in prompt
+    assert "Kubernetes" in prompt
+
+
+def test_portfolio_hiring_prompt_defines_specialist_boundaries():
+    prompt = PORTFOLIO_HIRING_REVIEW_PROMPT
+
+    assert "Documentation reviews documentation correctness" in prompt
+    assert "Developer Experience reviews the experience of developers" in prompt
+    assert "Architecture reviews technical architecture" in prompt
+
+
+def test_portfolio_hiring_agent_evidence_policy():
+    agent = PortfolioHiringAgent()
+    policy = agent.evidence_policy
+
+    assert policy.include_documentation is True
+    assert policy.include_configuration is True
+    assert policy.include_tests is True
+    assert policy.include_infrastructure is True
+    assert policy.include_ci is True
+    assert policy.include_dependencies is False
+    assert policy.max_files == 24
+    assert policy.max_source_lines == 200
+    assert policy.source_context_lines == 12
+    assert SourceRole.API in policy.source_roles
+    assert SourceRole.ENTRYPOINT in policy.source_roles
+    assert SourceRole.SERVICE in policy.source_roles
+    assert SourceRole.CONFIGURATION in policy.source_roles
+
+
+def test_portfolio_hiring_agent_provider_agnostic():
+    import erb.agents.portfolio_hiring.agent as port_module
+
+    source = Path(port_module.__file__).read_text(encoding="utf-8")
+    assert "google.genai" not in source
+    assert "openai" not in source
+    assert "ollama" not in source
+
+
+def test_portfolio_hiring_agent_run_produces_structured_findings(
+    tmp_path: Path,
+):
+    (tmp_path / "README.md").write_text(
+        "# High Throughput Engine\n"
+        "Processes 1,000,000 requests per second with zero allocations.\n",
+        encoding="utf-8",
+    )
+
+    state = ReviewState(
+        repository=RepositoryAnalyzer(tmp_path).analyze(),
+    )
+    state.add_result(
+        AgentResult(
+            agent_name="repository-analyst",
+            summary="Repository baseline.",
+        )
+    )
+
+    provider = RecordingMockLLMProvider(
+        """
+        {
+          "summary": "README benchmark claims lack reproducible methodology or harness.",
+          "findings": [
+            {
+              "category": "portfolio_hiring",
+              "severity": "medium",
+              "title": "Unsubstantiated throughput claim in README",
+              "description": "README claims 1M rps throughput but has no benchmark harness.",
+              "impact": "Reduces engineering credibility for external technical reviewers.",
+              "recommendation": "Provide reproducible benchmark scripts and environment specs.",
+              "confidence": 0.93,
+              "evidence_ids": ["ev-7c9d2f4a8b31e612"]
+            }
+          ]
+        }
+        """,
+    )
+    agent = PortfolioHiringAgent(llm=LLMService(provider))
+
+    context = _create_context(tmp_path, state)
+    result = agent.run(context)
+
+    assert result.agent_name == "portfolio-hiring"
+    assert result.summary == ("README benchmark claims lack reproducible methodology or harness.")
+    assert len(result.findings) == 1
+    assert result.findings[0].category == FindingCategory.PORTFOLIO_HIRING
+    assert result.findings[0].evidence_ids == ["ev-7c9d2f4a8b31e612"]
+
+    validator = FindingValidator()
+    validator.validate(
+        result,
+        allowed_categories=agent.allowed_finding_categories,
+        allowed_evidence_ids={"ev-7c9d2f4a8b31e612"},
+    )
+
+
+@pytest.mark.parametrize(
+    "disallowed_category",
+    [
+        FindingCategory.ARCHITECTURE,
+        FindingCategory.RELIABILITY,
+        FindingCategory.PERFORMANCE,
+        FindingCategory.SECURITY,
+        FindingCategory.TESTING,
+        FindingCategory.OBSERVABILITY,
+        FindingCategory.DEVOPS,
+        FindingCategory.PRODUCTION_READINESS,
+        FindingCategory.INFRASTRUCTURE_COST,
+        FindingCategory.CACHING,
+        FindingCategory.DOCUMENTATION,
+        FindingCategory.DEVELOPER_EXPERIENCE,
+        FindingCategory.PRODUCT_ENGINEERING,
+        FindingCategory.FRONTEND_ENGINEERING,
+        FindingCategory.AI_LLM_ENGINEERING,
+    ],
+)
+def test_portfolio_hiring_agent_rejects_disallowed_finding_categories(
+    disallowed_category: FindingCategory,
+):
+    agent = PortfolioHiringAgent()
+    validator = FindingValidator()
+
+    invalid_result = AgentResult(
+        agent_name="portfolio-hiring",
+        summary="Found non-portfolio issue.",
+        findings=[
+            Finding(
+                category=disallowed_category,
+                severity=FindingSeverity.MEDIUM,
+                title="Generic issue",
+                description="Issue description.",
+                impact="Impact description.",
+                recommendation="Fix recommendation.",
+                confidence=0.8,
+                evidence_ids=["ev-7c9d2f4a8b31e612"],
+            ),
+        ],
+    )
+
+    with pytest.raises(
+        FindingValidationError,
+        match="not allowed for this agent",
+    ):
+        validator.validate(
+            invalid_result,
+            allowed_categories=agent.allowed_finding_categories,
+            allowed_evidence_ids={"ev-7c9d2f4a8b31e612"},
+        )
+
+
+def test_portfolio_hiring_agent_registry_and_dependency_resolution():
+    registry = create_default_agent_registry(MockLLMProvider())
+
+    agent = registry.get("portfolio-hiring")
+    assert isinstance(agent, PortfolioHiringAgent)
+
+    resolver = AgentDependencyResolver(registry.all())
+
+    # Requesting only portfolio-hiring resolves to repo_analyst and portfolio-hiring
+    plan = resolver.resolve(["portfolio-hiring"])
+    assert [a.name for a in plan] == ["repository-analyst", "portfolio-hiring"]
+
+    # Sibling specialists are not dependencies of each other
+    assert agent.dependencies == ("repository-analyst",)
+    assert "security" not in agent.dependencies
+    assert "architecture" not in agent.dependencies
+    assert "performance" not in agent.dependencies
+    assert "reliability" not in agent.dependencies
+    assert "caching" not in agent.dependencies
+    assert "data-architecture" not in agent.dependencies
+    assert "dependency-security" not in agent.dependencies
+    assert "testing" not in agent.dependencies
+    assert "observability" not in agent.dependencies
+    assert "devops" not in agent.dependencies
+    assert "production-readiness" not in agent.dependencies
+    assert "infrastructure-cost" not in agent.dependencies
+    assert "documentation" not in agent.dependencies
+    assert "developer-experience" not in agent.dependencies
+    assert "product-engineering" not in agent.dependencies
+    assert "frontend-engineering" not in agent.dependencies
+    assert "ai-llm-engineering" not in agent.dependencies
