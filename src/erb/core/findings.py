@@ -31,6 +31,7 @@ class FindingCategory(StrEnum):
     DEVELOPER_EXPERIENCE = "developer_experience"
     PRODUCT_ENGINEERING = "product_engineering"
     FRONTEND_ENGINEERING = "frontend_engineering"
+    AI_LLM_ENGINEERING = "ai_llm_engineering"
     CI_CD = "ci-cd"
     DEPENDENCIES = "dependencies"
     DEPENDENCY_SECURITY = "dependency-security"
@@ -54,6 +55,8 @@ class FindingCategory(StrEnum):
             return cls.PRODUCT_ENGINEERING
         if value == "frontend-engineering":
             return cls.FRONTEND_ENGINEERING
+        if value == "ai-llm-engineering":
+            return cls.AI_LLM_ENGINEERING
         return super()._missing_(value)
 
 

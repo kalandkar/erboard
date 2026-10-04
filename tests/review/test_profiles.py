@@ -227,6 +227,19 @@ def test_profile_resolver_frontend_engineering() -> None:
     assert requested == ["frontend-engineering"]
 
 
+def test_profile_resolver_ai_llm_engineering() -> None:
+    from erb.agents.ai_llm_engineering.agent import AiLlmEngineeringAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    ai_eng = AiLlmEngineeringAgent()
+    registry = AgentRegistry([repo_analyst, ai_eng])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.AI_LLM_ENGINEERING)
+
+    assert requested == ["ai-llm-engineering"]
+
+
 def test_profile_resolver_unsupported_profile() -> None:
     registry = AgentRegistry()
     resolver = ReviewProfileResolver(registry)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from erb.agents.ai_llm_engineering import AiLlmEngineeringAgent
 from erb.agents.architecture import ArchitectureAgent
 from erb.agents.caching import CachingAgent
 from erb.agents.data_architecture import DataArchitectureAgent
@@ -81,6 +82,9 @@ def create_default_agent_registry(
                 provider,
             ),
             FrontendEngineeringAgent(
+                provider,
+            ),
+            AiLlmEngineeringAgent(
                 provider,
             ),
         ]

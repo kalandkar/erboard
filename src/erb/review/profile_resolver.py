@@ -143,6 +143,14 @@ class ReviewProfileResolver:
                 )
             ]
 
+        if profile == ReviewProfile.AI_LLM_ENGINEERING:
+            return [
+                agent.name
+                for agent in self.registry.by_group(
+                    AgentGroup.AI_LLM_ENGINEERING,
+                )
+            ]
+
         raise ValueError(
             f"Review profile '{profile}' is not available yet.",
         )
