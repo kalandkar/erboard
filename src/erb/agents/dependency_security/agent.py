@@ -117,8 +117,20 @@ class DependencySecurityAgent(Agent):
             response_model=AgentResult,
         )
 
+        findings = [
+            (
+                finding.model_copy(
+                    update={"category": FindingCategory.DEPENDENCY_SECURITY},
+                )
+                if finding.category == FindingCategory.DEPENDENCIES
+                else finding
+            )
+            for finding in result.findings
+        ]
+
         return result.model_copy(
             update={
                 "agent_name": self.name,
+                "findings": findings,
             },
         )

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from erb.core.agent import AgentResult
 from erb.repository.intelligence import RepositoryIntelligence
 from erb.review.execution import ReviewExecution
+from erb.synthesis.models import ReviewSynthesis, SourceFinding
 
 
 class ReviewState(BaseModel):
@@ -35,6 +36,12 @@ class ReviewState(BaseModel):
     )
 
     execution: ReviewExecution | None = None
+
+    synthesis: ReviewSynthesis | None = None
+
+    source_findings: list[SourceFinding] = Field(
+        default_factory=list,
+    )
 
     def add_result(
         self,
@@ -99,3 +106,36 @@ class ReviewState(BaseModel):
         return sorted(
             self.agent_results,
         )
+
+    def collect_source_findings(self) -> list[SourceFinding]:
+        """Collect all specialist findings as deterministic SourceFinding instances."""
+
+        collected: list[SourceFinding] = []
+
+        if self.execution is not None:
+            for execution_agent in self.execution.agents:
+                if execution_agent.result is not None:
+                    agent_name = execution_agent.agent_name or execution_agent.result.agent_name
+                    for index, finding in enumerate(execution_agent.result.findings):
+                        collected.append(
+                            SourceFinding.from_finding(
+                                finding,
+                                agent_name=agent_name,
+                                index=index,
+                            ),
+                        )
+            return collected
+
+        for agent_name in self.completed_agents():
+            result = self.agent_results.get(agent_name)
+            if result is not None:
+                for index, finding in enumerate(result.findings):
+                    collected.append(
+                        SourceFinding.from_finding(
+                            finding,
+                            agent_name=agent_name,
+                            index=index,
+                        ),
+                    )
+
+        return collected

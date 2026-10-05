@@ -54,4 +54,31 @@ class TextReportRenderer:
                     f"- {severity}: {severity_counts[severity]}",
                 )
 
+        if report.synthesis is not None:
+            lines.append("")
+            lines.append("Synthesis")
+            lines.append("=========")
+            lines.append(f"Raw findings: {report.total_findings}")
+            lines.append(f"Consolidated findings: {len(report.synthesis.findings)}")
+            lines.append(f"Themes: {len(report.synthesis.themes)}")
+
+            if report.synthesis.executive_summary:
+                lines.append("")
+                lines.append(f"Executive Summary: {report.synthesis.executive_summary}")
+
+            if report.synthesis.themes:
+                lines.append("")
+                lines.append("Themes:")
+                for theme in report.synthesis.themes:
+                    lines.append(f"- {theme.title}: {theme.summary}")
+
+            if report.synthesis.findings:
+                lines.append("")
+                lines.append("Consolidated Findings:")
+                for finding in report.synthesis.findings:
+                    sources = ", ".join(finding.finding_ids)
+                    lines.append(
+                        f"- [{finding.severity}] {finding.title} (sources: {sources})",
+                    )
+
         return "\n".join(lines)

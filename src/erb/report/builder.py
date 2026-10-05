@@ -33,4 +33,5 @@ class ReviewReportBuilder:
             agents=list(execution.agents),
             results=results,
             total_findings=sum(len(result.findings) for result in results),
+            synthesis=state.synthesis,
         )

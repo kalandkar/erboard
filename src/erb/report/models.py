@@ -9,6 +9,7 @@ from erb.review.execution import (
     AgentExecution,
     AgentExecutionStatus,
 )
+from erb.synthesis.models import ReviewSynthesis
 
 
 class ReviewReport(BaseModel):
@@ -31,6 +32,8 @@ class ReviewReport(BaseModel):
     results: list[AgentResult] = Field(default_factory=list)
 
     total_findings: int = 0
+
+    synthesis: ReviewSynthesis | None = None
 
     def findings_by_severity(self) -> dict[str, int]:
         counts: dict[str, int] = {}

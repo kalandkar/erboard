@@ -21,6 +21,8 @@ from erb.review.execution import (
 from erb.review.results import results_from_state
 from erb.review.state import ReviewState
 from erb.review.timing import ReviewClock
+from erb.synthesis.agent import ReviewSynthesisAgent
+from erb.synthesis.validator import SynthesisValidator
 
 
 class AgentRunner:
@@ -158,6 +160,25 @@ class AgentRunner:
             execution.completed_at = self.clock.now()
             execution.duration_ms = (self.clock.monotonic() - agent_started) * 1000
             execution.status = AgentExecutionStatus.COMPLETED
+
+        try:
+            source_findings = state.collect_source_findings()
+            state.source_findings = source_findings
+
+            synthesis_agent = ReviewSynthesisAgent(llm=self.llm)
+            synthesis = synthesis_agent.synthesize(source_findings)
+
+            synthesis_validator = SynthesisValidator()
+            synthesis_validator.validate(synthesis, source_findings)
+            state.synthesis = synthesis
+        except Exception:
+            review_completed_at = self.clock.now()
+            review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
+            state.execution.fail(
+                review_completed_at,
+                review_duration,
+            )
+            raise
 
         review_completed_at = self.clock.now()
         review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000

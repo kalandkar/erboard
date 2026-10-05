@@ -124,8 +124,20 @@ class ProductionReadinessAgent(Agent):
             response_model=AgentResult,
         )
 
+        findings = [
+            (
+                finding.model_copy(
+                    update={"category": FindingCategory.PRODUCTION_READINESS},
+                )
+                if finding.category not in self.allowed_finding_categories
+                else finding
+            )
+            for finding in result.findings
+        ]
+
         return result.model_copy(
             update={
                 "agent_name": self.name,
+                "findings": findings,
             },
         )

@@ -1,0 +1,241 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+from erb.core.agent import AgentResult
+from erb.core.findings import Finding
+from erb.llm.provider import LLMProvider
+from erb.llm.service import LLMService
+from erb.synthesis.deduplication import (
+    SEVERITY_ORDER,
+    deduplicate_findings,
+    synthesize_deterministically,
+)
+from erb.synthesis.models import ReviewSynthesis, SourceFinding, SynthesizedFinding
+from erb.synthesis.prompt import SYNTHESIS_PROMPT
+
+
+class ReviewSynthesisAgent:
+    """Agent responsible for consolidating and deduplicating specialist findings."""
+
+    name = "review-synthesis"
+
+    def __init__(
+        self,
+        llm: LLMProvider | LLMService | None = None,
+        *,
+        llm_service: LLMService | None = None,
+    ) -> None:
+        provider = llm if llm is not None else llm_service
+        self.llm = provider
+        self.llm_service = provider
+
+    def synthesize(
+        self,
+        findings: Sequence[SourceFinding] | Sequence[Finding] | Sequence[AgentResult] | Any,
+    ) -> ReviewSynthesis:
+        """Consolidate specialist findings into a coherent review synthesis."""
+        source_findings = self._normalize_findings(findings)
+
+        if not source_findings:
+            return ReviewSynthesis(
+                findings=[],
+                themes=[],
+                executive_summary=(
+                    "No actionable findings were produced by the review specialists."
+                ),
+            )
+
+        if self.llm is None:
+            return synthesize_deterministically(source_findings)
+
+        groups, alias_map = deduplicate_findings(source_findings)
+        prompt = self._build_prompt(source_findings)
+
+        try:
+            raw_synthesis = self.llm.generate_structured(
+                system_prompt=SYNTHESIS_PROMPT,
+                user_prompt=prompt,
+                response_model=ReviewSynthesis,
+            )
+        except TypeError:
+            raw_synthesis = self.llm.generate_structured(
+                prompt,
+                response_model=ReviewSynthesis,
+            )
+
+        return self._post_process(raw_synthesis, source_findings, alias_map)
+
+    def _normalize_findings(
+        self,
+        findings: Sequence[SourceFinding] | Sequence[Finding] | Sequence[AgentResult] | Any,
+    ) -> list[SourceFinding]:
+        """Convert varied input formats into a uniform list of SourceFinding instances."""
+        if hasattr(findings, "collect_source_findings"):
+            return findings.collect_source_findings()
+
+        normalized: list[SourceFinding] = []
+
+        for idx, item in enumerate(findings):
+            if isinstance(item, SourceFinding):
+                normalized.append(item)
+            elif isinstance(item, AgentResult):
+                agent_name = item.agent_name or f"specialist-{idx + 1}"
+                for f_idx, finding in enumerate(item.findings):
+                    normalized.append(
+                        SourceFinding.from_finding(
+                            finding,
+                            agent_name=agent_name,
+                            index=f_idx,
+                        ),
+                    )
+            elif isinstance(item, Finding):
+                agent_name = (
+                    item.category.value if hasattr(item.category, "value") else str(item.category)
+                )
+                normalized.append(
+                    SourceFinding.from_finding(
+                        item,
+                        agent_name=agent_name,
+                        index=idx,
+                    ),
+                )
+
+        return normalized
+
+    def _post_process(
+        self,
+        synthesis: ReviewSynthesis,
+        source_findings: list[SourceFinding],
+        alias_map: dict[str, list[str]],
+    ) -> ReviewSynthesis:
+        """Enforce strict preservation invariants on LLM-generated synthesis."""
+        source_map: dict[str, SourceFinding] = {sf.id: sf for sf in source_findings}
+        clean_findings: list[SynthesizedFinding] = []
+        referenced_source_ids: set[str] = set()
+
+        for finding in synthesis.findings:
+            # Expand IDs with any deterministic duplicate aliases
+            expanded_ids: set[str] = set()
+            for fid in finding.finding_ids:
+                if fid in alias_map:
+                    expanded_ids.update(alias_map[fid])
+                elif fid in source_map:
+                    expanded_ids.add(fid)
+
+            # Ignore findings that reference no valid source IDs
+            if not expanded_ids:
+                continue
+
+            sorted_ids = sorted(expanded_ids)
+            referenced_source_ids.update(sorted_ids)
+
+            # Preserve evidence: only retain evidence from referenced source findings
+            allowed_evidence: set[str] = {
+                ev_id
+                for fid in sorted_ids
+                if fid in source_map
+                for ev_id in source_map[fid].evidence_ids
+            }
+
+            valid_evidence = [ev for ev in finding.evidence_ids if ev in allowed_evidence]
+            if not valid_evidence:
+                valid_evidence = sorted(allowed_evidence)
+
+            # Category preservation: ensure category belongs to referenced source findings
+            source_categories = {
+                source_map[fid].category for fid in sorted_ids if fid in source_map
+            }
+            category = finding.category
+            if category not in source_categories:
+                category = source_map[sorted_ids[0]].category
+
+            # Severity preservation: select maximum severity among source findings
+            highest_severity = max(
+                (source_map[fid].severity for fid in sorted_ids if fid in source_map),
+                key=lambda s: SEVERITY_ORDER.get(s, 0),
+            )
+
+            clean_findings.append(
+                SynthesizedFinding(
+                    finding_ids=sorted_ids,
+                    title=finding.title,
+                    summary=finding.summary,
+                    impact=finding.impact,
+                    recommendation=finding.recommendation,
+                    category=category,
+                    severity=highest_severity,
+                    evidence_ids=valid_evidence,
+                ),
+            )
+
+        # Invariant: Never silently drop any source finding
+        missing_ids = set(source_map.keys()) - referenced_source_ids
+        for sf_id in sorted(missing_ids):
+            sf = source_map[sf_id]
+            clean_findings.append(
+                SynthesizedFinding(
+                    finding_ids=[sf.id],
+                    title=sf.title,
+                    summary=sf.description,
+                    impact=sf.impact,
+                    recommendation=sf.recommendation,
+                    category=sf.category,
+                    severity=sf.severity,
+                    evidence_ids=list(sf.evidence_ids),
+                ),
+            )
+
+        # Invariant: Themes must only reference existing source finding IDs
+        valid_themes = []
+        for theme in synthesis.themes:
+            clean_fids = [fid for fid in theme.finding_ids if fid in source_map]
+            if clean_fids:
+                valid_themes.append(
+                    theme.model_copy(
+                        update={"finding_ids": clean_fids},
+                    ),
+                )
+
+        exec_summary = synthesis.executive_summary
+        if not exec_summary:
+            exec_summary = (
+                f"Consolidated {len(source_findings)} specialist findings into "
+                f"{len(clean_findings)} findings across {len(valid_themes)} themes."
+            )
+
+        return ReviewSynthesis(
+            findings=clean_findings,
+            themes=valid_themes,
+            executive_summary=exec_summary,
+        )
+
+    @staticmethod
+    def _build_prompt(findings: Sequence[SourceFinding]) -> str:
+        """Construct the synthesis user prompt with specialist findings."""
+        lines: list[str] = [
+            SYNTHESIS_PROMPT,
+            "",
+            "Here are the specialist findings to consolidate:",
+            "",
+        ]
+
+        for finding in findings:
+            evidence_str = ", ".join(finding.evidence_ids) if finding.evidence_ids else "none"
+            lines.extend(
+                [
+                    f"Finding ID: {finding.id}",
+                    f"Agent: {finding.agent_name}",
+                    f"Category: {finding.category.value}",
+                    f"Severity: {finding.severity.value}",
+                    f"Title: {finding.title}",
+                    f"Summary: {finding.description}",
+                    f"Impact: {finding.impact}",
+                    f"Recommendation: {finding.recommendation}",
+                    f"Evidence IDs: {evidence_str}",
+                    "---",
+                ],
+            )
+
+        return "\n".join(lines)

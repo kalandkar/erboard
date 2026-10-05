@@ -145,14 +145,22 @@ class GeminiProvider(LLMProvider):
             ),
         )
 
-        try:
-            response = self.client.models.generate_content(
-                model=model_to_use,
-                contents=user_content,
-                config=config,
-            )
-        except Exception as exc:
-            raise LLMProviderError(f"Gemini request failed: {exc}") from exc
+        for attempt in range(4):
+            try:
+                response = self.client.models.generate_content(
+                    model=model_to_use,
+                    contents=user_content,
+                    config=config,
+                )
+                break
+            except Exception as exc:
+                is_rate_limit = "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)
+                if is_rate_limit and attempt < 3:
+                    import time
+
+                    time.sleep(15 * (attempt + 1))
+                    continue
+                raise LLMProviderError(f"Gemini request failed: {exc}") from exc
 
         content = getattr(response, "text", None)
         if not content:
