@@ -14,10 +14,10 @@ from erb.evidence.selector import EvidenceSelector
 from erb.llm.config import LLMProviderName
 from erb.llm.configuration import build_llm_config
 from erb.llm.factory import create_llm_provider
-from erb.report import (
-    ReportFormat,
-    ReviewReportBuilder,
-    create_report_renderer,
+from erb.reporting import (
+    FinalReviewReport,
+    OutputFormat,
+    ReportFormatter,
 )
 from erb.repository.analyzer import RepositoryAnalyzer
 
@@ -147,8 +147,8 @@ def evidence(
 def review(
     ctx: typer.Context,
     repository: Path = REPOSITORY_ARGUMENT,
-    format: ReportFormat = typer.Option(
-        ReportFormat.TEXT,
+    format: OutputFormat = typer.Option(
+        OutputFormat.TERMINAL,
         "--format",
         help="Report format.",
     ),
@@ -222,13 +222,19 @@ def review(
         repository,
     )
 
-    report = ReviewReportBuilder().build(state)
+    final_report = FinalReviewReport.from_review_state(state)
+    formatter = ReportFormatter()
 
-    renderer = create_report_renderer(format)
-    rendered = renderer.render(report)
+    if format == OutputFormat.JSON:
+        rendered = formatter.format_json(final_report)
+    else:
+        rendered = formatter.format_terminal(final_report)
 
     if output is None:
-        typer.echo(rendered)
+        if format == OutputFormat.JSON:
+            typer.echo(rendered)
+        else:
+            console.print(rendered, highlight=False, markup=False)
     else:
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(

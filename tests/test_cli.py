@@ -140,10 +140,28 @@ def test_cli_review_renders_report(tmp_path: Path) -> None:
         )
 
         assert result.exit_code == 0
+        assert "Engineering Review Board" in result.stdout
         assert f"Repository: {tmp_path.name}" in result.stdout
-        assert "Status: completed" in result.stdout
         assert "Agents" in result.stdout
-        assert "Total findings: 0" in result.stdout
+        assert "Executive Summary" in result.stdout
+        assert "Review Statistics" in result.stdout
+
+
+def test_cli_review_explicit_terminal_format(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--format", "terminal"],
+        )
+
+        assert result.exit_code == 0
+        assert "Engineering Review Board" in result.stdout
+        assert f"Repository: {tmp_path.name}" in result.stdout
+        assert "Agents" in result.stdout
 
 
 def test_cli_review_explicit_text_format(tmp_path: Path) -> None:
@@ -158,10 +176,9 @@ def test_cli_review_explicit_text_format(tmp_path: Path) -> None:
         )
 
         assert result.exit_code == 0
+        assert "Engineering Review Board" in result.stdout
         assert f"Repository: {tmp_path.name}" in result.stdout
-        assert "Status: completed" in result.stdout
         assert "Agents" in result.stdout
-        assert "Total findings: 0" in result.stdout
 
 
 def test_cli_review_json_format(tmp_path: Path) -> None:
@@ -177,10 +194,9 @@ def test_cli_review_json_format(tmp_path: Path) -> None:
 
         assert result.exit_code == 0
         payload = json.loads(result.stdout)
-        assert payload["schema_version"] == "1.0"
-        assert payload["repository_name"] == tmp_path.name
-        assert payload["status"] == "completed"
-        assert payload["total_findings"] == 0
+        assert payload["repository"] == tmp_path.name
+        assert "statistics" in payload
+        assert payload["statistics"]["consolidated_findings"] == 0
 
 
 def test_cli_review_json_file_output(tmp_path: Path) -> None:
@@ -198,9 +214,9 @@ def test_cli_review_json_file_output(tmp_path: Path) -> None:
         assert result.exit_code == 0
         assert output_file.exists()
         payload = json.loads(output_file.read_text(encoding="utf-8"))
-        assert payload["schema_version"] == "1.0"
-        assert payload["repository_name"] == tmp_path.name
-        assert payload["status"] == "completed"
+        assert payload["repository"] == tmp_path.name
+        assert "statistics" in payload
+        assert payload["statistics"]["consolidated_findings"] == 0
 
 
 def test_cli_review_invalid_format(tmp_path: Path) -> None:

@@ -53,6 +53,11 @@ class SynthesizedFinding(BaseModel):
     category: FindingCategory = FindingCategory.GENERAL
     severity: FindingSeverity = FindingSeverity.MEDIUM
     evidence_ids: list[str] = Field(default_factory=list)
+    evidence: list[str] = Field(default_factory=list)
+
+    @property
+    def description(self) -> str:
+        return self.summary
 
 
 class ReviewTheme(BaseModel):

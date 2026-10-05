@@ -1,0 +1,473 @@
+from __future__ import annotations
+
+import json
+from copy import deepcopy
+from datetime import UTC, datetime
+
+from erb.core.agent import AgentResult
+from erb.core.findings import Finding, FindingCategory, FindingSeverity
+from erb.reporting import (
+    DIVIDER,
+    FinalReviewReport,
+    OutputFormat,
+    ReportFormatter,
+    ReviewStatistics,
+)
+from erb.repository.intelligence import RepositoryIntelligence
+from erb.review.execution import AgentExecution, AgentExecutionStatus, ReviewExecution
+from erb.review.state import ReviewState
+from erb.synthesis.models import ReviewSynthesis, ReviewTheme, SynthesizedFinding
+
+
+def test_empty_report() -> None:
+    report = FinalReviewReport(
+        repository="test-repo",
+        executive_summary="Everything looks clean.",
+        themes=[],
+        findings=[],
+        statistics=ReviewStatistics(
+            agents_executed=5,
+            raw_findings=0,
+            consolidated_findings=0,
+            themes=0,
+        ),
+        duration_seconds=1.23,
+    )
+    formatter = ReportFormatter()
+
+    terminal_output = formatter.format_terminal(report)
+    assert "Engineering Review Board" in terminal_output
+    assert DIVIDER in terminal_output
+    assert "Repository: test-repo" in terminal_output
+    assert "Agents:     5" in terminal_output
+    assert "Duration:   1.23s" in terminal_output
+    assert "Everything looks clean." in terminal_output
+    assert "No key themes identified." in terminal_output
+    assert "No findings identified." in terminal_output
+    assert "Raw findings:          0" in terminal_output
+    assert "Consolidated findings: 0" in terminal_output
+    assert "Themes:                 0" in terminal_output
+
+    json_output = formatter.format_json(report)
+    data = json.loads(json_output)
+    assert data["repository"] == "test-repo"
+    assert data["summary"] == "Everything looks clean."
+    assert data["themes"] == []
+    assert data["findings"] == []
+    assert data["statistics"]["agents_executed"] == 5
+    assert data["statistics"]["raw_findings"] == 0
+    assert data["statistics"]["consolidated_findings"] == 0
+    assert data["statistics"]["themes"] == 0
+    assert data["duration_seconds"] == 1.23
+
+
+def test_single_finding() -> None:
+    finding = SynthesizedFinding(
+        finding_ids=["reliability:1", "ai-llm-engineering:2"],
+        title="Missing timeout on external model requests",
+        summary="The external request does not configure a timeout.",
+        impact="May hang indefinitely under high load.",
+        recommendation="Configure an explicit timeout appropriate for the operation.",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+        evidence=["src/erb/llm/client.py:84-91"],
+    )
+    report = FinalReviewReport(
+        repository="engineering-review-board",
+        executive_summary="Review identified operational concerns.",
+        themes=[
+            ReviewTheme(
+                title="Error handling and recovery",
+                summary="Theme description",
+                finding_ids=["reliability:1"],
+            )
+        ],
+        findings=[finding],
+        statistics=ReviewStatistics(
+            agents_executed=19,
+            raw_findings=2,
+            consolidated_findings=1,
+            themes=1,
+        ),
+        duration_seconds=31.25,
+    )
+    formatter = ReportFormatter()
+    terminal_output = formatter.format_terminal(report)
+
+    assert "[HIGH] Missing timeout on external model requests" in terminal_output
+    assert "Category: reliability" in terminal_output
+    assert "Source: ai-llm-engineering, reliability" in terminal_output
+    assert "src/erb/llm/client.py:84-91" in terminal_output
+    assert "The external request does not configure a timeout." in terminal_output
+    assert "Recommendation:" in terminal_output
+    assert "Configure an explicit timeout appropriate for the operation." in terminal_output
+    assert "1. Error handling and recovery" in terminal_output
+
+
+def test_multiple_findings_deterministic_ordering() -> None:
+    f_low = SynthesizedFinding(
+        finding_ids=["general:1"],
+        title="Zeta low finding",
+        summary="Low summary",
+        category=FindingCategory.GENERAL,
+        severity=FindingSeverity.LOW,
+    )
+    f_critical = SynthesizedFinding(
+        finding_ids=["security:1"],
+        title="SQL injection risk",
+        summary="Critical summary",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.CRITICAL,
+    )
+    f_high_rel = SynthesizedFinding(
+        finding_ids=["reliability:1"],
+        title="Timeout issue",
+        summary="High summary",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    f_high_arch = SynthesizedFinding(
+        finding_ids=["architecture:1"],
+        title="Circular dependency",
+        summary="High arch summary",
+        category=FindingCategory.ARCHITECTURE,
+        severity=FindingSeverity.HIGH,
+    )
+    f_med = SynthesizedFinding(
+        finding_ids=["performance:1"],
+        title="Unindexed query",
+        summary="Medium summary",
+        category=FindingCategory.PERFORMANCE,
+        severity=FindingSeverity.MEDIUM,
+    )
+
+    report = FinalReviewReport(
+        repository="test-repo",
+        executive_summary="Multi finding summary.",
+        themes=[],
+        findings=[f_low, f_critical, f_high_rel, f_high_arch, f_med],
+        statistics=ReviewStatistics(
+            agents_executed=5,
+            raw_findings=5,
+            consolidated_findings=5,
+            themes=0,
+        ),
+    )
+    formatter = ReportFormatter()
+
+    output1 = formatter.format_terminal(report)
+    output2 = formatter.format_terminal(report)
+    assert output1 == output2
+
+    pos_critical = output1.find("[CRITICAL] SQL injection risk")
+    pos_high_arch = output1.find("[HIGH] Circular dependency")
+    pos_high_rel = output1.find("[HIGH] Timeout issue")
+    pos_med = output1.find("[MEDIUM] Unindexed query")
+    pos_low = output1.find("[LOW] Zeta low finding")
+
+    assert pos_critical < pos_high_arch < pos_high_rel < pos_med < pos_low
+
+    json_output1 = formatter.format_json(report)
+    json_output2 = formatter.format_json(report)
+    assert json_output1 == json_output2
+
+    data = json.loads(json_output1)
+    titles = [f["title"] for f in data["findings"]]
+    assert titles == [
+        "SQL injection risk",
+        "Circular dependency",
+        "Timeout issue",
+        "Unindexed query",
+        "Zeta low finding",
+    ]
+
+
+def test_json_validity() -> None:
+    theme = ReviewTheme(
+        title="Validation boundaries",
+        summary="Theme summary",
+        finding_ids=["arch:1"],
+    )
+    finding = SynthesizedFinding(
+        finding_ids=["arch:1"],
+        title="Missing input validation",
+        summary="Input not sanitized.",
+        category=FindingCategory.ARCHITECTURE,
+        severity=FindingSeverity.HIGH,
+    )
+    report = FinalReviewReport(
+        repository="my-repo",
+        summary="A concise summary.",
+        themes=[theme],
+        findings=[finding],
+        statistics=ReviewStatistics(
+            agents_executed=10,
+            raw_findings=1,
+            consolidated_findings=1,
+            themes=1,
+        ),
+    )
+    formatter = ReportFormatter()
+    raw_json = formatter.format_json(report)
+
+    parsed = json.loads(raw_json)
+    assert parsed["repository"] == "my-repo"
+    assert parsed["summary"] == "A concise summary."
+    assert len(parsed["themes"]) == 1
+    assert parsed["themes"][0]["title"] == "Validation boundaries"
+    assert len(parsed["findings"]) == 1
+    assert parsed["findings"][0]["title"] == "Missing input validation"
+    assert parsed["statistics"]["agents_executed"] == 10
+    assert parsed["statistics"]["raw_findings"] == 1
+    assert parsed["statistics"]["consolidated_findings"] == 1
+    assert parsed["statistics"]["themes"] == 1
+
+
+def test_special_characters_preservation() -> None:
+    special_title = "<Security & Privacy> \"Risk\" 'alert' & [custom] \u26a0\ufe0f"
+    special_summary = 'Encountered <xml> tag & "quotes" with Unicode: \u2764 and &amp;'
+    special_rec = "Use <safe> parser & 'escape' \"strictly\""
+    special_evidence = "src/modules/<special>&/app.py:10-25"
+
+    finding = SynthesizedFinding(
+        finding_ids=["security:1"],
+        title=special_title,
+        summary=special_summary,
+        recommendation=special_rec,
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.HIGH,
+        evidence=[special_evidence],
+    )
+    report = FinalReviewReport(
+        repository="special-characters-repo",
+        executive_summary='Summary with <brackets> & "quotes" and \u26a0\ufe0f',
+        themes=[
+            ReviewTheme(
+                title="Special & <Theme>",
+                summary="Theme summary",
+                finding_ids=["security:1"],
+            )
+        ],
+        findings=[finding],
+        statistics=ReviewStatistics(
+            agents_executed=1,
+            raw_findings=1,
+            consolidated_findings=1,
+            themes=1,
+        ),
+    )
+    formatter = ReportFormatter()
+
+    terminal_output = formatter.format_terminal(report)
+    assert special_title in terminal_output
+    assert special_summary in terminal_output
+    assert special_rec in terminal_output
+    assert special_evidence in terminal_output
+    assert 'Summary with <brackets> & "quotes" and \u26a0\ufe0f' in terminal_output
+    assert "Special & <Theme>" in terminal_output
+
+    json_output = formatter.format_json(report)
+    data = json.loads(json_output)
+    assert data["findings"][0]["title"] == special_title
+    assert data["findings"][0]["summary"] == special_summary
+    assert data["findings"][0]["recommendation"] == special_rec
+    assert data["findings"][0]["evidence"] == [special_evidence]
+    assert data["themes"][0]["title"] == "Special & <Theme>"
+
+
+def test_evidence_paths_and_line_ranges() -> None:
+    evidence_items = [
+        "src/erb/llm/client.py:84-91",
+        "tests/fixtures/config.json:1-15",
+    ]
+    finding = SynthesizedFinding(
+        finding_ids=["reliability:1"],
+        title="Connection leak",
+        summary="Connection not closed.",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.MEDIUM,
+        evidence=evidence_items,
+    )
+    report = FinalReviewReport(
+        repository="evidence-repo",
+        executive_summary="Evidence summary.",
+        themes=[],
+        findings=[finding],
+        statistics=ReviewStatistics(
+            agents_executed=2,
+            raw_findings=1,
+            consolidated_findings=1,
+            themes=0,
+        ),
+    )
+    formatter = ReportFormatter()
+    terminal_output = formatter.format_terminal(report)
+
+    for item in evidence_items:
+        assert item in terminal_output
+
+    json_output = formatter.format_json(report)
+    data = json.loads(json_output)
+    assert data["findings"][0]["evidence"] == evidence_items
+
+
+def test_no_mutation() -> None:
+    f_low = SynthesizedFinding(
+        finding_ids=["b:1"],
+        title="B finding",
+        summary="B summary",
+        category=FindingCategory.GENERAL,
+        severity=FindingSeverity.LOW,
+    )
+    f_high = SynthesizedFinding(
+        finding_ids=["a:1"],
+        title="A finding",
+        summary="A summary",
+        category=FindingCategory.ARCHITECTURE,
+        severity=FindingSeverity.HIGH,
+    )
+    theme_z = ReviewTheme(
+        title="Z Theme",
+        summary="Z",
+        finding_ids=["b:1"],
+    )
+    theme_a = ReviewTheme(
+        title="A Theme",
+        summary="A",
+        finding_ids=["a:1"],
+    )
+
+    report = FinalReviewReport(
+        repository="immutability-repo",
+        executive_summary="Original summary",
+        themes=[theme_z, theme_a],
+        findings=[f_low, f_high],
+        statistics=ReviewStatistics(
+            agents_executed=2,
+            raw_findings=2,
+            consolidated_findings=2,
+            themes=2,
+        ),
+    )
+
+    findings_snapshot = deepcopy(report.findings)
+    themes_snapshot = deepcopy(report.themes)
+
+    formatter = ReportFormatter()
+    formatter.format_terminal(report)
+
+    assert report.findings == findings_snapshot
+    assert report.themes == themes_snapshot
+
+    formatter.format_json(report)
+
+    assert report.findings == findings_snapshot
+    assert report.themes == themes_snapshot
+
+
+def test_format_dispatch() -> None:
+    report = FinalReviewReport(
+        repository="dispatch-repo",
+        executive_summary="Dispatch summary",
+        themes=[],
+        findings=[],
+        statistics=ReviewStatistics(
+            agents_executed=1,
+            raw_findings=0,
+            consolidated_findings=0,
+            themes=0,
+        ),
+    )
+    formatter = ReportFormatter()
+
+    term_enum = formatter.format(report, OutputFormat.TERMINAL)
+    assert "Engineering Review Board" in term_enum
+
+    term_str = formatter.format(report, "terminal")
+    assert term_str == term_enum
+
+    json_enum = formatter.format(report, OutputFormat.JSON)
+    assert json.loads(json_enum)["repository"] == "dispatch-repo"
+
+    json_str = formatter.format(report, "json")
+    assert json_str == json_enum
+
+
+def test_from_review_state() -> None:
+    now = datetime.now(UTC)
+    intel = RepositoryIntelligence(
+        repository_path="/tmp/test-repo",
+        repository_name="test-repo",
+    )
+    state = ReviewState(repository=intel)
+
+    f1 = Finding(
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+        title="Missing timeout",
+        description="External call missing timeout",
+        impact="Hangs",
+        recommendation="Add timeout",
+        confidence=0.9,
+        evidence_ids=["ev-1234567890abcdef"],
+    )
+    result = AgentResult(
+        agent_name="reliability",
+        summary="Reliability check completed",
+        findings=[f1],
+    )
+    state.add_result(result)
+    state.execution = ReviewExecution(
+        repository_name="test-repo",
+        repository_path="/tmp/test-repo",
+        provider="gemini",
+        model="gemini-3.1-flash-lite",
+        started_at=now,
+        completed_at=now,
+        duration_ms=2500.0,
+        status=AgentExecutionStatus.COMPLETED,
+        agents=[
+            AgentExecution(
+                agent_name="reliability",
+                status=AgentExecutionStatus.COMPLETED,
+                finding_count=1,
+                result=result,
+            ),
+            AgentExecution(
+                agent_name="security",
+                status=AgentExecutionStatus.SKIPPED,
+                finding_count=0,
+            ),
+        ],
+    )
+
+    state.synthesis = ReviewSynthesis(
+        findings=[
+            SynthesizedFinding(
+                finding_ids=["reliability:1"],
+                title="Missing timeout",
+                summary="External call missing timeout",
+                category=FindingCategory.RELIABILITY,
+                severity=FindingSeverity.HIGH,
+                recommendation="Add timeout",
+                evidence=["src/client.py:10-20"],
+            )
+        ],
+        themes=[
+            ReviewTheme(
+                title="Operational resilience",
+                summary="Resilience summary",
+                finding_ids=["reliability:1"],
+            )
+        ],
+        executive_summary="Review complete.",
+    )
+
+    final_report = FinalReviewReport.from_review_state(state)
+    assert final_report.repository == "test-repo"
+    assert final_report.executive_summary == "Review complete."
+    assert final_report.duration_seconds == 2.5
+    assert final_report.statistics.agents_executed == 1
+    assert final_report.statistics.raw_findings == 1
+    assert final_report.statistics.consolidated_findings == 1
+    assert final_report.statistics.themes == 1

@@ -1,0 +1,204 @@
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+from erb.synthesis.deduplication import SEVERITY_ORDER
+from erb.synthesis.models import ReviewTheme, SynthesizedFinding
+
+if TYPE_CHECKING:
+    from erb.reporting.models import FinalReviewReport, OutputFormat
+
+DIVIDER = "─" * 46
+
+
+def _finding_sort_key(
+    finding: SynthesizedFinding,
+) -> tuple[int, str, str, tuple[str, ...]]:
+    """Deterministic sort key for findings: severity descending, then category, title, ids."""
+    severity_rank = -SEVERITY_ORDER.get(finding.severity, 0)
+    category_val = (
+        finding.category.value if hasattr(finding.category, "value") else str(finding.category)
+    )
+    return (
+        severity_rank,
+        category_val,
+        finding.title,
+        tuple(finding.finding_ids),
+    )
+
+
+def _theme_sort_key(theme: ReviewTheme) -> tuple[str, tuple[str, ...]]:
+    """Deterministic sort key for themes: title ascending, then finding_ids."""
+    return (
+        theme.title,
+        tuple(theme.finding_ids),
+    )
+
+
+def _extract_sources(finding: SynthesizedFinding) -> list[str]:
+    """Extract distinct agent names from finding_ids formatted as agent_name:index."""
+    sources: list[str] = []
+    for fid in finding.finding_ids:
+        agent_name = fid.split(":")[0] if ":" in fid else fid
+        if agent_name and agent_name not in sources:
+            sources.append(agent_name)
+    return sorted(sources)
+
+
+def _extract_evidence(finding: SynthesizedFinding) -> list[str]:
+    """Extract evidence paths/ranges from finding."""
+    if finding.evidence:
+        return list(finding.evidence)
+    if finding.evidence_ids:
+        return list(finding.evidence_ids)
+    return []
+
+
+class ReportFormatter:
+    """Non-AI deterministic formatter for final engineering review reports."""
+
+    def format_terminal(self, report: FinalReviewReport) -> str:
+        """Render a deterministic, structured terminal report."""
+        # Immutable sorting: work on local copies
+        sorted_findings = sorted(report.findings, key=_finding_sort_key)
+        sorted_themes = sorted(report.themes, key=_theme_sort_key)
+
+        sections: list[str] = []
+
+        # 1. Header
+        header_lines = [
+            "Engineering Review Board",
+            DIVIDER,
+            f"Repository: {report.repository}",
+            f"Agents:     {report.statistics.agents_executed}",
+        ]
+        if report.duration_seconds is not None:
+            header_lines.append(f"Duration:   {report.duration_seconds:.2f}s")
+        sections.append("\n".join(header_lines))
+
+        # 2. Executive Summary
+        exec_summary = (
+            report.executive_summary or report.summary or "No executive summary provided."
+        )
+        sections.append(f"Executive Summary\n{DIVIDER}\n{exec_summary}")
+
+        # 3. Key Themes
+        theme_lines = [
+            "Key Themes",
+            DIVIDER,
+        ]
+        if sorted_themes:
+            for idx, theme in enumerate(sorted_themes, 1):
+                theme_lines.append(f"{idx}. {theme.title}")
+        else:
+            theme_lines.append("No key themes identified.")
+        sections.append("\n".join(theme_lines))
+
+        # 4. Findings
+        findings_lines = [
+            "Findings",
+            DIVIDER,
+        ]
+        if sorted_findings:
+            finding_blocks: list[str] = []
+            for finding in sorted_findings:
+                f_lines: list[str] = []
+                severity = (
+                    finding.severity.value
+                    if hasattr(finding.severity, "value")
+                    else str(finding.severity)
+                )
+                category = (
+                    finding.category.value
+                    if hasattr(finding.category, "value")
+                    else str(finding.category)
+                )
+
+                f_lines.append(f"[{severity.upper()}] {finding.title}")
+                f_lines.append(f"Category: {category}")
+
+                sources = _extract_sources(finding)
+                if sources:
+                    f_lines.append(f"Source: {', '.join(sources)}")
+
+                evidence_items = _extract_evidence(finding)
+                if evidence_items:
+                    f_lines.append("")
+                    for ev in evidence_items:
+                        f_lines.append(ev)
+
+                desc = finding.summary or (
+                    finding.description if hasattr(finding, "description") else ""
+                )
+                if desc:
+                    f_lines.append("")
+                    f_lines.append(desc)
+
+                if finding.recommendation:
+                    f_lines.append("")
+                    f_lines.append("Recommendation:")
+                    f_lines.append(finding.recommendation)
+
+                finding_blocks.append("\n".join(f_lines))
+
+            # Join individual findings with the divider
+            findings_content = f"\n\n{DIVIDER}\n\n".join(finding_blocks)
+            findings_lines.append("")
+            findings_lines.append(findings_content)
+        else:
+            findings_lines.append("No findings identified.")
+        sections.append("\n".join(findings_lines))
+
+        # 5. Review Statistics
+        stats = report.statistics
+        stats_lines = [
+            "Review Statistics",
+            DIVIDER,
+            f"Raw findings:          {stats.raw_findings}",
+            f"Consolidated findings: {stats.consolidated_findings}",
+            f"Themes:                 {stats.themes}",
+        ]
+        sections.append("\n".join(stats_lines))
+
+        return "\n\n".join(sections)
+
+    def format_json(self, report: FinalReviewReport) -> str:
+        """Render the review report as deterministic, valid JSON."""
+        # Immutable sorting: work on local copies
+        sorted_findings = sorted(report.findings, key=_finding_sort_key)
+        sorted_themes = sorted(report.themes, key=_theme_sort_key)
+
+        summary_text = report.summary or report.executive_summary or ""
+
+        payload = {
+            "repository": report.repository,
+            "summary": summary_text,
+            "themes": [theme.model_dump(mode="json") for theme in sorted_themes],
+            "findings": [finding.model_dump(mode="json") for finding in sorted_findings],
+            "statistics": {
+                "agents_executed": report.statistics.agents_executed,
+                "raw_findings": report.statistics.raw_findings,
+                "consolidated_findings": report.statistics.consolidated_findings,
+                "themes": report.statistics.themes,
+            },
+        }
+
+        if report.executive_summary and report.executive_summary != summary_text:
+            payload["executive_summary"] = report.executive_summary
+
+        if report.duration_seconds is not None:
+            payload["duration_seconds"] = report.duration_seconds
+
+        return json.dumps(payload, indent=2, sort_keys=True)
+
+    def format(
+        self,
+        report: FinalReviewReport,
+        format: OutputFormat | str = "terminal",
+    ) -> str:
+        """Format the report into the specified format."""
+        format_str = str(format).lower()
+        if format_str in ("json", "format.json"):
+            return self.format_json(report)
+        return self.format_terminal(report)
