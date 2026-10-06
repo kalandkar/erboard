@@ -3,6 +3,7 @@ from __future__ import annotations
 from erb.agents.ai_llm_engineering import AiLlmEngineeringAgent
 from erb.agents.architecture import ArchitectureAgent
 from erb.agents.caching import CachingAgent
+from erb.agents.code_quality import CodeQualityAgent
 from erb.agents.data_architecture import DataArchitectureAgent
 from erb.agents.dependency_security import DependencySecurityAgent
 from erb.agents.developer_experience import DeveloperExperienceAgent
@@ -38,6 +39,9 @@ def create_default_agent_registry(
                 provider,
             ),
             ArchitectureAgent(
+                provider,
+            ),
+            CodeQualityAgent(
                 provider,
             ),
             PerformanceAgent(

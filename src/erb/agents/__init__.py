@@ -1,5 +1,6 @@
 from erb.agents.ai_llm_engineering import AiLlmEngineeringAgent
 from erb.agents.caching import CachingAgent
+from erb.agents.code_quality import CodeQualityAgent
 from erb.agents.data_architecture import DataArchitectureAgent
 from erb.agents.dependency_security import DependencySecurityAgent
 from erb.agents.descriptor import AgentDescriptor
@@ -23,6 +24,7 @@ __all__ = [
     "AgentRegistry",
     "AiLlmEngineeringAgent",
     "CachingAgent",
+    "CodeQualityAgent",
     "DataArchitectureAgent",
     "DependencySecurityAgent",
     "DeveloperExperienceAgent",

@@ -16,6 +16,7 @@ def test_default_registry_contains_review_agents() -> None:
         "ai-llm-engineering",
         "architecture",
         "caching",
+        "code-quality",
         "data-architecture",
         "dependency-security",
         "developer-experience",

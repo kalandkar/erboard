@@ -84,6 +84,15 @@ class MockLLMProvider(LLMProvider):
         response = self.generate(request)
         content = response.content if isinstance(response, LLMResponse) else str(response)
 
+        if content == "Mock LLM response.":
+            try:
+                return parse_structured_output(
+                    content,
+                    target_model,
+                )
+            except Exception:
+                content = '{"summary": "Mock LLM response.", "findings": []}'
+
         return parse_structured_output(
             content,
             target_model,
