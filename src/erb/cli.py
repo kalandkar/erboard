@@ -14,6 +14,11 @@ from erb.evidence.selector import EvidenceSelector
 from erb.llm.config import LLMProviderName
 from erb.llm.configuration import build_llm_config
 from erb.llm.factory import create_llm_provider
+from erb.policy import (
+    FailureThreshold,
+    ReviewPolicy,
+    ReviewPolicyEvaluator,
+)
 from erb.reporting import (
     FinalReviewReport,
     OutputFormat,
@@ -152,6 +157,11 @@ def review(
         "--format",
         help="Report format.",
     ),
+    fail_on: FailureThreshold = typer.Option(
+        FailureThreshold.NONE,
+        "--fail-on",
+        help="Fail when findings meet or exceed this severity.",
+    ),
     output: Path | None = typer.Option(
         None,
         "--output",
@@ -223,6 +233,11 @@ def review(
     )
 
     final_report = FinalReviewReport.from_review_state(state)
+    policy = ReviewPolicy(fail_on=fail_on)
+    evaluator = ReviewPolicyEvaluator()
+    policy_result = evaluator.evaluate(final_report.findings, policy)
+    final_report.policy = policy_result
+
     formatter = ReportFormatter()
 
     if format == OutputFormat.JSON:
@@ -241,6 +256,9 @@ def review(
             rendered + "\n",
             encoding="utf-8",
         )
+
+    if not policy_result.passed:
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":

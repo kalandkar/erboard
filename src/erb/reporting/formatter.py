@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from erb.policy.models import FailureThreshold
 from erb.synthesis.deduplication import SEVERITY_ORDER
 from erb.synthesis.models import ReviewTheme, SynthesizedFinding
 
@@ -44,6 +45,19 @@ def _extract_sources(finding: SynthesizedFinding) -> list[str]:
         if agent_name and agent_name not in sources:
             sources.append(agent_name)
     return sorted(sources)
+
+
+def _extract_finding_id(finding: SynthesizedFinding) -> str:
+    """Extract a stable identifier string from a finding."""
+    if getattr(finding, "id", None):
+        return str(finding.id)
+    if getattr(finding, "finding_ids", None):
+        ids = finding.finding_ids
+        if isinstance(ids, list) and ids:
+            return str(ids[0])
+    if getattr(finding, "title", None):
+        return str(finding.title)
+    return str(finding)
 
 
 def _extract_evidence(finding: SynthesizedFinding) -> list[str]:
@@ -161,6 +175,42 @@ class ReportFormatter:
         ]
         sections.append("\n".join(stats_lines))
 
+        # 6. Review Policy
+        if report.policy is not None and report.policy.threshold != FailureThreshold.NONE:
+            policy = report.policy
+            status_str = "PASSED" if policy.passed else "FAILED"
+            count = len(policy.matching_finding_ids)
+            word = "finding meets" if count == 1 else "findings meet"
+            policy_lines = [
+                "Review Policy",
+                DIVIDER,
+                f"Threshold: {policy.threshold.value.upper()}",
+                f"Status:    {status_str}",
+                "",
+                f"{count} {word} the configured threshold.",
+            ]
+            if not policy.passed and policy.matching_finding_ids:
+                matching_findings = [
+                    f
+                    for f in sorted_findings
+                    if _extract_finding_id(f) in policy.matching_finding_ids
+                ]
+                if matching_findings:
+                    policy_lines.append("")
+                    for mf in matching_findings:
+                        sev = (
+                            mf.severity.value.upper()
+                            if hasattr(mf.severity, "value")
+                            else str(mf.severity).upper()
+                        )
+                        fid = _extract_finding_id(mf)
+                        policy_lines.append(f"- [{sev}] {mf.title} ({fid})")
+                else:
+                    policy_lines.append("")
+                    for fid in policy.matching_finding_ids:
+                        policy_lines.append(f"- {fid}")
+            sections.append("\n".join(policy_lines))
+
         return "\n\n".join(sections)
 
     def format_json(self, report: FinalReviewReport) -> str:
@@ -183,6 +233,13 @@ class ReportFormatter:
                 "themes": report.statistics.themes,
             },
         }
+
+        if report.policy is not None:
+            payload["policy"] = {
+                "fail_on": report.policy.threshold.value,
+                "matching_finding_ids": report.policy.matching_finding_ids,
+                "passed": report.policy.passed,
+            }
 
         if report.executive_summary and report.executive_summary != summary_text:
             payload["executive_summary"] = report.executive_summary

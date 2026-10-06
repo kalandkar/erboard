@@ -5,6 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from erb.policy.models import PolicyResult
 from erb.review.execution import AgentExecutionStatus
 from erb.review.state import ReviewState
 from erb.synthesis.models import ReviewTheme, SourceFinding, SynthesizedFinding
@@ -40,6 +41,7 @@ class FinalReviewReport(BaseModel):
     statistics: ReviewStatistics = Field(default_factory=ReviewStatistics)
     duration_seconds: float | None = None
     raw_findings: list[SourceFinding] = Field(default_factory=list)
+    policy: PolicyResult | None = None
 
     @model_validator(mode="before")
     @classmethod

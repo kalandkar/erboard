@@ -45,6 +45,7 @@ class SourceFinding(BaseModel):
 class SynthesizedFinding(BaseModel):
     """A consolidated engineering finding referencing one or more source findings."""
 
+    id: str | None = None
     finding_ids: list[str] = Field(default_factory=list)
     title: str = Field(min_length=1)
     summary: str = Field(min_length=1)
