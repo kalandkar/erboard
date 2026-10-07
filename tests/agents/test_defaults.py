@@ -14,6 +14,7 @@ def test_default_registry_contains_review_agents() -> None:
 
     assert registry.names() == [
         "ai-llm-engineering",
+        "api-design",
         "architecture",
         "caching",
         "code-quality",
