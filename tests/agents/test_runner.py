@@ -178,6 +178,7 @@ def test_runner_runs_registered_agents(
         "repository-analyst",
         "architecture",
         "code-quality",
+        "maintainability",
         "performance",
         "reliability",
         "data-architecture",

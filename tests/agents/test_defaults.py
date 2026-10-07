@@ -24,6 +24,7 @@ def test_default_registry_contains_review_agents() -> None:
         "documentation",
         "frontend-engineering",
         "infrastructure-cost",
+        "maintainability",
         "observability",
         "performance",
         "portfolio-hiring",
