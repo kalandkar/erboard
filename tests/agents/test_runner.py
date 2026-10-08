@@ -181,6 +181,7 @@ def test_runner_runs_registered_agents(
         "code-quality",
         "maintainability",
         "performance",
+        "scalability",
         "reliability",
         "data-architecture",
         "caching",

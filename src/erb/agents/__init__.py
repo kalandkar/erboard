@@ -18,6 +18,7 @@ from erb.agents.product_engineering import ProductEngineeringAgent
 from erb.agents.production_readiness import ProductionReadinessAgent
 from erb.agents.registry import AgentRegistry
 from erb.agents.reliability import ReliabilityAgent
+from erb.agents.scalability import ScalabilityAgent
 from erb.agents.security import SecurityAgent
 from erb.agents.testing import TestingAgent
 
@@ -42,6 +43,7 @@ __all__ = [
     "ProductEngineeringAgent",
     "ProductionReadinessAgent",
     "ReliabilityAgent",
+    "ScalabilityAgent",
     "SecurityAgent",
     "TestingAgent",
 ]

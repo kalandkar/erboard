@@ -9,6 +9,7 @@ class SourceRole(StrEnum):
     DATA = "data"
     WORKER = "worker"
     CONFIGURATION = "configuration"
+    INFRASTRUCTURE = "infrastructure"
     TEST = "test"
     GENERIC = "generic"
 
