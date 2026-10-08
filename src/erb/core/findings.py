@@ -41,6 +41,7 @@ class FindingCategory(StrEnum):
     CACHING = "caching"
     API = "api"
     CODE_QUALITY = "code-quality"
+    DISTRIBUTED_SYSTEMS = "distributed-systems"
     OPERATIONS = "operations"
     GENERAL = "general"
 
@@ -60,6 +61,8 @@ class FindingCategory(StrEnum):
             return cls.AI_LLM_ENGINEERING
         if value == "portfolio-hiring":
             return cls.PORTFOLIO_HIRING
+        if value == "distributed_systems":
+            return cls.DISTRIBUTED_SYSTEMS
         return super()._missing_(value)
 
 

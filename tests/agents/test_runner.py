@@ -183,6 +183,7 @@ def test_runner_runs_registered_agents(
         "performance",
         "scalability",
         "reliability",
+        "distributed-systems",
         "data-architecture",
         "caching",
         "security",

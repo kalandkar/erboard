@@ -9,6 +9,7 @@ from erb.agents.data_architecture import DataArchitectureAgent
 from erb.agents.dependency_security import DependencySecurityAgent
 from erb.agents.developer_experience import DeveloperExperienceAgent
 from erb.agents.devops import DevOpsAgent
+from erb.agents.distributed_systems import DistributedSystemsAgent
 from erb.agents.documentation import DocumentationAgent
 from erb.agents.frontend_engineering import FrontendEngineeringAgent
 from erb.agents.infrastructure_cost import InfrastructureCostAgent
@@ -60,6 +61,9 @@ def create_default_agent_registry(
                 provider,
             ),
             ReliabilityAgent(
+                provider,
+            ),
+            DistributedSystemsAgent(
                 provider,
             ),
             DataArchitectureAgent(
