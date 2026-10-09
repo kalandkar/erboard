@@ -259,9 +259,9 @@ def test_profile_resolver_unsupported_profile() -> None:
 
     with pytest.raises(
         ValueError,
-        match="Review profile 'quality' is not available yet.",
+        match="Review profile 'unsupported' is not available yet.",
     ):
-        resolver.resolve(ReviewProfile.QUALITY)
+        resolver.resolve("unsupported")  # type: ignore[arg-type]
 
 
 def test_profile_resolver_integrates_with_dependency_resolver() -> None:
@@ -281,4 +281,190 @@ def test_profile_resolver_integrates_with_dependency_resolver() -> None:
     assert [agent.name for agent in execution_plan] == [
         "repository-analyst",
         "architecture",
+    ]
+
+
+def test_profile_resolver_quality_selection() -> None:
+    from erb.agents.api_design.agent import ApiDesignAgent
+    from erb.agents.code_quality.agent import CodeQualityAgent
+    from erb.agents.maintainability.agent import MaintainabilityAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    architecture = ArchitectureAgent()
+    code_quality = CodeQualityAgent()
+    maintainability = MaintainabilityAgent()
+    api_design = ApiDesignAgent()
+
+    registry = AgentRegistry(
+        [
+            repo_analyst,
+            architecture,
+            code_quality,
+            maintainability,
+            api_design,
+        ]
+    )
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.QUALITY)
+
+    assert requested == [
+        "architecture",
+        "code-quality",
+        "maintainability",
+        "api-design",
+    ]
+
+    quality_agents = resolver.resolve_profile(ReviewProfile.QUALITY)
+    assert [agent.name for agent in quality_agents] == [
+        "repository-analyst",
+        "architecture",
+        "code-quality",
+        "maintainability",
+        "api-design",
+    ]
+
+
+def test_profile_resolver_quality_isolation_from_full_registry() -> None:
+    from erb.agents.defaults import create_default_agent_registry
+
+    registry = create_default_agent_registry()
+    resolver = ReviewProfileResolver(registry)
+
+    quality_agents = resolver.resolve_profile(ReviewProfile.QUALITY)
+    names = {agent.name for agent in quality_agents}
+
+    # Core QUALITY agents + shared dependency
+    assert names == {
+        "repository-analyst",
+        "architecture",
+        "code-quality",
+        "maintainability",
+        "api-design",
+    }
+
+    # Verify specialized disciplines are isolated and NOT included
+    excluded_disciplines = [
+        "performance",
+        "scalability",
+        "reliability",
+        "distributed-systems",
+        "event-driven-systems",
+        "security",
+        "caching",
+        "data-architecture",
+        "testing",
+        "observability",
+        "devops",
+        "production-readiness",
+        "infrastructure-cost",
+        "documentation",
+        "developer-experience",
+        "product-engineering",
+        "frontend-engineering",
+        "ai-llm-engineering",
+        "portfolio-hiring",
+    ]
+    for excluded in excluded_disciplines:
+        assert excluded not in names, f"{excluded} must not be in QUALITY profile"
+
+
+def test_profile_resolver_quality_dependency_closure() -> None:
+    from erb.agents.defaults import create_default_agent_registry
+
+    registry = create_default_agent_registry()
+    resolver = ReviewProfileResolver(registry)
+
+    quality_plan = resolver.resolve_profile(ReviewProfile.QUALITY)
+    names = [agent.name for agent in quality_plan]
+
+    # repository-analyst must be deduplicated: appear exactly once, and at index 0
+    assert names.count("repository-analyst") == 1
+    assert names.index("repository-analyst") == 0
+
+
+def test_profile_resolver_quality_metadata_immutability() -> None:
+    from erb.agents.defaults import create_default_agent_registry
+    from erb.core.agent_group import AgentGroup
+
+    registry = create_default_agent_registry()
+    resolver = ReviewProfileResolver(registry)
+
+    # Snapshot metadata before resolution
+    cq_agent = registry.get("code-quality")
+    m_agent = registry.get("maintainability")
+    arch_agent = registry.get("architecture")
+    api_agent = registry.get("api-design")
+
+    assert cq_agent is not None
+    assert m_agent is not None
+    assert arch_agent is not None
+    assert api_agent is not None
+
+    cq_group_before = cq_agent.group
+    m_group_before = m_agent.group
+    arch_group_before = arch_agent.group
+    api_group_before = api_agent.group
+
+    cq_deps_before = cq_agent.dependencies
+    m_deps_before = m_agent.dependencies
+
+    # Execute profile resolution
+    _ = resolver.resolve_profile(ReviewProfile.QUALITY)
+    _ = resolver.resolve_profile(ReviewProfile.FULL)
+
+    # Verify metadata is not mutated
+    assert cq_agent.group == cq_group_before == AgentGroup.QUALITY
+    assert m_agent.group == m_group_before == AgentGroup.QUALITY
+    assert arch_agent.group == arch_group_before == AgentGroup.ARCHITECTURE
+    assert api_agent.group == api_group_before == AgentGroup.ARCHITECTURE
+
+    assert cq_agent.dependencies == cq_deps_before
+    assert m_agent.dependencies == m_deps_before
+
+
+def test_profile_resolver_quality_category_boundaries() -> None:
+    from erb.agents.defaults import create_default_agent_registry
+    from erb.core.findings import FindingCategory
+
+    registry = create_default_agent_registry()
+    resolver = ReviewProfileResolver(registry)
+
+    quality_agents = resolver.resolve_profile(ReviewProfile.QUALITY)
+    agents_by_name = {agent.name: agent for agent in quality_agents}
+
+    # Distinct categories for each specialist
+    arch_categories = agents_by_name["architecture"].allowed_finding_categories
+    cq_categories = agents_by_name["code-quality"].allowed_finding_categories
+    m_categories = agents_by_name["maintainability"].allowed_finding_categories
+    api_categories = agents_by_name["api-design"].allowed_finding_categories
+
+    assert FindingCategory.ARCHITECTURE in arch_categories
+    assert FindingCategory.CODE_QUALITY in cq_categories
+    assert FindingCategory.MAINTAINABILITY in m_categories
+    assert FindingCategory.API in api_categories
+
+    # Ensure specialists don't leak other categories
+    assert FindingCategory.ARCHITECTURE not in cq_categories
+    assert FindingCategory.CODE_QUALITY not in m_categories
+    assert FindingCategory.MAINTAINABILITY not in api_categories
+
+
+def test_profile_resolver_quality_subset_registry() -> None:
+    from erb.agents.code_quality.agent import CodeQualityAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    code_quality = CodeQualityAgent()
+    registry = AgentRegistry([repo_analyst, code_quality])
+
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.QUALITY)
+
+    # Only registered quality agents are returned
+    assert requested == ["code-quality"]
+
+    quality_agents = resolver.resolve_profile(ReviewProfile.QUALITY)
+    assert [agent.name for agent in quality_agents] == [
+        "repository-analyst",
+        "code-quality",
     ]

@@ -25,6 +25,8 @@ from erb.reporting import (
     ReportFormatter,
 )
 from erb.repository.analyzer import RepositoryAnalyzer
+from erb.review.profile_resolver import ReviewProfileResolver
+from erb.review.profiles import ReviewProfile
 
 app = typer.Typer(
     name="erb",
@@ -188,6 +190,11 @@ def review(
         "--model",
         help="LLM model override.",
     ),
+    profile: ReviewProfile = typer.Option(
+        ReviewProfile.FULL,
+        "--profile",
+        help="Review profile to execute.",
+    ),
 ) -> None:
     """Run an AI engineering review."""
 
@@ -221,8 +228,11 @@ def review(
         provider_instance,
     )
 
+    profile_resolver = ReviewProfileResolver(registry)
+    selected_agents = profile_resolver.resolve_profile(profile)
+
     runner = AgentRunner(
-        agents=registry.all(),
+        agents=selected_agents,
         llm=provider_instance,
         provider=str(config.provider),
         model=config.model,

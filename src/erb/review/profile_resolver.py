@@ -1,8 +1,17 @@
 from __future__ import annotations
 
 from erb.agents.registry import AgentRegistry
+from erb.core.agent import Agent
 from erb.core.agent_group import AgentGroup
+from erb.review.dependencies import AgentDependencyResolver
 from erb.review.profiles import ReviewProfile
+
+QUALITY_PROFILE_AGENTS: tuple[str, ...] = (
+    "architecture",
+    "code-quality",
+    "maintainability",
+    "api-design",
+)
 
 
 class ReviewProfileResolver:
@@ -159,6 +168,15 @@ class ReviewProfileResolver:
                 )
             ]
 
+        if profile == ReviewProfile.QUALITY:
+            registered_names = set(self.registry.names())
+            return [name for name in QUALITY_PROFILE_AGENTS if name in registered_names]
+
         raise ValueError(
             f"Review profile '{profile}' is not available yet.",
         )
+
+    def resolve_profile(self, profile: ReviewProfile) -> list[Agent]:
+        """Resolve a review profile into agents in dependency-first execution order."""
+        requested_names = self.resolve(profile)
+        return AgentDependencyResolver(self.registry.all()).resolve(requested_names)

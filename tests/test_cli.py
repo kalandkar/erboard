@@ -252,3 +252,81 @@ def test_build_llm_config_precedence(monkeypatch) -> None:
         model=None,
     )
     assert config.model == DEFAULT_MODELS[LLMProviderName.OLLAMA]
+
+
+def test_cli_review_profile_quality(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--profile", "quality"],
+        )
+
+        assert result.exit_code == 0
+        mock_runner_cls.assert_called_once()
+        passed_agents = (
+            mock_runner_cls.call_args[1].get("agents")
+            if "agents" in mock_runner_cls.call_args[1]
+            else mock_runner_cls.call_args[0][0]
+        )
+        passed_names = [a.name for a in passed_agents]
+        assert passed_names == [
+            "repository-analyst",
+            "architecture",
+            "code-quality",
+            "maintainability",
+            "api-design",
+        ]
+        assert "performance" not in passed_names
+        assert "scalability" not in passed_names
+        assert "reliability" not in passed_names
+        assert "distributed-systems" not in passed_names
+        assert "event-driven-systems" not in passed_names
+
+
+def test_cli_review_profile_full_default(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path)],
+        )
+
+        assert result.exit_code == 0
+        mock_runner_cls.assert_called_once()
+        passed_agents = (
+            mock_runner_cls.call_args[1].get("agents")
+            if "agents" in mock_runner_cls.call_args[1]
+            else mock_runner_cls.call_args[0][0]
+        )
+        passed_names = [a.name for a in passed_agents]
+        assert len(passed_names) == 25
+        assert "scalability" in passed_names
+        assert "distributed-systems" in passed_names
+        assert "event-driven-systems" in passed_names
+        assert "code-quality" in passed_names
+        assert "maintainability" in passed_names
+        assert "api-design" in passed_names
+        assert "architecture" in passed_names
+
+
+def test_cli_review_profile_invalid(tmp_path: Path) -> None:
+    result = runner.invoke(
+        app,
+        ["review", str(tmp_path), "--profile", "nonexistent"],
+    )
+
+    assert result.exit_code != 0
+    assert "Invalid value for '--profile'" in result.output or "nonexistent" in result.output
