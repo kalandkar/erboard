@@ -24,6 +24,7 @@ def test_default_registry_contains_review_agents() -> None:
         "devops",
         "distributed-systems",
         "documentation",
+        "event-driven-systems",
         "frontend-engineering",
         "infrastructure-cost",
         "maintainability",

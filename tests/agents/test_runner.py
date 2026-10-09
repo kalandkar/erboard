@@ -184,6 +184,7 @@ def test_runner_runs_registered_agents(
         "scalability",
         "reliability",
         "distributed-systems",
+        "event-driven-systems",
         "data-architecture",
         "caching",
         "security",

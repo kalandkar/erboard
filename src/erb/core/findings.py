@@ -42,6 +42,7 @@ class FindingCategory(StrEnum):
     API = "api"
     CODE_QUALITY = "code-quality"
     DISTRIBUTED_SYSTEMS = "distributed-systems"
+    EVENT_DRIVEN_SYSTEMS = "event-driven-systems"
     OPERATIONS = "operations"
     GENERAL = "general"
 
@@ -63,6 +64,8 @@ class FindingCategory(StrEnum):
             return cls.PORTFOLIO_HIRING
         if value == "distributed_systems":
             return cls.DISTRIBUTED_SYSTEMS
+        if value == "event_driven_systems":
+            return cls.EVENT_DRIVEN_SYSTEMS
         return super()._missing_(value)
 
 

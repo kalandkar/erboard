@@ -11,6 +11,7 @@ from erb.agents.developer_experience import DeveloperExperienceAgent
 from erb.agents.devops import DevOpsAgent
 from erb.agents.distributed_systems import DistributedSystemsAgent
 from erb.agents.documentation import DocumentationAgent
+from erb.agents.event_driven_systems import EventDrivenSystemsAgent
 from erb.agents.frontend_engineering import FrontendEngineeringAgent
 from erb.agents.infrastructure_cost import InfrastructureCostAgent
 from erb.agents.maintainability import MaintainabilityAgent
@@ -64,6 +65,9 @@ def create_default_agent_registry(
                 provider,
             ),
             DistributedSystemsAgent(
+                provider,
+            ),
+            EventDrivenSystemsAgent(
                 provider,
             ),
             DataArchitectureAgent(
