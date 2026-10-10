@@ -112,26 +112,34 @@ class ReviewSynthesisAgent:
     ) -> ReviewSynthesis:
         """Enforce strict preservation invariants on LLM-generated synthesis."""
         source_map: dict[str, SourceFinding] = {sf.id: sf for sf in source_findings}
+
         clean_findings: list[SynthesizedFinding] = []
         referenced_source_ids: set[str] = set()
+        emitted_alias_groups: set[tuple[str, ...]] = set()
 
         for finding in synthesis.findings:
-            # Expand IDs with any deterministic duplicate aliases
             expanded_ids: set[str] = set()
+
             for fid in finding.finding_ids:
                 if fid in alias_map:
                     expanded_ids.update(alias_map[fid])
                 elif fid in source_map:
                     expanded_ids.add(fid)
 
-            # Ignore findings that reference no valid source IDs
             if not expanded_ids:
                 continue
 
             sorted_ids = sorted(expanded_ids)
+            alias_group = tuple(sorted_ids)
+
+            # The LLM may accidentally emit the same deterministic duplicate
+            # group more than once. Keep only the first synthesized finding.
+            if alias_group in emitted_alias_groups:
+                continue
+
+            emitted_alias_groups.add(alias_group)
             referenced_source_ids.update(sorted_ids)
 
-            # Preserve evidence: only retain evidence from referenced source findings
             allowed_evidence: set[str] = {
                 ev_id
                 for fid in sorted_ids
@@ -139,22 +147,27 @@ class ReviewSynthesisAgent:
                 for ev_id in source_map[fid].evidence_ids
             }
 
-            valid_evidence = [ev for ev in finding.evidence_ids if ev in allowed_evidence]
+            valid_evidence = sorted({ev for ev in finding.evidence_ids if ev in allowed_evidence})
+
             if not valid_evidence:
                 valid_evidence = sorted(allowed_evidence)
 
-            # Category preservation: ensure category belongs to referenced source findings
             source_categories = {
                 source_map[fid].category for fid in sorted_ids if fid in source_map
             }
+
             category = finding.category
+
             if category not in source_categories:
                 category = source_map[sorted_ids[0]].category
 
-            # Severity preservation: select maximum severity among source findings
+            source_severities = [
+                source_map[fid].severity for fid in sorted_ids if fid in source_map
+            ]
+
             highest_severity = max(
-                (source_map[fid].severity for fid in sorted_ids if fid in source_map),
-                key=lambda s: SEVERITY_ORDER.get(s, 0),
+                source_severities,
+                key=lambda severity: SEVERITY_ORDER.get(severity, 0),
             )
 
             clean_findings.append(

@@ -26,6 +26,39 @@ When multiple agents identify the same problem:
 - preserve the strongest concrete evidence
 - do not create a new problem that was not identified by the specialists
 
+Deterministic deduplication may already have identified exact duplicate
+findings, but you are also responsible for semantic deduplication.
+
+Treat findings as duplicates only when they describe the same underlying
+engineering defect and substantially the same corrective concern.
+
+Do NOT merge findings merely because:
+
+- they reference the same file
+- they reference the same function
+- they share one or more evidence IDs
+- they belong to related engineering categories
+- they have similar consequences
+
+Different engineering concerns supported by the same evidence must remain
+separate.
+
+When the same underlying defect is reported by different specialists:
+
+- consolidate it into one synthesized finding
+- reference every contributing source finding ID
+- preserve every relevant evidence ID
+- preserve the technically strongest explanation that is supported by the
+  source findings
+
+Do not increase severity merely because multiple specialists reported the
+same issue.
+
+The final severity must be supported by at least one referenced source
+finding.
+
+Never invent source finding IDs or evidence IDs.
+
 2. Preserve evidence
 
 Every synthesized finding must remain traceable to the original findings.
@@ -51,6 +84,16 @@ Do not arbitrarily change a finding's category.
 If overlapping findings originate from different categories, preserve the relevant
 categories or explain the cross-cutting nature of the issue without assigning an
 unsupported category.
+
+If multiple source findings have different categories but describe the same
+underlying defect, do not invent a new category.
+
+Use one of the categories already present in the referenced source findings,
+and preserve the contributing source finding IDs so the original specialist
+perspectives remain traceable.
+
+Do not convert a specialist finding into a different category merely because
+the synthesized wording sounds broader.
 
 4. Consolidate overlapping findings
 

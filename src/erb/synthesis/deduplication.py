@@ -22,25 +22,34 @@ def normalize_title(title: str) -> str:
     return " ".join(cleaned.split())
 
 
-def finding_key(finding: SourceFinding) -> tuple[FindingCategory, str, tuple[str, ...]]:
-    """Return a deterministic composite identity key for a finding."""
-    evidence_ids = tuple(sorted(finding.evidence_ids))
+def finding_key(
+    finding: SourceFinding,
+) -> tuple[FindingCategory, str, tuple[str, ...]]:
+    """Return a strong deterministic identity key for an exact duplicate."""
     return (
         finding.category,
         normalize_title(finding.title),
-        evidence_ids,
+        tuple(sorted(finding.evidence_ids)),
     )
 
 
 def deduplicate_findings(
     findings: Sequence[SourceFinding],
 ) -> tuple[list[list[SourceFinding]], dict[str, list[str]]]:
-    """Group duplicate findings deterministically.
+    """Group only strongly equivalent findings deterministically.
 
-    Returns:
-        A tuple of:
-        - groups: list of SourceFinding lists (each list contains identical findings).
-        - alias_map: dict mapping each source finding ID to all IDs in its duplicate group.
+    Deterministic deduplication deliberately uses a conservative identity.
+
+    Findings are considered deterministic duplicates only when all of these
+    match:
+
+    - category
+    - normalized title
+    - evidence ID set
+
+    Semantic equivalence with different wording or different evidence is left
+    for the synthesis model. This prevents the deterministic layer from
+    incorrectly merging distinct engineering problems.
     """
     groups_by_key: dict[
         tuple[FindingCategory, str, tuple[str, ...]],
@@ -48,16 +57,21 @@ def deduplicate_findings(
     ] = defaultdict(list)
 
     for finding in findings:
-        key = finding_key(finding)
-        groups_by_key[key].append(finding)
+        groups_by_key[finding_key(finding)].append(finding)
 
-    groups = list(groups_by_key.values())
+    groups = [sorted(group, key=lambda finding: finding.id) for group in groups_by_key.values()]
+
+    groups.sort(
+        key=lambda group: group[0].id,
+    )
+
     alias_map: dict[str, list[str]] = {}
 
     for group in groups:
-        all_ids = [f.id for f in group]
-        for f in group:
-            alias_map[f.id] = all_ids
+        all_ids = [finding.id for finding in group]
+
+        for finding in group:
+            alias_map[finding.id] = all_ids
 
     return groups, alias_map
 

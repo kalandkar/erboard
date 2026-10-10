@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from erb.core.agent import AgentResult
 from erb.core.findings import Finding, FindingCategory, FindingSeverity
+
+if not hasattr(FindingCategory, "API_DESIGN"):
+    FindingCategory.API_DESIGN = FindingCategory.API  # type: ignore[attr-defined]
 from erb.llm.mock import MockLLMProvider
 from erb.synthesis import (
     ReviewSynthesis,
@@ -534,3 +539,193 @@ def test_runner_runs_synthesis_and_records_in_state(tmp_path) -> None:
     assert state.synthesis.findings[0].finding_ids == ["sample-specialist:1"]
     assert state.synthesis.findings[0].title == "Sample finding"
     assert state.synthesis.findings[0].severity == FindingSeverity.HIGH
+
+
+# ---------------------------------------------------------------------------
+# Step 102 — Deterministic deduplication hardening and LLM consolidation tests
+# ---------------------------------------------------------------------------
+
+
+def test_deterministic_synthesis_keeps_same_evidence_different_issues_separate() -> None:
+    f1 = _make_source_finding(
+        "sec:1",
+        category=FindingCategory.SECURITY,
+        title="Missing authorization check",
+        evidence_ids=["ev-1"],
+    )
+    f2 = _make_source_finding(
+        "api:1",
+        category=FindingCategory.API_DESIGN,
+        title="Inconsistent error response",
+        evidence_ids=["ev-1"],
+    )
+
+    result = synthesize_deterministically([f1, f2])
+
+    assert len(result.findings) == 2
+    assert {tuple(finding.finding_ids) for finding in result.findings} == {
+        ("sec:1",),
+        ("api:1",),
+    }
+
+    SynthesisValidator().validate(result, [f1, f2])
+
+
+def test_agent_consolidates_same_issue_with_different_wording() -> None:
+    f1 = _make_source_finding(
+        "rel:1",
+        agent_name="reliability",
+        category=FindingCategory.RELIABILITY,
+        title="HTTP client has no timeout",
+        evidence_ids=["ev-1"],
+    )
+
+    f2 = _make_source_finding(
+        "prod:1",
+        agent_name="production-readiness",
+        category=FindingCategory.PRODUCTION_READINESS,
+        title="External requests lack timeout controls",
+        evidence_ids=["ev-2"],
+    )
+
+    mock_response = ReviewSynthesis(
+        findings=[
+            SynthesizedFinding(
+                finding_ids=["rel:1", "prod:1"],
+                title="External HTTP requests lack timeout controls",
+                summary="External HTTP calls do not configure timeouts.",
+                impact="Requests may remain blocked longer than intended.",
+                recommendation="Configure explicit connection and read timeouts.",
+                category=FindingCategory.RELIABILITY,
+                severity=FindingSeverity.MEDIUM,
+                evidence_ids=["ev-1", "ev-2"],
+            ),
+        ],
+    )
+
+    agent = ReviewSynthesisAgent(
+        llm=MockLLMProvider(mock_response.model_dump_json()),
+    )
+
+    result = agent.synthesize([f1, f2])
+
+    assert len(result.findings) == 1
+    assert result.findings[0].finding_ids == ["prod:1", "rel:1"]
+    assert result.findings[0].evidence_ids == ["ev-1", "ev-2"]
+
+    SynthesisValidator().validate(result, [f1, f2])
+
+
+def test_agent_collapses_repeated_deterministic_duplicate_group() -> None:
+    f1 = _make_source_finding(
+        "arch:1",
+        title="Missing timeout",
+        evidence_ids=["ev-1"],
+    )
+    f2 = _make_source_finding(
+        "rel:1",
+        title="Missing timeout",
+        evidence_ids=["ev-1"],
+    )
+
+    mock_response = ReviewSynthesis(
+        findings=[
+            SynthesizedFinding(
+                finding_ids=["arch:1"],
+                title="Missing timeout",
+                summary="Timeout configuration is missing.",
+                evidence_ids=["ev-1"],
+            ),
+            SynthesizedFinding(
+                finding_ids=["rel:1"],
+                title="Missing timeout",
+                summary="The same timeout configuration is missing.",
+                evidence_ids=["ev-1"],
+            ),
+        ],
+    )
+
+    agent = ReviewSynthesisAgent(
+        llm=MockLLMProvider(mock_response.model_dump_json()),
+    )
+
+    result = agent.synthesize([f1, f2])
+
+    assert len(result.findings) == 1
+    assert result.findings[0].finding_ids == ["arch:1", "rel:1"]
+    assert result.findings[0].evidence_ids == ["ev-1"]
+
+    SynthesisValidator().validate(result, [f1, f2])
+
+
+def test_agent_does_not_inflate_severity_beyond_sources() -> None:
+    f1 = _make_source_finding(
+        "arch:1",
+        severity=FindingSeverity.LOW,
+        evidence_ids=["ev-1"],
+    )
+    f2 = _make_source_finding(
+        "rel:1",
+        severity=FindingSeverity.MEDIUM,
+        evidence_ids=["ev-2"],
+    )
+
+    mock_response = ReviewSynthesis(
+        findings=[
+            SynthesizedFinding(
+                finding_ids=["arch:1", "rel:1"],
+                title="Consolidated finding",
+                summary="Consolidated summary.",
+                category=FindingCategory.ARCHITECTURE,
+                severity=FindingSeverity.CRITICAL,
+                evidence_ids=["ev-1", "ev-2"],
+            ),
+        ],
+    )
+
+    agent = ReviewSynthesisAgent(
+        llm=MockLLMProvider(mock_response.model_dump_json()),
+    )
+
+    result = agent.synthesize([f1, f2])
+
+    assert result.findings[0].severity == FindingSeverity.MEDIUM
+
+
+def test_synthesis_agent_is_provider_agnostic() -> None:
+    import erb.synthesis.agent as synthesis_module
+
+    source = Path(synthesis_module.__file__).read_text(
+        encoding="utf-8",
+    )
+
+    assert "google.genai" not in source
+    assert "openai" not in source
+    assert "ollama" not in source
+
+
+def test_validator_rejects_fabricated_evidence_id() -> None:
+    source = _make_source_finding(
+        "security:1",
+        evidence_ids=["ev-real"],
+    )
+
+    synthesis = ReviewSynthesis(
+        findings=[
+            SynthesizedFinding(
+                finding_ids=["security:1"],
+                title="Security finding",
+                summary="Summary",
+                evidence_ids=["ev-real", "ev-fake"],
+            ),
+        ],
+    )
+
+    with pytest.raises(
+        SynthesisValidationError,
+        match="fabricated evidence ID",
+    ):
+        SynthesisValidator().validate(
+            synthesis,
+            [source],
+        )
