@@ -254,6 +254,25 @@ def test_build_llm_config_precedence(monkeypatch) -> None:
     assert config.model == DEFAULT_MODELS[LLMProviderName.OLLAMA]
 
 
+def test_cli_profile_quality(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--profile",
+                "quality",
+            ],
+        )
+
+        assert result.exit_code == 0
+
+
 def test_cli_review_profile_quality(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (

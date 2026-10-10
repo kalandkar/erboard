@@ -468,3 +468,165 @@ def test_profile_resolver_quality_subset_registry() -> None:
         "repository-analyst",
         "code-quality",
     ]
+
+
+def test_quality_profile_resolves_expected_agents() -> None:
+    from erb.agents.api_design.agent import ApiDesignAgent
+    from erb.agents.code_quality.agent import CodeQualityAgent
+    from erb.agents.maintainability.agent import MaintainabilityAgent
+
+    repo_analyst = RepositoryAnalystAgent()
+    architecture = ArchitectureAgent()
+    code_quality = CodeQualityAgent()
+    maintainability = MaintainabilityAgent()
+    api_design = ApiDesignAgent()
+
+    registry = AgentRegistry(
+        [
+            repo_analyst,
+            architecture,
+            code_quality,
+            maintainability,
+            api_design,
+        ],
+    )
+
+    resolver = ReviewProfileResolver(registry)
+
+    requested = resolver.resolve(
+        ReviewProfile.QUALITY,
+    )
+
+    assert requested == [
+        "architecture",
+        "code-quality",
+        "maintainability",
+        "api-design",
+    ]
+
+
+def test_quality_profile_dependency_expansion() -> None:
+    from erb.agents.api_design.agent import ApiDesignAgent
+    from erb.agents.code_quality.agent import CodeQualityAgent
+    from erb.agents.maintainability.agent import MaintainabilityAgent
+
+    registry = AgentRegistry(
+        [
+            RepositoryAnalystAgent(),
+            ArchitectureAgent(),
+            CodeQualityAgent(),
+            MaintainabilityAgent(),
+            ApiDesignAgent(),
+        ],
+    )
+
+    profile_resolver = ReviewProfileResolver(registry)
+
+    requested = profile_resolver.resolve(
+        ReviewProfile.QUALITY,
+    )
+
+    execution_plan = AgentDependencyResolver(
+        registry.all(),
+    ).resolve(requested)
+
+    assert [agent.name for agent in execution_plan] == [
+        "repository-analyst",
+        "architecture",
+        "code-quality",
+        "maintainability",
+        "api-design",
+    ]
+
+
+def test_quality_profile_excludes_unrelated_specialists() -> None:
+    from erb.agents.api_design.agent import ApiDesignAgent
+    from erb.agents.code_quality.agent import CodeQualityAgent
+    from erb.agents.maintainability.agent import MaintainabilityAgent
+    from erb.agents.performance.agent import PerformanceAgent
+    from erb.agents.scalability.agent import ScalabilityAgent
+    from erb.agents.security.agent import SecurityAgent
+
+    agents = [
+        RepositoryAnalystAgent(),
+        ArchitectureAgent(),
+        CodeQualityAgent(),
+        MaintainabilityAgent(),
+        ApiDesignAgent(),
+        PerformanceAgent(),
+        ScalabilityAgent(),
+        SecurityAgent(),
+    ]
+
+    registry = AgentRegistry(agents)
+
+    requested = ReviewProfileResolver(registry).resolve(
+        ReviewProfile.QUALITY,
+    )
+
+    execution_plan = AgentDependencyResolver(
+        registry.all(),
+    ).resolve(requested)
+
+    names = [agent.name for agent in execution_plan]
+
+    assert names == [
+        "repository-analyst",
+        "architecture",
+        "code-quality",
+        "maintainability",
+        "api-design",
+    ]
+
+    assert "performance" not in names
+    assert "scalability" not in names
+    assert "security" not in names
+
+
+def test_profile_resolution_does_not_mutate_agent_metadata() -> None:
+    from erb.agents.api_design.agent import ApiDesignAgent
+    from erb.agents.code_quality.agent import CodeQualityAgent
+    from erb.agents.maintainability.agent import MaintainabilityAgent
+
+    architecture = ArchitectureAgent()
+    code_quality = CodeQualityAgent()
+    maintainability = MaintainabilityAgent()
+    api_design = ApiDesignAgent()
+
+    registry = AgentRegistry(
+        [
+            RepositoryAnalystAgent(),
+            architecture,
+            code_quality,
+            maintainability,
+            api_design,
+        ],
+    )
+
+    before = {
+        agent.name: (
+            agent.group,
+            agent.dependencies,
+            agent.tags,
+            agent.allowed_finding_categories,
+        )
+        for agent in registry.all()
+    }
+
+    requested = ReviewProfileResolver(registry).resolve(
+        ReviewProfile.QUALITY,
+    )
+
+    AgentDependencyResolver(registry.all()).resolve(requested)
+
+    after = {
+        agent.name: (
+            agent.group,
+            agent.dependencies,
+            agent.tags,
+            agent.allowed_finding_categories,
+        )
+        for agent in registry.all()
+    }
+
+    assert after == before

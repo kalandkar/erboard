@@ -25,6 +25,7 @@ from erb.reporting import (
     ReportFormatter,
 )
 from erb.repository.analyzer import RepositoryAnalyzer
+from erb.review.dependencies import AgentDependencyResolver
 from erb.review.profile_resolver import ReviewProfileResolver
 from erb.review.profiles import ReviewProfile
 
@@ -229,10 +230,15 @@ def review(
     )
 
     profile_resolver = ReviewProfileResolver(registry)
-    selected_agents = profile_resolver.resolve_profile(profile)
+    requested_agents = profile_resolver.resolve(profile)
+    execution_plan = AgentDependencyResolver(
+        registry.all(),
+    ).resolve(
+        requested_agents,
+    )
 
     runner = AgentRunner(
-        agents=selected_agents,
+        agents=execution_plan,
         llm=provider_instance,
         provider=str(config.provider),
         model=config.model,
