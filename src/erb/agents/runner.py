@@ -11,6 +11,21 @@ from erb.core.agent import (
 )
 from erb.core.finding_validator import FindingValidator
 from erb.llm.provider import LLMProvider
+from erb.progress import (
+    AgentCompleted,
+    AgentFailed,
+    AgentSkipped,
+    AgentStarted,
+    ProgressReporter,
+    RepositoryAnalysisCompleted,
+    RepositoryAnalysisStarted,
+    ReviewCompleted,
+    ReviewPlanResolved,
+    ReviewStarted,
+    SpecialistReviewCompleted,
+    SynthesisCompleted,
+    SynthesisStarted,
+)
 from erb.repository.analyzer import RepositoryAnalyzer
 from erb.review.dependencies import AgentDependencyResolver
 from erb.review.execution import (
@@ -36,7 +51,9 @@ class AgentRunner:
         llm: LLMProvider | None = None,
         provider: str = "gemini",
         model: str = "gemini-3.1-flash-lite",
+        profile: str = "full",
         clock: ReviewClock | None = None,
+        progress: ProgressReporter | None = None,
     ) -> None:
         if registry is not None:
             if isinstance(registry, AgentRegistry):
@@ -54,7 +71,9 @@ class AgentRunner:
         self.llm = llm
         self.provider = provider
         self.model = model
+        self.profile = profile
         self.clock = clock or ReviewClock()
+        self.progress = progress
         self.state: ReviewState | None = None
         self.last_state: ReviewState | None = None
 
@@ -79,9 +98,36 @@ class AgentRunner:
         review_started_at = self.clock.now()
         review_started_monotonic = self.clock.monotonic()
 
+        repo_name = Path(repository_path).resolve().name
+
+        resolver = AgentDependencyResolver(
+            self.registry.all(),
+        )
+        ordered_agents = resolver.resolve()
+        total_agents = len(ordered_agents)
+
+        if self.progress is not None:
+            self.progress.on_event(
+                ReviewStarted(
+                    repository_name=repo_name,
+                    profile=self.profile,
+                    provider=self.provider,
+                    model=self.model,
+                    total_agents=total_agents,
+                )
+            )
+            self.progress.on_event(RepositoryAnalysisStarted())
+
+        analysis_started_monotonic = self.clock.monotonic()
         state = self._create_review_state(
             repository_path,
         )
+        analysis_duration = self.clock.monotonic() - analysis_started_monotonic
+
+        if self.progress is not None:
+            self.progress.on_event(RepositoryAnalysisCompleted(duration=analysis_duration))
+            self.progress.on_event(ReviewPlanResolved(total_agents=total_agents))
+
         self.state = state
         self.last_state = state
 
@@ -93,22 +139,38 @@ class AgentRunner:
             started_at=review_started_at,
         )
 
-        resolver = AgentDependencyResolver(
-            self.registry.all(),
-        )
-        ordered_agents = resolver.resolve()
         validator = FindingValidator()
+        specialist_started_monotonic = self.clock.monotonic()
+        successful_agents = 0
+        failed_agents = 0
 
-        for agent in ordered_agents:
+        for idx, agent in enumerate(ordered_agents, 1):
             execution = AgentExecution(
                 agent_name=agent.name,
             )
             state.execution.agents.append(execution)
 
+            if self.progress is not None:
+                self.progress.on_event(
+                    AgentStarted(
+                        agent_name=agent.name,
+                        index=idx,
+                        total=total_agents,
+                    )
+                )
+
             if any(state.was_skipped(dependency) for dependency in agent.dependencies):
                 state.mark_skipped(agent.name)
                 execution.status = AgentExecutionStatus.SKIPPED
                 execution.completed_at = self.clock.now()
+                if self.progress is not None:
+                    self.progress.on_event(
+                        AgentSkipped(
+                            agent_name=agent.name,
+                            index=idx,
+                            total=total_agents,
+                        )
+                    )
                 continue
 
             if self.llm is not None:
@@ -127,6 +189,14 @@ class AgentRunner:
                 state.mark_skipped(agent.name)
                 execution.status = AgentExecutionStatus.SKIPPED
                 execution.completed_at = self.clock.now()
+                if self.progress is not None:
+                    self.progress.on_event(
+                        AgentSkipped(
+                            agent_name=agent.name,
+                            index=idx,
+                            total=total_agents,
+                        )
+                    )
                 continue
 
             execution.status = AgentExecutionStatus.RUNNING
@@ -141,10 +211,23 @@ class AgentRunner:
                     allowed_evidence_ids=state.evidence_ids_for(agent.name),
                 )
             except Exception as exc:
+                agent_duration = self.clock.monotonic() - agent_started
                 execution.status = AgentExecutionStatus.FAILED
                 execution.error = str(exc)
                 execution.completed_at = self.clock.now()
-                execution.duration_ms = (self.clock.monotonic() - agent_started) * 1000
+                execution.duration_ms = agent_duration * 1000
+                failed_agents += 1
+
+                if self.progress is not None:
+                    self.progress.on_event(
+                        AgentFailed(
+                            agent_name=agent.name,
+                            index=idx,
+                            total=total_agents,
+                            duration=agent_duration,
+                            error=str(exc),
+                        )
+                    )
 
                 review_completed_at = self.clock.now()
                 review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
@@ -154,12 +237,34 @@ class AgentRunner:
                 )
                 raise
 
+            successful_agents += 1
+            agent_duration = self.clock.monotonic() - agent_started
             state.add_result(result)
             execution.result = result
             execution.finding_count = len(result.findings)
             execution.completed_at = self.clock.now()
-            execution.duration_ms = (self.clock.monotonic() - agent_started) * 1000
+            execution.duration_ms = agent_duration * 1000
             execution.status = AgentExecutionStatus.COMPLETED
+
+            if self.progress is not None:
+                self.progress.on_event(
+                    AgentCompleted(
+                        agent_name=agent.name,
+                        index=idx,
+                        total=total_agents,
+                        duration=agent_duration,
+                        finding_count=len(result.findings),
+                    )
+                )
+
+        specialist_duration = self.clock.monotonic() - specialist_started_monotonic
+        if self.progress is not None:
+            self.progress.on_event(SpecialistReviewCompleted(duration=specialist_duration))
+
+        if self.progress is not None:
+            self.progress.on_event(SynthesisStarted())
+
+        synthesis_started_monotonic = self.clock.monotonic()
 
         try:
             source_findings = state.collect_source_findings()
@@ -180,13 +285,33 @@ class AgentRunner:
             )
             raise
 
+        synthesis_duration = self.clock.monotonic() - synthesis_started_monotonic
+        if self.progress is not None:
+            self.progress.on_event(
+                SynthesisCompleted(
+                    duration=synthesis_duration,
+                    finding_count=len(synthesis.findings),
+                )
+            )
+
         review_completed_at = self.clock.now()
         review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
+        total_duration_s = self.clock.monotonic() - review_started_monotonic
 
         state.execution.complete(
             review_completed_at,
             review_duration,
         )
+
+        if self.progress is not None:
+            self.progress.on_event(
+                ReviewCompleted(
+                    duration=total_duration_s,
+                    finding_count=len(synthesis.findings),
+                    successful_agents=successful_agents,
+                    failed_agents=failed_agents,
+                )
+            )
 
         return state
 

@@ -302,11 +302,30 @@ def test_cli_review_profile_quality(tmp_path: Path) -> None:
             "maintainability",
             "api-design",
         ]
+        assert mock_runner_cls.call_args[1].get("profile") == "quality"
+        progress = mock_runner_cls.call_args[1].get("progress")
+        assert progress is not None
         assert "performance" not in passed_names
         assert "scalability" not in passed_names
         assert "reliability" not in passed_names
         assert "distributed-systems" not in passed_names
         assert "event-driven-systems" not in passed_names
+
+
+def test_cli_review_output_format_alias_json(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--output-format", "json"],
+        )
+
+        assert result.exit_code == 0
+        payload = json.loads(result.stdout)
+        assert payload["repository"] == tmp_path.name
 
 
 def test_cli_review_profile_full_default(tmp_path: Path) -> None:

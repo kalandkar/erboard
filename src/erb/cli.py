@@ -19,6 +19,7 @@ from erb.policy import (
     ReviewPolicy,
     ReviewPolicyEvaluator,
 )
+from erb.progress import CLIProgressReporter
 from erb.reporting import (
     FinalReviewReport,
     OutputFormat,
@@ -158,6 +159,7 @@ def review(
     format: OutputFormat = typer.Option(
         OutputFormat.TERMINAL,
         "--format",
+        "--output-format",
         help="Report format.",
     ),
     fail_on: FailureThreshold = typer.Option(
@@ -237,11 +239,15 @@ def review(
         requested_agents,
     )
 
+    progress_reporter = CLIProgressReporter()
+
     runner = AgentRunner(
         agents=execution_plan,
         llm=provider_instance,
         provider=str(config.provider),
         model=config.model,
+        profile=profile.value if hasattr(profile, "value") else str(profile),
+        progress=progress_reporter,
     )
 
     state = runner.run_review(
