@@ -2,7 +2,13 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
+from erb.core.findings import (
+    Finding,
+    FindingCategory,
+    FindingPriority,
+    FindingSeverity,
+    derive_priority,
+)
 
 
 class SourceFinding(BaseModel):
@@ -18,6 +24,11 @@ class SourceFinding(BaseModel):
     recommendation: str
     confidence: float = 1.0
     evidence_ids: list[str] = Field(default_factory=list)
+
+    @property
+    def priority(self) -> FindingPriority:
+        """Derived priority based on severity and confidence."""
+        return derive_priority(self.severity, self.confidence)
 
     @classmethod
     def from_finding(
@@ -53,12 +64,18 @@ class SynthesizedFinding(BaseModel):
     recommendation: str = ""
     category: FindingCategory = FindingCategory.GENERAL
     severity: FindingSeverity = FindingSeverity.MEDIUM
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     evidence_ids: list[str] = Field(default_factory=list)
     evidence: list[str] = Field(default_factory=list)
 
     @property
     def description(self) -> str:
         return self.summary
+
+    @property
+    def priority(self) -> FindingPriority:
+        """Derived priority based on severity and confidence."""
+        return derive_priority(self.severity, self.confidence)
 
 
 class ReviewTheme(BaseModel):

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from erb.core.findings import FindingCategory
+from erb.synthesis.deduplication import SEVERITY_ORDER
 from erb.synthesis.models import ReviewSynthesis, SourceFinding
 
 
@@ -112,4 +113,40 @@ class SynthesisValidator:
                     raise SynthesisValidationError(
                         f"Theme {t_idx} ('{theme.title}') references "
                         f"nonexistent finding ID '{fid}'.",
+                    )
+
+        # 9. Severity bounds check: synthesized severity cannot exceed strongest source severity
+        for idx, finding in enumerate(synthesis.findings):
+            source_severities = [
+                source_map[fid].severity for fid in finding.finding_ids if fid in source_map
+            ]
+            if source_severities:
+                max_source_sev_rank = max(SEVERITY_ORDER.get(s, 0) for s in source_severities)
+                finding_sev_rank = SEVERITY_ORDER.get(finding.severity, 0)
+                if finding_sev_rank > max_source_sev_rank:
+                    max_sev = max(source_severities, key=lambda s: SEVERITY_ORDER.get(s, 0))
+                    raise SynthesisValidationError(
+                        f"Synthesized finding {idx} ('{finding.title}') has severity "
+                        f"'{finding.severity}', which exceeds strongest source severity "
+                        f"'{max_sev}'.",
+                    )
+
+        # 10. Confidence range and bounding by referenced sources
+        for idx, finding in enumerate(synthesis.findings):
+            if finding.confidence < 0.0 or finding.confidence > 1.0:
+                raise SynthesisValidationError(
+                    f"Synthesized finding {idx} ('{finding.title}') has confidence "
+                    f"{finding.confidence}, which is outside the valid range [0.0, 1.0].",
+                )
+
+            source_confidences = [
+                source_map[fid].confidence for fid in finding.finding_ids if fid in source_map
+            ]
+            if source_confidences:
+                max_source_conf = max(source_confidences)
+                if finding.confidence > max_source_conf + 1e-6:
+                    raise SynthesisValidationError(
+                        f"Synthesized finding {idx} ('{finding.title}') has confidence "
+                        f"{finding.confidence}, which exceeds maximum source confidence "
+                        f"{max_source_conf}.",
                     )

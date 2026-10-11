@@ -97,6 +97,7 @@ def synthesize_deterministically(
             (f.severity for f in group),
             key=lambda s: SEVERITY_ORDER.get(s, 0),
         )
+        highest_confidence = max(f.confidence for f in group)
         combined_evidence = sorted(
             list(
                 {ev for f in group for ev in f.evidence_ids},
@@ -112,6 +113,7 @@ def synthesize_deterministically(
                 recommendation=primary.recommendation,
                 category=primary.category,
                 severity=highest_severity,
+                confidence=highest_confidence,
                 evidence_ids=combined_evidence,
             ),
         )

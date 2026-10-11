@@ -170,6 +170,19 @@ class ReviewSynthesisAgent:
                 key=lambda severity: SEVERITY_ORDER.get(severity, 0),
             )
 
+            source_confidences = [
+                source_map[fid].confidence for fid in sorted_ids if fid in source_map
+            ]
+            max_confidence = max(source_confidences) if source_confidences else 1.0
+
+            # Synthesized confidence must not exceed the strongest supported source confidence
+            conf_val = getattr(finding, "confidence", None)
+            if conf_val is not None:
+                confidence = min(conf_val, max_confidence)
+            else:
+                confidence = max_confidence
+            confidence = max(0.0, min(1.0, float(confidence)))
+
             clean_findings.append(
                 SynthesizedFinding(
                     finding_ids=sorted_ids,
@@ -179,6 +192,7 @@ class ReviewSynthesisAgent:
                     recommendation=finding.recommendation,
                     category=category,
                     severity=highest_severity,
+                    confidence=confidence,
                     evidence_ids=valid_evidence,
                 ),
             )
@@ -196,6 +210,7 @@ class ReviewSynthesisAgent:
                     recommendation=sf.recommendation,
                     category=sf.category,
                     severity=sf.severity,
+                    confidence=sf.confidence,
                     evidence_ids=list(sf.evidence_ids),
                 ),
             )
@@ -242,6 +257,7 @@ class ReviewSynthesisAgent:
                     f"Agent: {finding.agent_name}",
                     f"Category: {finding.category.value}",
                     f"Severity: {finding.severity.value}",
+                    f"Confidence: {finding.confidence:.2f}",
                     f"Title: {finding.title}",
                     f"Summary: {finding.description}",
                     f"Impact: {finding.impact}",

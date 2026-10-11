@@ -57,6 +57,11 @@ same issue.
 The final severity must be supported by at least one referenced source
 finding.
 
+Do not inflate confidence.
+
+The synthesized finding confidence must not exceed the strongest confidence
+supported by its referenced source findings.
+
 Never invent source finding IDs or evidence IDs.
 
 2. Preserve evidence
