@@ -6,6 +6,7 @@ from enum import StrEnum
 from pydantic import BaseModel, Field
 
 from erb.core.agent import AgentResult
+from erb.llm.models import LLMUsage
 
 
 class AgentExecutionStatus(StrEnum):
@@ -25,6 +26,7 @@ class AgentExecution(BaseModel):
     finding_count: int = 0
     error: str | None = None
     result: AgentResult | None = None
+    usage: LLMUsage | None = None
 
 
 class ReviewExecution(BaseModel):
@@ -43,6 +45,8 @@ class ReviewExecution(BaseModel):
     agents: list[AgentExecution] = Field(default_factory=list)
 
     total_findings: int = 0
+    total_usage: LLMUsage | None = None
+    synthesis_usage: LLMUsage | None = None
 
     def complete(self, completed_at: datetime, duration_ms: float) -> None:
         self.completed_at = completed_at

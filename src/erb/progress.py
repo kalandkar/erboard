@@ -6,6 +6,8 @@ from typing import Any, Protocol
 from rich.console import Console
 from rich.status import Status
 
+from erb.llm.models import LLMUsage
+
 DIVIDER_LENGTH = 60
 
 
@@ -57,6 +59,7 @@ class AgentCompleted:
     total: int
     duration: float
     finding_count: int
+    usage: LLMUsage | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +100,7 @@ class SynthesisCompleted:
 
     duration: float
     finding_count: int
+    usage: LLMUsage | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +111,7 @@ class ReviewCompleted:
     finding_count: int
     successful_agents: int
     failed_agents: int
+    total_usage: LLMUsage | None = None
 
 
 ProgressEvent = (
@@ -123,6 +128,26 @@ ProgressEvent = (
     | SynthesisCompleted
     | ReviewCompleted
 )
+
+
+def _format_token_count(n: int) -> str:
+    if n >= 1000:
+        val = n / 1000
+        if val == int(val):
+            return f"{int(val)}k"
+        return f"{val:.1f}k"
+    return f"{n:,}"
+
+
+def _format_tokens(usage: LLMUsage | None) -> str:
+    if usage is None or usage.total_tokens is None:
+        return ""
+    total_str = _format_token_count(usage.total_tokens)
+    if usage.input_tokens is not None and usage.output_tokens is not None:
+        in_str = _format_token_count(usage.input_tokens)
+        out_str = _format_token_count(usage.output_tokens)
+        return f"{total_str} total: {in_str} input, {out_str} output"
+    return f"{total_str} tokens"
 
 
 class ProgressReporter(Protocol):
@@ -194,23 +219,32 @@ class CLIProgressReporter:
             findings_label = (
                 "1 finding" if event.finding_count == 1 else f"{event.finding_count} findings"
             )
+            token_label = ""
+            if event.usage and event.usage.total_tokens is not None:
+                token_str = _format_tokens(event.usage)
+                if token_str:
+                    token_label = f"  [dim]({token_str})[/dim]"
+
             self.console.print(
-                f"[green]✓[/green] [{event.index:>2}/{event.total}] {event.agent_name:<32} "
-                f"[dim]{event.duration:.2f}s[/dim]  {findings_label}"
+                f"[green]✓[/green] [{event.index:>2}/{event.total}] {event.agent_name:<28} "
+                f"[dim]{event.duration:.2f}s[/dim]  {findings_label}{token_label}",
+                soft_wrap=True,
             )
 
         elif isinstance(event, AgentFailed):
             self._stop_status()
             self.console.print(
-                f"[red]✗[/red] [{event.index:>2}/{event.total}] {event.agent_name:<32} "
-                f"[dim]{event.duration:.2f}s[/dim]  [red]failed[/red]"
+                f"[red]✗[/red] [{event.index:>2}/{event.total}] {event.agent_name:<28} "
+                f"[dim]{event.duration:.2f}s[/dim]  [red]failed[/red]",
+                soft_wrap=True,
             )
 
         elif isinstance(event, AgentSkipped):
             self._stop_status()
             self.console.print(
-                f"[dim]- [{event.index:>2}/{event.total}] {event.agent_name:<32} "
-                f"       skipped[/dim]"
+                f"[dim]- [{event.index:>2}/{event.total}] {event.agent_name:<28} "
+                f"       skipped[/dim]",
+                soft_wrap=True,
             )
 
         elif isinstance(event, SpecialistReviewCompleted):
@@ -227,9 +261,16 @@ class CLIProgressReporter:
 
         elif isinstance(event, SynthesisCompleted):
             self._stop_status()
+            token_label = ""
+            if event.usage and event.usage.total_tokens is not None:
+                token_str = _format_tokens(event.usage)
+                if token_str:
+                    token_label = f"  [dim]({token_str})[/dim]"
+
             self.console.print(
                 f"[green]✓[/green] Synthesis completed                              "
-                f"[dim]{event.duration:.2f}s[/dim]"
+                f"[dim]{event.duration:.2f}s[/dim]{token_label}",
+                soft_wrap=True,
             )
 
         elif isinstance(event, ReviewCompleted):
@@ -247,4 +288,12 @@ class CLIProgressReporter:
                 self.console.print("[bold]Review completed[/bold]")
             self.console.print(f"Findings: [bold]{event.finding_count}[/bold]")
             self.console.print(f"Duration: [dim]{event.duration:.2f}s[/dim]")
+            if event.total_usage and event.total_usage.total_tokens is not None:
+                usage = event.total_usage
+                in_tok = f"{usage.input_tokens:,}" if usage.input_tokens is not None else "-"
+                out_tok = f"{usage.output_tokens:,}" if usage.output_tokens is not None else "-"
+                tot_tok = f"{usage.total_tokens:,}"
+                self.console.print(f"Input tokens (prompt):      [bold]{in_tok}[/bold]")
+                self.console.print(f"Output tokens (completion):  [bold]{out_tok}[/bold]")
+                self.console.print(f"Total tokens:               [bold]{tot_tok}[/bold]")
             self.console.print(divider)

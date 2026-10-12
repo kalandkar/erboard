@@ -4,7 +4,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from erb.llm.models import LLMRequest
+from erb.llm.models import LLMRequest, LLMUsage
 from erb.llm.provider import LLMProvider
 
 T = TypeVar("T", bound=BaseModel)
@@ -18,6 +18,21 @@ class LLMService:
         provider: LLMProvider,
     ) -> None:
         self.provider = provider
+
+    @property
+    def last_usage(self) -> LLMUsage | None:
+        return getattr(self.provider, "last_usage", None)
+
+    def get_last_usage(self) -> LLMUsage | None:
+        if hasattr(self.provider, "get_last_usage"):
+            return self.provider.get_last_usage()
+        return getattr(self.provider, "last_usage", None)
+
+    def reset_usage(self) -> None:
+        if hasattr(self.provider, "reset_usage"):
+            self.provider.reset_usage()
+        elif hasattr(self.provider, "last_usage"):
+            self.provider.last_usage = None
 
     def generate(
         self,

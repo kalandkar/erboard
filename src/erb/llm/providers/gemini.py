@@ -71,6 +71,7 @@ class GeminiProvider(LLMProvider):
             if not content:
                 raise LLMResponseError("Gemini returned an empty response.")
             usage = self._extract_usage(response)
+            self.last_usage = usage
             return LLMResponse(
                 content=content,
                 model=request.model or self.model,
@@ -99,6 +100,8 @@ class GeminiProvider(LLMProvider):
             )
         except Exception as exc:
             raise LLMProviderError(f"Gemini request failed: {exc}") from exc
+
+        self.last_usage = self._extract_usage(response)
 
         content = getattr(response, "text", None)
         if not content:
@@ -152,6 +155,7 @@ class GeminiProvider(LLMProvider):
                     contents=user_content,
                     config=config,
                 )
+                self.last_usage = self._extract_usage(response)
                 break
             except Exception as exc:
                 is_rate_limit = "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)

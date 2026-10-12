@@ -173,6 +173,8 @@ class ReportFormatter:
             f"Consolidated findings: {stats.consolidated_findings}",
             f"Themes:                 {stats.themes}",
         ]
+        if stats.total_tokens is not None:
+            stats_lines.append(f"Total tokens:          {stats.total_tokens:,}")
         sections.append("\n".join(stats_lines))
 
         # 6. Review Policy
@@ -221,18 +223,29 @@ class ReportFormatter:
 
         summary_text = report.summary or report.executive_summary or ""
 
+        stats_payload = {
+            "agents_executed": report.statistics.agents_executed,
+            "raw_findings": report.statistics.raw_findings,
+            "consolidated_findings": report.statistics.consolidated_findings,
+            "themes": report.statistics.themes,
+        }
+        if report.statistics.total_tokens is not None:
+            stats_payload["total_tokens"] = report.statistics.total_tokens
+        if report.statistics.prompt_tokens is not None:
+            stats_payload["prompt_tokens"] = report.statistics.prompt_tokens
+        if report.statistics.completion_tokens is not None:
+            stats_payload["completion_tokens"] = report.statistics.completion_tokens
+
         payload = {
             "repository": report.repository,
             "summary": summary_text,
             "themes": [theme.model_dump(mode="json") for theme in sorted_themes],
             "findings": [finding.model_dump(mode="json") for finding in sorted_findings],
-            "statistics": {
-                "agents_executed": report.statistics.agents_executed,
-                "raw_findings": report.statistics.raw_findings,
-                "consolidated_findings": report.statistics.consolidated_findings,
-                "themes": report.statistics.themes,
-            },
+            "statistics": stats_payload,
         }
+
+        if report.total_usage is not None:
+            payload["total_usage"] = report.total_usage.model_dump(mode="json")
 
         if report.policy is not None:
             payload["policy"] = {

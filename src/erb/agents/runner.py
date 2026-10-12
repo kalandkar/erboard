@@ -10,6 +10,7 @@ from erb.core.agent import (
     AgentResult,
 )
 from erb.core.finding_validator import FindingValidator
+from erb.llm.models import LLMUsage
 from erb.llm.provider import LLMProvider
 from erb.progress import (
     AgentCompleted,
@@ -143,6 +144,7 @@ class AgentRunner:
         specialist_started_monotonic = self.clock.monotonic()
         successful_agents = 0
         failed_agents = 0
+        total_usage: LLMUsage | None = None
 
         for idx, agent in enumerate(ordered_agents, 1):
             execution = AgentExecution(
@@ -203,6 +205,9 @@ class AgentRunner:
             execution.started_at = self.clock.now()
             agent_started = self.clock.monotonic()
 
+            if self.llm is not None and hasattr(self.llm, "reset_usage"):
+                self.llm.reset_usage()
+
             try:
                 result = agent.run(context)
                 validator.validate(
@@ -239,6 +244,23 @@ class AgentRunner:
 
             successful_agents += 1
             agent_duration = self.clock.monotonic() - agent_started
+
+            agent_usage: LLMUsage | None = getattr(result, "usage", None)
+            if agent_usage is None and self.llm is not None:
+                if hasattr(self.llm, "get_last_usage"):
+                    agent_usage = self.llm.get_last_usage()
+                else:
+                    agent_usage = getattr(self.llm, "last_usage", None)
+
+            if agent_usage is not None:
+                result.usage = agent_usage
+                execution.usage = agent_usage
+                total_usage = (
+                    (total_usage + agent_usage)
+                    if total_usage is not None
+                    else agent_usage.model_copy()
+                )
+
             state.add_result(result)
             execution.result = result
             execution.finding_count = len(result.findings)
@@ -254,6 +276,7 @@ class AgentRunner:
                         total=total_agents,
                         duration=agent_duration,
                         finding_count=len(result.findings),
+                        usage=agent_usage,
                     )
                 )
 
@@ -265,13 +288,33 @@ class AgentRunner:
             self.progress.on_event(SynthesisStarted())
 
         synthesis_started_monotonic = self.clock.monotonic()
+        synthesis_usage: LLMUsage | None = None
 
         try:
             source_findings = state.collect_source_findings()
             state.source_findings = source_findings
 
+            if self.llm is not None and hasattr(self.llm, "reset_usage"):
+                self.llm.reset_usage()
+
             synthesis_agent = ReviewSynthesisAgent(llm=self.llm)
             synthesis = synthesis_agent.synthesize(source_findings)
+
+            synthesis_usage = getattr(synthesis, "usage", None)
+            if synthesis_usage is None and self.llm is not None:
+                if hasattr(self.llm, "get_last_usage"):
+                    synthesis_usage = self.llm.get_last_usage()
+                else:
+                    synthesis_usage = getattr(self.llm, "last_usage", None)
+
+            if synthesis_usage is not None:
+                synthesis.usage = synthesis_usage
+                state.execution.synthesis_usage = synthesis_usage
+                total_usage = (
+                    (total_usage + synthesis_usage)
+                    if total_usage is not None
+                    else synthesis_usage.model_copy()
+                )
 
             synthesis_validator = SynthesisValidator()
             synthesis_validator.validate(synthesis, source_findings)
@@ -291,6 +334,7 @@ class AgentRunner:
                 SynthesisCompleted(
                     duration=synthesis_duration,
                     finding_count=len(synthesis.findings),
+                    usage=synthesis_usage,
                 )
             )
 
@@ -298,6 +342,7 @@ class AgentRunner:
         review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
         total_duration_s = self.clock.monotonic() - review_started_monotonic
 
+        state.execution.total_usage = total_usage
         state.execution.complete(
             review_completed_at,
             review_duration,
@@ -310,6 +355,7 @@ class AgentRunner:
                     finding_count=len(synthesis.findings),
                     successful_agents=successful_agents,
                     failed_agents=failed_agents,
+                    total_usage=total_usage,
                 )
             )
 

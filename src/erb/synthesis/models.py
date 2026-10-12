@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from erb.core.findings import (
     Finding,
@@ -9,6 +10,7 @@ from erb.core.findings import (
     FindingSeverity,
     derive_priority,
 )
+from erb.llm.models import LLMUsage
 
 
 class SourceFinding(BaseModel):
@@ -92,3 +94,4 @@ class ReviewSynthesis(BaseModel):
     findings: list[SynthesizedFinding] = Field(default_factory=list)
     themes: list[ReviewTheme] = Field(default_factory=list)
     executive_summary: str = ""
+    usage: SkipJsonSchema[LLMUsage | None] = Field(default=None)

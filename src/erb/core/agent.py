@@ -7,6 +7,7 @@ from pydantic.json_schema import SkipJsonSchema
 from erb.core.agent_group import AgentGroup
 from erb.core.findings import Finding, FindingCategory
 from erb.evidence.policy import EvidencePolicy
+from erb.llm.models import LLMUsage
 
 if TYPE_CHECKING:
     from erb.review.state import ReviewState
@@ -38,6 +39,10 @@ class AgentResult(BaseModel):
 
     data: SkipJsonSchema[dict[str, object]] = Field(
         default_factory=dict,
+    )
+
+    usage: SkipJsonSchema[LLMUsage | None] = Field(
+        default=None,
     )
 
 

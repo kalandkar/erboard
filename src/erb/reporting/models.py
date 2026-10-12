@@ -5,6 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from erb.llm.models import LLMUsage
 from erb.policy.models import PolicyResult
 from erb.review.execution import AgentExecutionStatus
 from erb.review.state import ReviewState
@@ -26,6 +27,9 @@ class ReviewStatistics(BaseModel):
     raw_findings: int = 0
     consolidated_findings: int = 0
     themes: int = 0
+    total_tokens: int | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
 
 
 class FinalReviewReport(BaseModel):
@@ -42,6 +46,7 @@ class FinalReviewReport(BaseModel):
     duration_seconds: float | None = None
     raw_findings: list[SourceFinding] = Field(default_factory=list)
     policy: PolicyResult | None = None
+    total_usage: LLMUsage | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -91,11 +96,18 @@ class FinalReviewReport(BaseModel):
             themes = []
             exec_summary = ""
 
+        total_usage: LLMUsage | None = None
+        if state.execution is not None:
+            total_usage = state.execution.total_usage
+
         stats = ReviewStatistics(
             agents_executed=agents_executed,
             raw_findings=len(raw_findings),
             consolidated_findings=len(findings),
             themes=len(themes),
+            total_tokens=total_usage.total_tokens if total_usage else None,
+            prompt_tokens=total_usage.input_tokens if total_usage else None,
+            completion_tokens=total_usage.output_tokens if total_usage else None,
         )
 
         return cls(
@@ -107,4 +119,5 @@ class FinalReviewReport(BaseModel):
             statistics=stats,
             duration_seconds=duration_s,
             raw_findings=raw_findings,
+            total_usage=total_usage,
         )

@@ -65,6 +65,12 @@ class ReviewSynthesisAgent:
                 response_model=ReviewSynthesis,
             )
 
+        if raw_synthesis.usage is None:
+            synthesis_usage = getattr(self.llm, "last_usage", None)
+            if hasattr(self.llm, "get_last_usage"):
+                synthesis_usage = self.llm.get_last_usage() or synthesis_usage
+            raw_synthesis.usage = synthesis_usage
+
         return self._post_process(raw_synthesis, source_findings, alias_map)
 
     def _normalize_findings(
@@ -237,6 +243,7 @@ class ReviewSynthesisAgent:
             findings=clean_findings,
             themes=valid_themes,
             executive_summary=exec_summary,
+            usage=synthesis.usage,
         )
 
     @staticmethod

@@ -9,6 +9,7 @@ from erb.llm.models import (
     LLMMessageRole,
     LLMRequest,
     LLMResponse,
+    LLMUsage,
 )
 from erb.llm.models import (
     LLMProvider as LLMProviderEnum,
@@ -26,9 +27,13 @@ class MockLLMProvider(LLMProvider):
         self,
         response: str = "Mock LLM response.",
         model: str = "mock-model",
+        *,
+        usage: LLMUsage | None = None,
     ) -> None:
         self.response = response
         self.model = model
+        self.configured_usage = usage
+        self.last_usage: LLMUsage | None = usage
 
     def generate(
         self,
@@ -37,11 +42,15 @@ class MockLLMProvider(LLMProvider):
         system_prompt: str | None = None,
         user_prompt: str | None = None,
     ) -> Any:
+        if self.configured_usage is not None:
+            self.last_usage = self.configured_usage.model_copy()
+
         if request is not None:
             return LLMResponse(
                 content=self.response,
                 model=request.model or self.model,
                 provider=LLMProviderEnum.OLLAMA,
+                usage=self.last_usage,
             )
 
         return self.response
