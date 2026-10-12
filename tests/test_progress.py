@@ -18,6 +18,7 @@ from erb.progress import (
     CLIProgressReporter,
     RepositoryAnalysisCompleted,
     RepositoryAnalysisStarted,
+    ReviewCancelled,
     ReviewCompleted,
     ReviewPlanResolved,
     ReviewStarted,
@@ -296,3 +297,43 @@ def test_progress_default_writes_to_stderr() -> None:
 
     reporter = CLIProgressReporter()
     assert reporter.console.file is sys.stderr
+
+
+def test_progress_cancellation_renders_correctly() -> None:
+    """Verify that ReviewCancelled event renders correctly and omits completion divider."""
+    output_stream = io.StringIO()
+    console = Console(file=output_stream, force_terminal=False)
+    reporter = CLIProgressReporter(console=console)
+
+    reporter.on_event(
+        ReviewCancelled(
+            duration=18.42,
+            completed_agents=2,
+            total_agents=23,
+        )
+    )
+
+    rendered = output_stream.getvalue()
+    assert "Review cancelled by user." in rendered
+    assert "Completed agents: 2/23" in rendered
+    assert "18.42s" in rendered
+    assert "Review completed" not in rendered
+
+
+def test_progress_cancellation_stops_active_status() -> None:
+    """Verify that ReviewCancelled stops and cleans up active spinner status."""
+    output_stream = io.StringIO()
+    console = Console(file=output_stream, force_terminal=False)
+    reporter = CLIProgressReporter(console=console)
+
+    reporter.on_event(AgentStarted(agent_name="code-quality", index=3, total=5))
+    assert reporter._status is not None
+
+    reporter.on_event(
+        ReviewCancelled(
+            duration=10.5,
+            completed_agents=2,
+            total_agents=5,
+        )
+    )
+    assert reporter._status is None

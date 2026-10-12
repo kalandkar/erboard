@@ -368,3 +368,46 @@ def test_cli_review_profile_invalid(tmp_path: Path) -> None:
 
     assert result.exit_code != 0
     assert "Invalid value for '--profile'" in result.output or "nonexistent" in result.output
+
+
+def test_cli_review_cancellation_exits_nonzero(tmp_path: Path) -> None:
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", side_effect=KeyboardInterrupt),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path)],
+        )
+
+        assert result.exit_code != 0
+
+
+def test_cli_review_cancellation_json_clean_stdout(tmp_path: Path) -> None:
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", side_effect=KeyboardInterrupt),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--format", "json"],
+        )
+
+        assert result.exit_code != 0
+        assert result.stdout.strip() == ""
+        assert "{" not in result.stdout
+
+
+def test_cli_review_cancellation_no_output_file(tmp_path: Path) -> None:
+    output_file = tmp_path / "review.json"
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", side_effect=KeyboardInterrupt),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--format", "json", "--output", str(output_file)],
+        )
+
+        assert result.exit_code != 0
+        assert not output_file.exists()

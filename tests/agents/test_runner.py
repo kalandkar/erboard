@@ -22,6 +22,19 @@ from erb.core.findings import (
 from erb.core.validation import FindingValidationError
 from erb.llm.mock import MockLLMProvider
 from erb.llm.service import LLMService
+from erb.progress import (
+    AgentCompleted,
+    AgentStarted,
+    CLIProgressReporter,
+    RepositoryAnalysisCompleted,
+    RepositoryAnalysisStarted,
+    ReviewCancelled,
+    ReviewCompleted,
+    ReviewPlanResolved,
+    ReviewStarted,
+    SynthesisCompleted,
+    SynthesisStarted,
+)
 
 
 class FirstAgent(Agent):
@@ -262,3 +275,108 @@ def test_runner_run_review_and_run_results(
     results = runner.run(tmp_path)
     assert len(results) == 1
     assert results[0].agent_name == "first-agent"
+
+
+class InterruptAgent(Agent):
+    name = "interrupt-agent"
+    description = "Raises KeyboardInterrupt on run."
+
+    def should_run(self, context: AgentContext) -> bool:
+        return True
+
+    def run(self, context: AgentContext) -> AgentResult:
+        raise KeyboardInterrupt()
+
+
+class DummyAgent(Agent):
+    def __init__(self, name: str, should_interrupt: bool = False) -> None:
+        self.name = name
+        self.description = f"Dummy agent {name}"
+        self.should_interrupt = should_interrupt
+
+    def should_run(self, context: AgentContext) -> bool:
+        return True
+
+    def run(self, context: AgentContext) -> AgentResult:
+        if self.should_interrupt:
+            raise KeyboardInterrupt()
+        return AgentResult(
+            agent_name=self.name,
+            summary=f"Result from {self.name}",
+            findings=[],
+        )
+
+
+def test_runner_cancellation_emits_cancelled_event(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("print('test')", encoding="utf-8")
+    reporter = CLIProgressReporter()
+
+    runner = AgentRunner(
+        agents=[InterruptAgent()],
+        progress=reporter,
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        runner.run_review(tmp_path)
+
+    event_types = [type(e) for e in reporter.events]
+    assert event_types == [
+        ReviewStarted,
+        RepositoryAnalysisStarted,
+        RepositoryAnalysisCompleted,
+        ReviewPlanResolved,
+        AgentStarted,
+        ReviewCancelled,
+    ]
+    assert AgentCompleted not in event_types
+    assert SynthesisStarted not in event_types
+    assert SynthesisCompleted not in event_types
+    assert ReviewCompleted not in event_types
+
+
+def test_runner_cancellation_completed_agents_accurate(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("print('test')", encoding="utf-8")
+    reporter = CLIProgressReporter()
+
+    agents = [
+        DummyAgent(name="agent-1"),
+        DummyAgent(name="agent-2"),
+        DummyAgent(name="agent-3", should_interrupt=True),
+        DummyAgent(name="agent-4"),
+        DummyAgent(name="agent-5"),
+    ]
+
+    runner = AgentRunner(
+        agents=agents,
+        progress=reporter,
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        runner.run_review(tmp_path)
+
+    cancelled_event = next(e for e in reporter.events if isinstance(e, ReviewCancelled))
+    assert cancelled_event.completed_agents == 2
+    assert cancelled_event.total_agents == 5
+
+
+def test_runner_cancellation_preserves_completed_work(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("print('test')", encoding="utf-8")
+
+    agents = [
+        DummyAgent(name="agent-1"),
+        DummyAgent(name="agent-2"),
+        DummyAgent(name="agent-3", should_interrupt=True),
+    ]
+
+    runner = AgentRunner(
+        agents=agents,
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        runner.run_review(tmp_path)
+
+    assert runner.state is not None
+    assert len(runner.state.agent_results) == 2
+    assert runner.state.get_result("agent-1") is not None
+    assert runner.state.get_result("agent-2") is not None
+    assert runner.state.get_result("agent-3") is None

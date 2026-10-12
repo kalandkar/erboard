@@ -20,6 +20,7 @@ from erb.progress import (
     ProgressReporter,
     RepositoryAnalysisCompleted,
     RepositoryAnalysisStarted,
+    ReviewCancelled,
     ReviewCompleted,
     ReviewPlanResolved,
     ReviewStarted,
@@ -119,121 +120,215 @@ class AgentRunner:
             )
             self.progress.on_event(RepositoryAnalysisStarted())
 
-        analysis_started_monotonic = self.clock.monotonic()
-        state = self._create_review_state(
-            repository_path,
-        )
-        analysis_duration = self.clock.monotonic() - analysis_started_monotonic
-
-        if self.progress is not None:
-            self.progress.on_event(RepositoryAnalysisCompleted(duration=analysis_duration))
-            self.progress.on_event(ReviewPlanResolved(total_agents=total_agents))
-
-        self.state = state
-        self.last_state = state
-
-        state.execution = ReviewExecution(
-            repository_name=state.repository.repository_name,
-            repository_path=str(repository_path),
-            provider=self.provider,
-            model=self.model,
-            started_at=review_started_at,
-        )
-
-        validator = FindingValidator()
-        specialist_started_monotonic = self.clock.monotonic()
+        state: ReviewState | None = None
+        current_agent_execution: AgentExecution | None = None
+        agent_started: float | None = None
         successful_agents = 0
-        failed_agents = 0
-        total_usage: LLMUsage | None = None
 
-        for idx, agent in enumerate(ordered_agents, 1):
-            execution = AgentExecution(
-                agent_name=agent.name,
+        try:
+            analysis_started_monotonic = self.clock.monotonic()
+            state = self._create_review_state(
+                repository_path,
             )
-            state.execution.agents.append(execution)
+            analysis_duration = self.clock.monotonic() - analysis_started_monotonic
 
             if self.progress is not None:
-                self.progress.on_event(
-                    AgentStarted(
-                        agent_name=agent.name,
-                        index=idx,
-                        total=total_agents,
-                    )
-                )
+                self.progress.on_event(RepositoryAnalysisCompleted(duration=analysis_duration))
+                self.progress.on_event(ReviewPlanResolved(total_agents=total_agents))
 
-            if any(state.was_skipped(dependency) for dependency in agent.dependencies):
-                state.mark_skipped(agent.name)
-                execution.status = AgentExecutionStatus.SKIPPED
-                execution.completed_at = self.clock.now()
-                if self.progress is not None:
-                    self.progress.on_event(
-                        AgentSkipped(
-                            agent_name=agent.name,
-                            index=idx,
-                            total=total_agents,
-                        )
-                    )
-                continue
+            self.state = state
+            self.last_state = state
 
-            if self.llm is not None:
-                if not hasattr(agent, "llm") or agent.llm is None:
-                    agent.llm = self.llm
-                if hasattr(agent, "llm_service") and agent.llm_service is None:
-                    agent.llm_service = self.llm
-
-            context = build_agent_context(
-                repository_path,
-                review_state=state,
-                llm=self.llm,
+            state.execution = ReviewExecution(
+                repository_name=state.repository.repository_name,
+                repository_path=str(repository_path),
+                provider=self.provider,
+                model=self.model,
+                started_at=review_started_at,
             )
 
-            if not agent.should_run(context):
-                state.mark_skipped(agent.name)
-                execution.status = AgentExecutionStatus.SKIPPED
-                execution.completed_at = self.clock.now()
+            validator = FindingValidator()
+            specialist_started_monotonic = self.clock.monotonic()
+            failed_agents = 0
+            total_usage: LLMUsage | None = None
+
+            for idx, agent in enumerate(ordered_agents, 1):
+                execution = AgentExecution(
+                    agent_name=agent.name,
+                )
+                state.execution.agents.append(execution)
+
                 if self.progress is not None:
                     self.progress.on_event(
-                        AgentSkipped(
+                        AgentStarted(
                             agent_name=agent.name,
                             index=idx,
                             total=total_agents,
                         )
                     )
-                continue
 
-            execution.status = AgentExecutionStatus.RUNNING
-            execution.started_at = self.clock.now()
-            agent_started = self.clock.monotonic()
+                if any(state.was_skipped(dependency) for dependency in agent.dependencies):
+                    state.mark_skipped(agent.name)
+                    execution.status = AgentExecutionStatus.SKIPPED
+                    execution.completed_at = self.clock.now()
+                    if self.progress is not None:
+                        self.progress.on_event(
+                            AgentSkipped(
+                                agent_name=agent.name,
+                                index=idx,
+                                total=total_agents,
+                            )
+                        )
+                    continue
 
-            if self.llm is not None and hasattr(self.llm, "reset_usage"):
-                self.llm.reset_usage()
+                if self.llm is not None:
+                    if not hasattr(agent, "llm") or agent.llm is None:
+                        agent.llm = self.llm
+                    if hasattr(agent, "llm_service") and agent.llm_service is None:
+                        agent.llm_service = self.llm
 
-            try:
-                result = agent.run(context)
-                validator.validate(
-                    result,
-                    allowed_categories=agent.allowed_finding_categories,
-                    allowed_evidence_ids=state.evidence_ids_for(agent.name),
+                context = build_agent_context(
+                    repository_path,
+                    review_state=state,
+                    llm=self.llm,
                 )
-            except Exception as exc:
+
+                if not agent.should_run(context):
+                    state.mark_skipped(agent.name)
+                    execution.status = AgentExecutionStatus.SKIPPED
+                    execution.completed_at = self.clock.now()
+                    if self.progress is not None:
+                        self.progress.on_event(
+                            AgentSkipped(
+                                agent_name=agent.name,
+                                index=idx,
+                                total=total_agents,
+                            )
+                        )
+                    continue
+
+                execution.status = AgentExecutionStatus.RUNNING
+                execution.started_at = self.clock.now()
+                current_agent_execution = execution
+                agent_started = self.clock.monotonic()
+
+                if self.llm is not None and hasattr(self.llm, "reset_usage"):
+                    self.llm.reset_usage()
+
+                try:
+                    result = agent.run(context)
+                    validator.validate(
+                        result,
+                        allowed_categories=agent.allowed_finding_categories,
+                        allowed_evidence_ids=state.evidence_ids_for(agent.name),
+                    )
+                except Exception as exc:
+                    agent_duration = self.clock.monotonic() - agent_started
+                    execution.status = AgentExecutionStatus.FAILED
+                    execution.error = str(exc)
+                    execution.completed_at = self.clock.now()
+                    execution.duration_ms = agent_duration * 1000
+                    failed_agents += 1
+
+                    if self.progress is not None:
+                        self.progress.on_event(
+                            AgentFailed(
+                                agent_name=agent.name,
+                                index=idx,
+                                total=total_agents,
+                                duration=agent_duration,
+                                error=str(exc),
+                            )
+                        )
+
+                    review_completed_at = self.clock.now()
+                    review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
+                    state.execution.fail(
+                        review_completed_at,
+                        review_duration,
+                    )
+                    raise
+
+                successful_agents += 1
                 agent_duration = self.clock.monotonic() - agent_started
-                execution.status = AgentExecutionStatus.FAILED
-                execution.error = str(exc)
+                current_agent_execution = None
+                agent_started = None
+
+                agent_usage: LLMUsage | None = getattr(result, "usage", None)
+                if agent_usage is None and self.llm is not None:
+                    if hasattr(self.llm, "get_last_usage"):
+                        agent_usage = self.llm.get_last_usage()
+                    else:
+                        agent_usage = getattr(self.llm, "last_usage", None)
+
+                if agent_usage is not None:
+                    result.usage = agent_usage
+                    execution.usage = agent_usage
+                    total_usage = (
+                        (total_usage + agent_usage)
+                        if total_usage is not None
+                        else agent_usage.model_copy()
+                    )
+
+                state.add_result(result)
+                execution.result = result
+                execution.finding_count = len(result.findings)
                 execution.completed_at = self.clock.now()
                 execution.duration_ms = agent_duration * 1000
-                failed_agents += 1
+                execution.status = AgentExecutionStatus.COMPLETED
 
                 if self.progress is not None:
                     self.progress.on_event(
-                        AgentFailed(
+                        AgentCompleted(
                             agent_name=agent.name,
                             index=idx,
                             total=total_agents,
                             duration=agent_duration,
-                            error=str(exc),
+                            finding_count=len(result.findings),
+                            usage=agent_usage,
                         )
                     )
 
+            specialist_duration = self.clock.monotonic() - specialist_started_monotonic
+            if self.progress is not None:
+                self.progress.on_event(SpecialistReviewCompleted(duration=specialist_duration))
+
+            if self.progress is not None:
+                self.progress.on_event(SynthesisStarted())
+
+            synthesis_started_monotonic = self.clock.monotonic()
+            synthesis_usage: LLMUsage | None = None
+
+            try:
+                source_findings = state.collect_source_findings()
+                state.source_findings = source_findings
+
+                if self.llm is not None and hasattr(self.llm, "reset_usage"):
+                    self.llm.reset_usage()
+
+                synthesis_agent = ReviewSynthesisAgent(llm=self.llm)
+                synthesis = synthesis_agent.synthesize(source_findings)
+
+                synthesis_usage = getattr(synthesis, "usage", None)
+                if synthesis_usage is None and self.llm is not None:
+                    if hasattr(self.llm, "get_last_usage"):
+                        synthesis_usage = self.llm.get_last_usage()
+                    else:
+                        synthesis_usage = getattr(self.llm, "last_usage", None)
+
+                if synthesis_usage is not None:
+                    synthesis.usage = synthesis_usage
+                    state.execution.synthesis_usage = synthesis_usage
+                    total_usage = (
+                        (total_usage + synthesis_usage)
+                        if total_usage is not None
+                        else synthesis_usage.model_copy()
+                    )
+
+                synthesis_validator = SynthesisValidator()
+                synthesis_validator.validate(synthesis, source_findings)
+                state.synthesis = synthesis
+            except Exception:
                 review_completed_at = self.clock.now()
                 review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
                 state.execution.fail(
@@ -242,124 +337,68 @@ class AgentRunner:
                 )
                 raise
 
-            successful_agents += 1
-            agent_duration = self.clock.monotonic() - agent_started
-
-            agent_usage: LLMUsage | None = getattr(result, "usage", None)
-            if agent_usage is None and self.llm is not None:
-                if hasattr(self.llm, "get_last_usage"):
-                    agent_usage = self.llm.get_last_usage()
-                else:
-                    agent_usage = getattr(self.llm, "last_usage", None)
-
-            if agent_usage is not None:
-                result.usage = agent_usage
-                execution.usage = agent_usage
-                total_usage = (
-                    (total_usage + agent_usage)
-                    if total_usage is not None
-                    else agent_usage.model_copy()
-                )
-
-            state.add_result(result)
-            execution.result = result
-            execution.finding_count = len(result.findings)
-            execution.completed_at = self.clock.now()
-            execution.duration_ms = agent_duration * 1000
-            execution.status = AgentExecutionStatus.COMPLETED
-
+            synthesis_duration = self.clock.monotonic() - synthesis_started_monotonic
             if self.progress is not None:
                 self.progress.on_event(
-                    AgentCompleted(
-                        agent_name=agent.name,
-                        index=idx,
-                        total=total_agents,
-                        duration=agent_duration,
-                        finding_count=len(result.findings),
-                        usage=agent_usage,
+                    SynthesisCompleted(
+                        duration=synthesis_duration,
+                        finding_count=len(synthesis.findings),
+                        usage=synthesis_usage,
                     )
                 )
 
-        specialist_duration = self.clock.monotonic() - specialist_started_monotonic
-        if self.progress is not None:
-            self.progress.on_event(SpecialistReviewCompleted(duration=specialist_duration))
-
-        if self.progress is not None:
-            self.progress.on_event(SynthesisStarted())
-
-        synthesis_started_monotonic = self.clock.monotonic()
-        synthesis_usage: LLMUsage | None = None
-
-        try:
-            source_findings = state.collect_source_findings()
-            state.source_findings = source_findings
-
-            if self.llm is not None and hasattr(self.llm, "reset_usage"):
-                self.llm.reset_usage()
-
-            synthesis_agent = ReviewSynthesisAgent(llm=self.llm)
-            synthesis = synthesis_agent.synthesize(source_findings)
-
-            synthesis_usage = getattr(synthesis, "usage", None)
-            if synthesis_usage is None and self.llm is not None:
-                if hasattr(self.llm, "get_last_usage"):
-                    synthesis_usage = self.llm.get_last_usage()
-                else:
-                    synthesis_usage = getattr(self.llm, "last_usage", None)
-
-            if synthesis_usage is not None:
-                synthesis.usage = synthesis_usage
-                state.execution.synthesis_usage = synthesis_usage
-                total_usage = (
-                    (total_usage + synthesis_usage)
-                    if total_usage is not None
-                    else synthesis_usage.model_copy()
-                )
-
-            synthesis_validator = SynthesisValidator()
-            synthesis_validator.validate(synthesis, source_findings)
-            state.synthesis = synthesis
-        except Exception:
             review_completed_at = self.clock.now()
             review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
-            state.execution.fail(
+            total_duration_s = self.clock.monotonic() - review_started_monotonic
+
+            state.execution.total_usage = total_usage
+            state.execution.complete(
                 review_completed_at,
                 review_duration,
             )
+
+            if self.progress is not None:
+                self.progress.on_event(
+                    ReviewCompleted(
+                        duration=total_duration_s,
+                        finding_count=len(synthesis.findings),
+                        successful_agents=successful_agents,
+                        failed_agents=failed_agents,
+                        total_usage=total_usage,
+                    )
+                )
+
+            return state
+
+        except KeyboardInterrupt:
+            total_duration_s = self.clock.monotonic() - review_started_monotonic
+            if self.progress is not None:
+                self.progress.on_event(
+                    ReviewCancelled(
+                        duration=total_duration_s,
+                        completed_agents=successful_agents,
+                        total_agents=total_agents,
+                    )
+                )
+
+            if state is not None and state.execution is not None:
+                if (
+                    current_agent_execution is not None
+                    and current_agent_execution.status == AgentExecutionStatus.RUNNING
+                ):
+                    current_agent_execution.status = AgentExecutionStatus.FAILED
+                    current_agent_execution.error = "Review cancelled by user"
+                    current_agent_execution.completed_at = self.clock.now()
+                    if agent_started is not None:
+                        current_agent_execution.duration_ms = (
+                            self.clock.monotonic() - agent_started
+                        ) * 1000
+                state.execution.fail(
+                    self.clock.now(),
+                    total_duration_s * 1000,
+                )
+
             raise
-
-        synthesis_duration = self.clock.monotonic() - synthesis_started_monotonic
-        if self.progress is not None:
-            self.progress.on_event(
-                SynthesisCompleted(
-                    duration=synthesis_duration,
-                    finding_count=len(synthesis.findings),
-                    usage=synthesis_usage,
-                )
-            )
-
-        review_completed_at = self.clock.now()
-        review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
-        total_duration_s = self.clock.monotonic() - review_started_monotonic
-
-        state.execution.total_usage = total_usage
-        state.execution.complete(
-            review_completed_at,
-            review_duration,
-        )
-
-        if self.progress is not None:
-            self.progress.on_event(
-                ReviewCompleted(
-                    duration=total_duration_s,
-                    finding_count=len(synthesis.findings),
-                    successful_agents=successful_agents,
-                    failed_agents=failed_agents,
-                    total_usage=total_usage,
-                )
-            )
-
-        return state
 
     def run(
         self,

@@ -114,6 +114,15 @@ class ReviewCompleted:
     total_usage: LLMUsage | None = None
 
 
+@dataclass(frozen=True)
+class ReviewCancelled:
+    """Emitted when a review is cancelled by the user."""
+
+    duration: float
+    completed_agents: int
+    total_agents: int
+
+
 ProgressEvent = (
     ReviewStarted
     | RepositoryAnalysisStarted
@@ -127,6 +136,7 @@ ProgressEvent = (
     | SynthesisStarted
     | SynthesisCompleted
     | ReviewCompleted
+    | ReviewCancelled
 )
 
 
@@ -297,3 +307,12 @@ class CLIProgressReporter:
                 self.console.print(f"Output tokens (completion):  [bold]{out_tok}[/bold]")
                 self.console.print(f"Total tokens:               [bold]{tot_tok}[/bold]")
             self.console.print(divider)
+
+        elif isinstance(event, ReviewCancelled):
+            self._stop_status()
+            self.console.print()
+            self.console.print("[yellow]Review cancelled by user.[/yellow]")
+            self.console.print(
+                f"Completed agents: [bold]{event.completed_agents}/{event.total_agents}[/bold]"
+            )
+            self.console.print(f"Duration: [dim]{event.duration:.2f}s[/dim]")

@@ -250,9 +250,12 @@ def review(
         progress=progress_reporter,
     )
 
-    state = runner.run_review(
-        repository,
-    )
+    try:
+        state = runner.run_review(
+            repository,
+        )
+    except KeyboardInterrupt:
+        raise typer.Exit(code=130) from None
 
     final_report = FinalReviewReport.from_review_state(state)
     policy = ReviewPolicy(fail_on=fail_on)
