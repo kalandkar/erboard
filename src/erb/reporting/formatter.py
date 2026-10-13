@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from erb.policy.models import FailureThreshold
 from erb.synthesis.deduplication import SEVERITY_ORDER
@@ -61,12 +61,27 @@ def _extract_finding_id(finding: SynthesizedFinding) -> str:
 
 
 def _extract_evidence(finding: SynthesizedFinding) -> list[str]:
-    """Extract evidence paths/ranges from finding."""
-    if finding.evidence:
-        return list(finding.evidence)
+    """Extract evidence IDs and evidence paths/ranges from finding."""
+    items: list[str] = []
     if finding.evidence_ids:
-        return list(finding.evidence_ids)
-    return []
+        for eid in finding.evidence_ids:
+            if eid and eid not in items:
+                items.append(eid)
+    if finding.evidence:
+        for ev in finding.evidence:
+            if ev and ev not in items:
+                items.append(ev)
+    return items
+
+
+def _format_finding_json(finding: SynthesizedFinding) -> dict[str, Any]:
+    """Serialize a synthesized finding to a dictionary including derived priority."""
+    data = finding.model_dump(mode="json")
+    priority_val = (
+        finding.priority.value if hasattr(finding.priority, "value") else str(finding.priority)
+    )
+    data["priority"] = priority_val.lower()
+    return data
 
 
 class ReportFormatter:
@@ -118,46 +133,52 @@ class ReportFormatter:
             finding_blocks: list[str] = []
             for finding in sorted_findings:
                 f_lines: list[str] = []
-                severity = (
-                    finding.severity.value
+                severity_str = (
+                    finding.severity.value.upper()
                     if hasattr(finding.severity, "value")
-                    else str(finding.severity)
+                    else str(finding.severity).upper()
                 )
-                category = (
+                priority_str = (
+                    finding.priority.value.upper()
+                    if hasattr(finding.priority, "value")
+                    else str(finding.priority).upper()
+                )
+                confidence_pct = f"{int(round(finding.confidence * 100))}%"
+                category_str = (
                     finding.category.value
                     if hasattr(finding.category, "value")
                     else str(finding.category)
                 )
 
-                f_lines.append(f"[{severity.upper()}] {finding.title}")
-                f_lines.append(f"Category: {category}")
+                f_lines.append(
+                    f"[{severity_str} | {priority_str} | {confidence_pct}] {finding.title}"
+                )
+                f_lines.append(f"  Category:    {category_str}")
+                f_lines.append(f"  Confidence:  {confidence_pct}")
 
-                sources = _extract_sources(finding)
+                sources = finding.finding_ids if finding.finding_ids else _extract_sources(finding)
                 if sources:
-                    f_lines.append(f"Source: {', '.join(sources)}")
+                    f_lines.append(f"  Sources:     {', '.join(sources)}")
 
                 evidence_items = _extract_evidence(finding)
                 if evidence_items:
-                    f_lines.append("")
-                    for ev in evidence_items:
-                        f_lines.append(ev)
+                    f_lines.append(f"  Evidence:    {', '.join(evidence_items)}")
 
                 desc = finding.summary or (
                     finding.description if hasattr(finding, "description") else ""
                 )
                 if desc:
-                    f_lines.append("")
-                    f_lines.append(desc)
+                    f_lines.append(f"  Summary:     {desc}")
+
+                if finding.impact:
+                    f_lines.append(f"  Impact:      {finding.impact}")
 
                 if finding.recommendation:
-                    f_lines.append("")
-                    f_lines.append("Recommendation:")
-                    f_lines.append(finding.recommendation)
+                    f_lines.append(f"  Recommendation: {finding.recommendation}")
 
                 finding_blocks.append("\n".join(f_lines))
 
-            # Join individual findings with the divider
-            findings_content = f"\n\n{DIVIDER}\n\n".join(finding_blocks)
+            findings_content = "\n\n".join(finding_blocks)
             findings_lines.append("")
             findings_lines.append(findings_content)
         else:
@@ -240,7 +261,7 @@ class ReportFormatter:
             "repository": report.repository,
             "summary": summary_text,
             "themes": [theme.model_dump(mode="json") for theme in sorted_themes],
-            "findings": [finding.model_dump(mode="json") for finding in sorted_findings],
+            "findings": [_format_finding_json(finding) for finding in sorted_findings],
             "statistics": stats_payload,
         }
 

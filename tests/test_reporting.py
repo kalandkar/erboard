@@ -94,13 +94,13 @@ def test_single_finding() -> None:
     formatter = ReportFormatter()
     terminal_output = formatter.format_terminal(report)
 
-    assert "[HIGH] Missing timeout on external model requests" in terminal_output
-    assert "Category: reliability" in terminal_output
-    assert "Source: ai-llm-engineering, reliability" in terminal_output
+    assert "[HIGH | P1 | 100%] Missing timeout on external model requests" in terminal_output
+    assert "Category:    reliability" in terminal_output
+    assert "Sources:     reliability:1, ai-llm-engineering:2" in terminal_output
     assert "src/erb/llm/client.py:84-91" in terminal_output
     assert "The external request does not configure a timeout." in terminal_output
-    assert "Recommendation:" in terminal_output
-    assert "Configure an explicit timeout appropriate for the operation." in terminal_output
+    rec_text = "Recommendation: Configure an explicit timeout appropriate for the operation."
+    assert rec_text in terminal_output
     assert "1. Error handling and recovery" in terminal_output
 
 
@@ -159,11 +159,11 @@ def test_multiple_findings_deterministic_ordering() -> None:
     output2 = formatter.format_terminal(report)
     assert output1 == output2
 
-    pos_critical = output1.find("[CRITICAL] SQL injection risk")
-    pos_high_arch = output1.find("[HIGH] Circular dependency")
-    pos_high_rel = output1.find("[HIGH] Timeout issue")
-    pos_med = output1.find("[MEDIUM] Unindexed query")
-    pos_low = output1.find("[LOW] Zeta low finding")
+    pos_critical = output1.find("[CRITICAL | P0 | 100%] SQL injection risk")
+    pos_high_arch = output1.find("[HIGH | P1 | 100%] Circular dependency")
+    pos_high_rel = output1.find("[HIGH | P1 | 100%] Timeout issue")
+    pos_med = output1.find("[MEDIUM | P2 | 100%] Unindexed query")
+    pos_low = output1.find("[LOW | P3 | 100%] Zeta low finding")
 
     assert pos_critical < pos_high_arch < pos_high_rel < pos_med < pos_low
 
@@ -471,3 +471,192 @@ def test_from_review_state() -> None:
     assert final_report.statistics.raw_findings == 1
     assert final_report.statistics.consolidated_findings == 1
     assert final_report.statistics.themes == 1
+
+
+def test_terminal_exposes_severity_priority_confidence() -> None:
+    finding = SynthesizedFinding(
+        finding_ids=["security:1"],
+        title="Confirmed security issue",
+        summary="Concrete issue.",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.CRITICAL,
+        confidence=0.95,
+        evidence_ids=["ev-1234567890abcdef"],
+    )
+    report = FinalReviewReport(
+        repository="test-repo",
+        executive_summary="Summary",
+        findings=[finding],
+    )
+    formatter = ReportFormatter()
+    output = formatter.format_terminal(report)
+
+    assert "CRITICAL" in output
+    assert "P0" in output
+    assert "95%" in output
+    assert "security" in output
+    assert "security:1" in output
+    assert "ev-1234567890abcdef" in output
+
+
+def test_json_exposes_all_finding_metadata() -> None:
+    finding = SynthesizedFinding(
+        finding_ids=["security:1"],
+        title="Confirmed security issue",
+        summary="Concrete issue.",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.CRITICAL,
+        confidence=0.95,
+        evidence_ids=["ev-1234567890abcdef"],
+    )
+    report = FinalReviewReport(
+        repository="test-repo",
+        executive_summary="Summary",
+        findings=[finding],
+    )
+    formatter = ReportFormatter()
+    raw_json = formatter.format_json(report)
+    data = json.loads(raw_json)
+
+    assert data["findings"][0]["category"] == "security"
+    assert data["findings"][0]["severity"] == "critical"
+    assert data["findings"][0]["priority"] == "p0"
+    assert data["findings"][0]["confidence"] == 0.95
+    assert data["findings"][0]["finding_ids"] == ["security:1"]
+    assert data["findings"][0]["evidence_ids"] == ["ev-1234567890abcdef"]
+
+
+def test_terminal_and_json_use_same_priority() -> None:
+    finding = SynthesizedFinding(
+        finding_ids=["security:1"],
+        title="Critical finding with moderate confidence",
+        summary="Potential issue.",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.CRITICAL,
+        confidence=0.55,
+        evidence_ids=["ev-1234567890abcdef"],
+    )
+    report = FinalReviewReport(
+        repository="test-repo",
+        executive_summary="Summary",
+        findings=[finding],
+    )
+    formatter = ReportFormatter()
+    term_out = formatter.format_terminal(report)
+    json_out = formatter.format_json(report)
+    data = json.loads(json_out)
+
+    assert "P1" in term_out
+    assert data["findings"][0]["priority"] == "p1"
+
+
+def test_confidence_numeric_in_json() -> None:
+    finding = SynthesizedFinding(
+        finding_ids=["security:1"],
+        title="Issue",
+        summary="Summary",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.HIGH,
+        confidence=0.90,
+    )
+    report = FinalReviewReport(
+        repository="test-repo",
+        executive_summary="Summary",
+        findings=[finding],
+    )
+    formatter = ReportFormatter()
+    raw_json = formatter.format_json(report)
+    data = json.loads(raw_json)
+
+    assert data["findings"][0]["confidence"] == 0.90
+    assert isinstance(data["findings"][0]["confidence"], float)
+    assert data["findings"][0]["confidence"] != "90%"
+
+
+def test_provenance_survives_reporting() -> None:
+    finding = SynthesizedFinding(
+        finding_ids=[
+            "architecture:1",
+            "maintainability:2",
+        ],
+        title="Cross-cutting issue",
+        summary="Summary",
+        category=FindingCategory.ARCHITECTURE,
+        severity=FindingSeverity.HIGH,
+        confidence=0.85,
+        evidence_ids=[
+            "ev-1234567890abcdef",
+            "ev-91a8c2d4e5f60718",
+        ],
+    )
+    report = FinalReviewReport(
+        repository="test-repo",
+        executive_summary="Summary",
+        findings=[finding],
+    )
+    formatter = ReportFormatter()
+    raw_json = formatter.format_json(report)
+    data = json.loads(raw_json)
+
+    assert data["findings"][0]["finding_ids"] == [
+        "architecture:1",
+        "maintainability:2",
+    ]
+    assert data["findings"][0]["evidence_ids"] == [
+        "ev-1234567890abcdef",
+        "ev-91a8c2d4e5f60718",
+    ]
+
+
+def test_deterministic_output() -> None:
+    finding1 = SynthesizedFinding(
+        finding_ids=["security:1"],
+        title="Finding 1",
+        summary="Summary 1",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.HIGH,
+        confidence=0.9,
+    )
+    finding2 = SynthesizedFinding(
+        finding_ids=["architecture:1"],
+        title="Finding 2",
+        summary="Summary 2",
+        category=FindingCategory.ARCHITECTURE,
+        severity=FindingSeverity.MEDIUM,
+        confidence=0.8,
+    )
+    report = FinalReviewReport(
+        repository="test-repo",
+        executive_summary="Summary",
+        findings=[finding1, finding2],
+    )
+    formatter = ReportFormatter()
+
+    output1 = formatter.format_terminal(report)
+    output2 = formatter.format_terminal(report)
+    assert output1 == output2
+
+    json1 = formatter.format_json(report)
+    json2 = formatter.format_json(report)
+    assert json1 == json2
+
+
+def test_low_confidence_critical_finding() -> None:
+    finding = SynthesizedFinding(
+        finding_ids=["security:1"],
+        title="Potential RCE",
+        summary="Unconfirmed remote code execution vulnerability.",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.CRITICAL,
+        confidence=0.55,
+    )
+    report = FinalReviewReport(
+        repository="test-repo",
+        executive_summary="Summary",
+        findings=[finding],
+    )
+    formatter = ReportFormatter()
+    term_out = formatter.format_terminal(report)
+
+    assert "CRITICAL | P1 | 55%" in term_out
+    assert "CRITICAL | P0 | 55%" not in term_out
