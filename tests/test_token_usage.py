@@ -4,14 +4,13 @@ import io
 from pathlib import Path
 from unittest.mock import MagicMock
 
-import pytest
 from rich.console import Console
 
 from erb.agents.runner import AgentRunner
 from erb.core.agent import Agent, AgentContext, AgentResult
 from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.llm.models import LLMUsage
 from erb.llm.mock import MockLLMProvider
+from erb.llm.models import LLMUsage
 from erb.llm.providers.gemini import GeminiProvider
 from erb.llm.providers.ollama import OllamaProvider
 from erb.llm.providers.openrouter import OpenRouterProvider
@@ -23,8 +22,6 @@ from erb.progress import (
     SynthesisCompleted,
 )
 from erb.reporting import FinalReviewReport, ReportFormatter, ReviewStatistics
-from erb.review.state import ReviewState
-from erb.repository.intelligence import RepositoryIntelligence
 
 
 class DummyUsageAgent(Agent):
@@ -96,7 +93,7 @@ def test_llm_usage_addition() -> None:
 
 
 def test_openrouter_extract_usage() -> None:
-    """Verify that OpenRouterProvider extracts usage correctly from standard OpenAI response format."""
+    """Verify OpenRouterProvider extracts usage correctly from OpenAI response format."""
     mock_resp = MagicMock()
     mock_resp.usage.prompt_tokens = 450
     mock_resp.usage.completion_tokens = 120
@@ -163,7 +160,7 @@ def test_llm_service_usage_forwarding() -> None:
 
 
 def test_runner_token_tracking_end_to_end(tmp_path: Path) -> None:
-    """Verify that AgentRunner collects token usage for each agent, synthesis, and computes the total."""
+    """Verify that AgentRunner collects token usage for each agent, synthesis, and total."""
     (tmp_path / "main.py").write_text("print('hello')", encoding="utf-8")
 
     usage_agent1 = LLMUsage(input_tokens=500, output_tokens=100, total_tokens=600)
@@ -276,7 +273,7 @@ def test_cli_progress_reporter_token_formatting() -> None:
 
 
 def test_reporting_models_and_formatter_with_tokens() -> None:
-    """Verify that FinalReviewReport and ReportFormatter include token usage in terminal and JSON outputs."""
+    """Verify FinalReviewReport and ReportFormatter include token usage in outputs."""
     report = FinalReviewReport(
         repository="test-repo",
         executive_summary="Review completed successfully.",
@@ -301,6 +298,7 @@ def test_reporting_models_and_formatter_with_tokens() -> None:
     assert "Total tokens:          15,400" in terminal_out
 
     import json
+
     json_out = formatter.format_json(report)
     data = json.loads(json_out)
     assert data["statistics"]["total_tokens"] == 15400
