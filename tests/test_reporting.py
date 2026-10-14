@@ -801,3 +801,34 @@ def test_report_policy_formatting_determinism() -> None:
     json1 = formatter.format_json(report)
     json2 = formatter.format_json(report)
     assert json1 == json2
+
+
+def test_report_filtering_respects_selected_scope() -> None:
+    finding_arch = SynthesizedFinding(
+        id="arch:1",
+        finding_ids=["arch:1"],
+        title="Architecture issue",
+        summary="Service boundary violation",
+        category=FindingCategory.ARCHITECTURE,
+        severity=FindingSeverity.HIGH,
+    )
+    report = FinalReviewReport(
+        repository="test-repo",
+        summary="Scoped review",
+        findings=[finding_arch],
+        statistics=ReviewStatistics(
+            agents_executed=2,
+            raw_findings=1,
+            consolidated_findings=1,
+            themes=0,
+        ),
+    )
+    formatter = ReportFormatter()
+    term = formatter.format_terminal(report)
+    data = json.loads(formatter.format_json(report))
+
+    assert "Architecture issue" in term
+    assert "architecture" in term
+    assert "security" not in term
+    assert len(data["findings"]) == 1
+    assert data["findings"][0]["finding_ids"] == ["arch:1"]

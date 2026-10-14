@@ -555,3 +555,118 @@ def test_cli_review_passing_gate_valid_json(tmp_path: Path) -> None:
         assert payload["policy"]["fail_on"] == "critical"
         assert payload["policy"]["passed"] is True
         assert payload["policy"]["matching_finding_ids"] == []
+
+
+def test_cli_review_multi_profile_combined_execution(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--profile",
+                "architecture",
+                "--profile",
+                "security",
+            ],
+        )
+
+        assert result.exit_code == 0
+        mock_runner_cls.assert_called_once()
+        passed_agents = (
+            mock_runner_cls.call_args[1].get("agents")
+            if "agents" in mock_runner_cls.call_args[1]
+            else mock_runner_cls.call_args[0][0]
+        )
+        passed_names = [a.name for a in passed_agents]
+        assert "architecture" in passed_names
+        assert "security" in passed_names
+        assert "repository-analyst" in passed_names
+        assert "performance" not in passed_names
+        assert mock_runner_cls.call_args[1].get("profile") == "architecture,security"
+
+
+def test_cli_review_multi_profile_order_independence(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--profile",
+                "security",
+                "--profile",
+                "architecture",
+            ],
+        )
+
+        passed_agents1 = (
+            mock_runner_cls.call_args[1].get("agents")
+            if "agents" in mock_runner_cls.call_args[1]
+            else mock_runner_cls.call_args[0][0]
+        )
+        names1 = [a.name for a in passed_agents1]
+
+        mock_runner_cls.reset_mock()
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+
+        runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--profile",
+                "architecture",
+                "--profile",
+                "security",
+            ],
+        )
+
+        passed_agents2 = (
+            mock_runner_cls.call_args[1].get("agents")
+            if "agents" in mock_runner_cls.call_args[1]
+            else mock_runner_cls.call_args[0][0]
+        )
+        names2 = [a.name for a in passed_agents2]
+
+        assert names1 == names2
+
+
+def test_cli_review_multi_profile_json(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--profile",
+                "architecture",
+                "--profile",
+                "security",
+                "--format",
+                "json",
+            ],
+        )
+
+        assert result.exit_code == 0
+        payload = json.loads(result.stdout)
+        assert payload["repository"] == tmp_path.name
+        assert "statistics" in payload

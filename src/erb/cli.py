@@ -193,8 +193,8 @@ def review(
         "--model",
         help="LLM model override.",
     ),
-    profile: ReviewProfile = typer.Option(
-        ReviewProfile.FULL,
+    profile: list[ReviewProfile] = typer.Option(
+        [ReviewProfile.FULL],
         "--profile",
         help="Review profile to execute.",
     ),
@@ -231,13 +231,17 @@ def review(
         provider_instance,
     )
 
+    profile_list = profile if isinstance(profile, list) else [profile]
     profile_resolver = ReviewProfileResolver(registry)
-    requested_agents = profile_resolver.resolve(profile)
+    requested_agents = profile_resolver.resolve(profile_list)
     execution_plan = AgentDependencyResolver(
         registry.all(),
     ).resolve(
         requested_agents,
     )
+
+    profile_names = [p.value if hasattr(p, "value") else str(p) for p in profile_list]
+    profile_str = ",".join(profile_names)
 
     progress_reporter = CLIProgressReporter()
 
@@ -246,7 +250,7 @@ def review(
         llm=provider_instance,
         provider=str(config.provider),
         model=config.model,
-        profile=profile.value if hasattr(profile, "value") else str(profile),
+        profile=profile_str,
         progress=progress_reporter,
     )
 

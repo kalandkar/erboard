@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from erb.agents.registry import AgentRegistry
 from erb.core.agent import Agent
 from erb.core.agent_group import AgentGroup
@@ -15,12 +17,35 @@ QUALITY_PROFILE_AGENTS: tuple[str, ...] = (
 
 
 class ReviewProfileResolver:
-    """Resolve a review profile into a list of requested agent names."""
+    """Resolve review profile(s) into a list of requested agent names."""
 
     def __init__(self, registry: AgentRegistry) -> None:
         self.registry = registry
 
-    def resolve(self, profile: ReviewProfile) -> list[str]:
+    def resolve_many(self, profiles: Sequence[ReviewProfile]) -> list[str]:
+        """Resolve multiple review profiles into a deterministic union of agent names."""
+        if not profiles:
+            return []
+        if len(profiles) == 1:
+            return self.resolve_single(profiles[0])
+
+        all_requested: set[str] = set()
+        for p in profiles:
+            all_requested.update(self.resolve_single(p))
+
+        # Preserve registry order for determinism regardless of CLI profile order
+        return [agent.name for agent in self.registry.all() if agent.name in all_requested]
+
+    def resolve(
+        self,
+        profile: ReviewProfile | Sequence[ReviewProfile],
+    ) -> list[str]:
+        """Resolve one or more review profiles into a list of requested agent names."""
+        if isinstance(profile, (list, tuple, set)):
+            return self.resolve_many(list(profile))
+        return self.resolve_single(profile)
+
+    def resolve_single(self, profile: ReviewProfile) -> list[str]:
         if profile == ReviewProfile.FULL:
             return [agent.name for agent in self.registry.all()]
 
@@ -176,7 +201,17 @@ class ReviewProfileResolver:
             f"Review profile '{profile}' is not available yet.",
         )
 
-    def resolve_profile(self, profile: ReviewProfile) -> list[Agent]:
-        """Resolve a review profile into agents in dependency-first execution order."""
-        requested_names = self.resolve(profile)
+    def resolve_profiles(self, profiles: Sequence[ReviewProfile]) -> list[Agent]:
+        """Resolve multiple review profiles into agents in dependency-first execution order."""
+        requested_names = self.resolve_many(profiles)
+        return AgentDependencyResolver(self.registry.all()).resolve(requested_names)
+
+    def resolve_profile(
+        self,
+        profile: ReviewProfile | Sequence[ReviewProfile],
+    ) -> list[Agent]:
+        """Resolve review profile(s) into agents in dependency-first execution order."""
+        if isinstance(profile, (list, tuple, set)):
+            return self.resolve_profiles(list(profile))
+        requested_names = self.resolve_single(profile)
         return AgentDependencyResolver(self.registry.all()).resolve(requested_names)
