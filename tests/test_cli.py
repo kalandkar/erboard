@@ -8,12 +8,14 @@ from unittest.mock import patch
 from typer.testing import CliRunner
 
 from erb.cli import app
+from erb.core.findings import FindingCategory, FindingSeverity
 from erb.llm.config import LLMConfig, LLMProviderName
 from erb.llm.configuration import build_llm_config
 from erb.llm.defaults import DEFAULT_MODELS
 from erb.repository.analyzer import RepositoryAnalyzer
 from erb.review.execution import AgentExecutionStatus, ReviewExecution
 from erb.review.state import ReviewState
+from erb.synthesis.models import ReviewSynthesis, SynthesizedFinding
 
 runner = CliRunner()
 
@@ -31,6 +33,19 @@ def _mock_review_state(repository_path: Path) -> ReviewState:
         completed_at=now,
         duration_ms=10.0,
         status=AgentExecutionStatus.COMPLETED,
+    )
+    return state
+
+
+def _mock_review_state_with_findings(
+    repository_path: Path,
+    findings: list[SynthesizedFinding],
+) -> ReviewState:
+    state = _mock_review_state(repository_path)
+    state.synthesis = ReviewSynthesis(
+        findings=findings,
+        themes=[],
+        executive_summary="Review completed with findings",
     )
     return state
 
@@ -411,3 +426,132 @@ def test_cli_review_cancellation_no_output_file(tmp_path: Path) -> None:
 
         assert result.exit_code != 0
         assert not output_file.exists()
+
+
+def test_cli_default_review_exits_zero_regardless_of_findings(tmp_path: Path) -> None:
+    finding = SynthesizedFinding(
+        id="crit:1",
+        finding_ids=["crit:1"],
+        title="Critical vulnerability",
+        summary="Remote code execution vulnerability",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.CRITICAL,
+    )
+    mock_state = _mock_review_state_with_findings(tmp_path, [finding])
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path)],
+        )
+
+        assert result.exit_code == 0
+        assert "Review Policy" not in result.stdout
+
+
+def test_cli_review_passing_gate(tmp_path: Path) -> None:
+    finding = SynthesizedFinding(
+        id="high:1",
+        finding_ids=["high:1"],
+        title="High severity issue",
+        summary="Missing request timeout",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    mock_state = _mock_review_state_with_findings(tmp_path, [finding])
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--fail-on", "critical"],
+        )
+
+        assert result.exit_code == 0
+        assert "Threshold: CRITICAL" in result.stdout
+        assert "Status:    PASSED" in result.stdout
+        assert "0 findings meet the configured threshold." in result.stdout
+
+
+def test_cli_review_failing_gate(tmp_path: Path) -> None:
+    finding = SynthesizedFinding(
+        id="high:1",
+        finding_ids=["high:1"],
+        title="High severity issue",
+        summary="Missing request timeout",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    mock_state = _mock_review_state_with_findings(tmp_path, [finding])
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--fail-on", "high"],
+        )
+
+        assert result.exit_code == 1
+        assert "Threshold: HIGH" in result.stdout
+        assert "Status:    FAILED" in result.stdout
+        assert "1 finding meets the configured threshold." in result.stdout
+        assert "- [HIGH] High severity issue (high:1)" in result.stdout
+
+
+def test_cli_review_failing_gate_valid_json(tmp_path: Path) -> None:
+    finding = SynthesizedFinding(
+        id="high:1",
+        finding_ids=["high:1"],
+        title="High severity issue",
+        summary="Missing request timeout",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    mock_state = _mock_review_state_with_findings(tmp_path, [finding])
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--fail-on", "high", "--format", "json"],
+        )
+
+        assert result.exit_code == 1
+        payload = json.loads(result.stdout)
+        assert "policy" in payload
+        assert payload["policy"]["fail_on"] == "high"
+        assert payload["policy"]["passed"] is False
+        assert payload["policy"]["matching_finding_ids"] == ["high:1"]
+        assert len(payload["findings"]) == 1
+
+
+def test_cli_review_passing_gate_valid_json(tmp_path: Path) -> None:
+    finding = SynthesizedFinding(
+        id="high:1",
+        finding_ids=["high:1"],
+        title="High severity issue",
+        summary="Missing request timeout",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    mock_state = _mock_review_state_with_findings(tmp_path, [finding])
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--fail-on", "critical", "--format", "json"],
+        )
+
+        assert result.exit_code == 0
+        payload = json.loads(result.stdout)
+        assert "policy" in payload
+        assert payload["policy"]["fail_on"] == "critical"
+        assert payload["policy"]["passed"] is True
+        assert payload["policy"]["matching_finding_ids"] == []

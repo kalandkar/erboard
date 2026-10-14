@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from erb.core.agent import AgentResult
 from erb.core.findings import Finding, FindingCategory, FindingSeverity
+from erb.policy.models import FailureThreshold, PolicyResult
 from erb.reporting import (
     DIVIDER,
     FinalReviewReport,
@@ -660,3 +661,143 @@ def test_low_confidence_critical_finding() -> None:
 
     assert "CRITICAL | P1 | 55%" in term_out
     assert "CRITICAL | P0 | 55%" not in term_out
+
+
+def test_report_terminal_policy_passed() -> None:
+    report = FinalReviewReport(
+        repository="test-repo",
+        summary="Summary",
+        findings=[],
+        policy=PolicyResult(
+            passed=True,
+            threshold=FailureThreshold.HIGH,
+            matching_finding_ids=[],
+            message="Policy passed",
+        ),
+    )
+    formatter = ReportFormatter()
+    terminal_output = formatter.format_terminal(report)
+
+    assert "Review Policy" in terminal_output
+    assert "Threshold: HIGH" in terminal_output
+    assert "Status:    PASSED" in terminal_output
+    assert "0 findings meet the configured threshold." in terminal_output
+
+
+def test_report_terminal_policy_failed() -> None:
+    finding = SynthesizedFinding(
+        id="rel:1",
+        finding_ids=["rel:1"],
+        title="Missing timeout",
+        summary="Summary of timeout",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    report = FinalReviewReport(
+        repository="test-repo",
+        summary="Summary",
+        findings=[finding],
+        policy=PolicyResult(
+            passed=False,
+            threshold=FailureThreshold.HIGH,
+            matching_finding_ids=["rel:1"],
+            message="Policy failed",
+        ),
+    )
+    formatter = ReportFormatter()
+    terminal_output = formatter.format_terminal(report)
+
+    assert "Review Policy" in terminal_output
+    assert "Threshold: HIGH" in terminal_output
+    assert "Status:    FAILED" in terminal_output
+    assert "1 finding meets the configured threshold." in terminal_output
+    assert "- [HIGH] Missing timeout (rel:1)" in terminal_output
+
+
+def test_report_terminal_policy_none_omits_section() -> None:
+    report = FinalReviewReport(
+        repository="test-repo",
+        summary="Summary",
+        findings=[],
+        policy=PolicyResult(
+            passed=True,
+            threshold=FailureThreshold.NONE,
+            matching_finding_ids=[],
+            message="Policy passed: no failure threshold configured.",
+        ),
+    )
+    formatter = ReportFormatter()
+    terminal_output = formatter.format_terminal(report)
+
+    assert "Review Policy" not in terminal_output
+
+
+def test_report_json_policy_contract() -> None:
+    finding1 = SynthesizedFinding(
+        id="sec:1",
+        finding_ids=["sec:1"],
+        title="Security finding",
+        summary="Summary",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.HIGH,
+    )
+    finding2 = SynthesizedFinding(
+        id="rel:2",
+        finding_ids=["rel:2"],
+        title="Reliability finding",
+        summary="Summary",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.CRITICAL,
+    )
+    report = FinalReviewReport(
+        repository="test-repo",
+        summary="Summary",
+        findings=[finding1, finding2],
+        policy=PolicyResult(
+            passed=False,
+            threshold=FailureThreshold.HIGH,
+            matching_finding_ids=["sec:1", "rel:2"],
+            message="Policy failed",
+        ),
+    )
+    formatter = ReportFormatter()
+    raw_json = formatter.format_json(report)
+    data = json.loads(raw_json)
+
+    assert "policy" in data
+    assert data["policy"] == {
+        "fail_on": "high",
+        "matching_finding_ids": ["sec:1", "rel:2"],
+        "passed": False,
+    }
+
+
+def test_report_policy_formatting_determinism() -> None:
+    finding = SynthesizedFinding(
+        id="sec:1",
+        finding_ids=["sec:1"],
+        title="Security finding",
+        summary="Summary",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.HIGH,
+    )
+    report = FinalReviewReport(
+        repository="test-repo",
+        summary="Summary",
+        findings=[finding],
+        policy=PolicyResult(
+            passed=False,
+            threshold=FailureThreshold.HIGH,
+            matching_finding_ids=["sec:1"],
+            message="Policy failed",
+        ),
+    )
+    formatter = ReportFormatter()
+
+    term1 = formatter.format_terminal(report)
+    term2 = formatter.format_terminal(report)
+    assert term1 == term2
+
+    json1 = formatter.format_json(report)
+    json2 = formatter.format_json(report)
+    assert json1 == json2
