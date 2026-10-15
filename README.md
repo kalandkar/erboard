@@ -1,53 +1,525 @@
 # Engineering Review Board
 
-AI-powered engineering review system for analyzing software repositories
-against product-company engineering practices.
+AI-powered engineering review system for evaluating software repositories across production engineering disciplines.
 
-## Goals
+---
 
-Engineering Review Board evaluates software repositories across multiple
-engineering disciplines, including:
+## Overview
 
-- Architecture
-- Code quality
-- Maintainability
-- API design
-- Performance
-- Scalability
-- Distributed systems
-- Event-driven systems
-- Reliability
-- Data architecture
-- Caching
-- Security
-- Dependency and supply chain security
-- Testing
-- Observability
-- DevOps
-- Production readiness
-- Infrastructure and cost
-- Documentation
-- Developer experience
-- Product engineering
-- Frontend engineering
-- AI/LLM engineering
-- Portfolio and hiring signals
+**Engineering Review Board (ERB)** is an automated engineering review framework. Rather than acting as a simple code wrapper or generic prompt assistant, ERB uses specialized review agents—each focused on a specific engineering discipline—operating on static repository intelligence and structured code evidence.
 
-The system uses specialized engineering-review agents and a final synthesis
-agent to produce evidence-based engineering reports.
+Specialist findings are consolidated and synthesized by a dedicated synthesis agent to eliminate duplicates, identify cross-cutting architectural themes, and derive actionable priorities. The resulting findings can then be evaluated against deterministic quality gates (`--fail-on`) to enforce engineering standards in local development and continuous integration.
 
-## Status
+```text
+Repository
+    ↓
+Static Analysis & Evidence Selection
+    ↓
+Profile Resolution & Dependency Ordering
+    ↓
+Specialist Agent Execution
+    ↓
+Finding Synthesis & Theme Consolidation
+    ↓
+Review Policy Quality Gate Evaluation
+    ↓
+Terminal Display or Machine-Readable JSON
+```
 
-Early development.
+---
 
-## Requirements
+## Key Features
 
-- Python 3.13+
-- uv
+- **25 Implemented Review Agents**: Dedicated agents across architecture, reliability, performance, security, data, DevOps, and code quality.
+- **Dependency-First Execution**: Automatic topological ordering of agents ensures foundation analysis precedes specialist evaluation.
+- **Profile-Aware Execution**: Target specific engineering concerns (`--profile security`, `--profile quality`) or execute full multi-discipline reviews.
+- **Multi-Profile Support**: Combine multiple profiles with automatic agent deduplication and unified reporting.
+- **Evidence-Based Findings**: Findings are grounded in repository evidence keys, paths, and content slices.
+- **Deterministic Finding Synthesis**: Deduplicates overlapping findings across agents and preserves provenance (`finding_ids`).
+- **Objective Priority Derivation**: Deterministically calculates finding priorities (`P0` through `P3`) based on severity and evidence confidence.
+- **CI/CD Quality Gates**: Configurable failure thresholds (`--fail-on <severity>`) with deterministic exit codes.
+- **Multiple Providers**: Built-in support for Google Gemini, OpenRouter, and local Ollama inference.
+- **Live Progress & Clean Cancellation**: Real-time terminal progress indicators with graceful `Ctrl+C` cancellation and terminal restoration.
+- **Unified Reporting**: Dual-mode reporting with identical review models across Rich terminal output and structured JSON.
 
-## Development
+---
 
-Create the environment and install dependencies:
+## Installation
+
+### Prerequisites
+
+- **Python**: `>=3.13`
+- **uv**: Recommended package and project manager ([astral.sh/uv](https://astral.sh/uv))
+
+### Setup
+
+Clone the repository and install dependencies:
 
 ```bash
+git clone https://github.com/your-org/engineering-review-board.git
+cd engineering-review-board
 uv sync
+```
+
+Verify that the CLI is functional:
+
+```bash
+uv run erb hello
+uv run erb version
+```
+
+---
+
+## Quick Start
+
+1. **Configure your provider API key** (Google Gemini is the default provider):
+
+   ```bash
+   export ERB_GEMINI_API_KEY="your-gemini-api-key"
+   ```
+
+   *(Alternatively, create a `.env` file in the repository root containing `ERB_GEMINI_API_KEY=your-gemini-api-key`)*
+
+2. **Run a basic review on the current repository**:
+
+   ```bash
+   uv run erb review .
+   ```
+
+3. **Run a focused quality review**:
+
+   ```bash
+   uv run erb review . --profile quality
+   ```
+
+4. **Run a security review and fail CI if high or critical issues are found**:
+
+   ```bash
+   uv run erb review . --profile security --fail-on high
+   ```
+
+---
+
+## CLI Usage
+
+The ERB CLI entry point is `erb` (run with `uv run erb` or installed directly).
+
+### Commands
+
+| Command | Arguments | Description |
+| :--- | :--- | :--- |
+| `erb review` | `<repository>` | Execute an AI engineering review on the target directory. |
+| `erb analyze` | `<repository>` | Perform static repository analysis and output structure intelligence as JSON. |
+| `erb evidence` | `<repository>` | Extract and display structured repository evidence items as JSON. |
+| `erb hello` | *None* | Verify CLI availability and configuration. |
+| `erb version` | *None* | Display the installed ERB version. |
+
+---
+
+### `erb review` Options
+
+```bash
+uv run erb review [OPTIONS] {repository}
+```
+
+| Option | Flag(s) | Allowed Values | Default | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| **Profile** | `--profile` | `full`, `quality`, or any domain profile | `full` | Review profile to execute. Can be passed multiple times. |
+| **Quality Gate** | `--fail-on` | `none`, `info`, `low`, `medium`, `high`, `critical` | `none` | Fail with exit code 1 when findings meet or exceed this severity. |
+| **Format** | `--format`, `--output-format` | `terminal`, `json`, `text` | `terminal` | Output report format. |
+| **Output File** | `--output`, `-o` | File path | *stdout* | Write report to file instead of standard output. |
+| **Provider** | `--gemini` | *Flag* | *Default* | Use Google Gemini provider. |
+| | `--openrouter` | *Flag* | *False* | Use OpenRouter provider. |
+| | `--ollama` | *Flag* | *False* | Use local Ollama provider. |
+| **Model** | `--model` | String | *Provider default* | Override the default LLM model name. |
+
+*(Note: Provider flags and `--model` can also be specified before the subcommand, e.g., `erb --openrouter --model anthropic/claude-3.5-sonnet review .`)*
+
+---
+
+## LLM Providers
+
+ERB includes a configuration-driven provider layer supporting cloud and local inference:
+
+| Provider | CLI Selection | Default Model | Required API Key | Optional Environment Variables |
+| :--- | :--- | :--- | :--- | :--- |
+| **Google Gemini** | `--gemini` *(default)* | `gemini-3.1-flash-lite` | `ERB_GEMINI_API_KEY` | `ERB_GEMINI_MODEL`, `ERB_LLM_MODEL` |
+| **OpenRouter** | `--openrouter` | `google/gemini-2.5-flash` | `ERB_OPENROUTER_API_KEY` | `ERB_OPENROUTER_MODEL`, `ERB_OPENROUTER_BASE_URL` |
+| **Ollama** | `--ollama` | `qwen3.5:9b` | *None (Local)* | `ERB_OLLAMA_MODEL`, `ERB_OLLAMA_BASE_URL` |
+
+### Provider Examples
+
+Using Google Gemini with default model:
+```bash
+export ERB_GEMINI_API_KEY="..."
+uv run erb review .
+```
+
+Using OpenRouter with a custom model:
+```bash
+export ERB_OPENROUTER_API_KEY="..."
+uv run erb --openrouter --model anthropic/claude-3.5-sonnet review .
+```
+
+Using local Ollama:
+```bash
+# Ensure ollama is running locally: ollama serve
+uv run erb --ollama review .
+```
+
+---
+
+## Review Profiles
+
+### Profiles vs. Agents
+
+- **Agent**: An individual specialized reviewer focusing on a single engineering concern (e.g., `architecture`, `caching`, `security`).
+- **Profile**: A predefined execution scope that resolves one or more agents. Foundation agents (such as `repository-analyst`) are resolved automatically as prerequisites.
+
+### Available Profiles
+
+| Profile | Category / Scope | Resolved Agents |
+| :--- | :--- | :--- |
+| `full` *(default)* | Comprehensive | Executes all 25 registered agents. |
+| `quality` | Composite Quality | `architecture`, `code-quality`, `maintainability`, `api-design` |
+| `architecture` | Architecture Group | `architecture`, `api-design` |
+| `performance` | Performance Group | `performance`, `scalability` |
+| `reliability` | Reliability Group | `reliability`, `distributed-systems`, `event-driven-systems` |
+| `security` | Application Security | `security` |
+| `dependency-security` | Supply Chain | `dependency-security` |
+| `data-architecture` | Data Layer | `data-architecture` |
+| `caching` | Cache Engineering | `caching` |
+| `testing` | Test Strategy | `testing` |
+| `observability` | Telemetry & Metrics | `observability` |
+| `devops` | CI/CD & Delivery | `devops` |
+| `production-readiness`| Operational Safety | `production-readiness` |
+| `infrastructure-cost` | Infrastructure & Cost | `infrastructure-cost` |
+| `documentation` | Technical Docs | `documentation` |
+| `developer-experience`| DevEx & Tooling | `developer-experience` |
+| `product-engineering`| Domain & Workflows | `product-engineering` |
+| `frontend-engineering`| Frontend Systems | `frontend-engineering` |
+| `ai-llm-engineering`  | AI/LLM Integration | `ai-llm-engineering` |
+| `portfolio-hiring`    | Code Signals | `portfolio-hiring` |
+
+### Multiple Profiles
+
+You can specify `--profile` multiple times to run targeted multi-discipline reviews. ERB computes the deterministic union of the requested agents, ensures prerequisites run first, and executes each agent exactly once:
+
+```bash
+uv run erb review . --profile architecture --profile security --profile caching
+```
+
+---
+
+## Implemented Agents
+
+ERB currently implements **25 review agents** registered in the default registry. Every specialist agent depends on and consumes the structured context generated by `repository-analyst`:
+
+| Agent Name | Group | Dependencies | Focus Area |
+| :--- | :--- | :--- | :--- |
+| `repository-analyst` | `foundation` | *None* | Analyzes repository structure, files, entry points, and dependencies. |
+| `architecture` | `architecture` | `repository-analyst` | High-level system design, boundaries, modularity, and cohesion. |
+| `api-design` | `architecture` | `repository-analyst` | API contracts, REST conventions, error formats, and versioning. |
+| `code-quality` | `quality` | `repository-analyst` | Code hygiene, antipatterns, error handling, and idiomatic practices. |
+| `maintainability` | `quality` | `repository-analyst` | Technical debt, coupling, refactoring risks, and code complexity. |
+| `performance` | `performance` | `repository-analyst` | Algorithmic efficiency, resource utilization, and runtime bottlenecks. |
+| `scalability` | `performance` | `repository-analyst` | Concurrency, horizontal scaling boundaries, and resource contention. |
+| `reliability` | `reliability` | `repository-analyst` | Fault tolerance, retry policies, circuit breakers, and timeouts. |
+| `distributed-systems`| `reliability` | `repository-analyst` | Consensus, distributed state, consistency, and network partitions. |
+| `event-driven-systems`| `reliability` | `repository-analyst` | Messaging semantics, event idempotency, backpressure, and schemas. |
+| `data-architecture` | `data-architecture`| `repository-analyst` | Data modeling, migrations, query patterns, and integrity constraints. |
+| `caching` | `caching` | `repository-analyst` | Invalidation strategies, cache stampede risks, and TTL correctness. |
+| `security` | `security` | `repository-analyst` | Injection, authentication, authorization, and secret management. |
+| `dependency-security`| `dependency-security`| `repository-analyst` | Supply-chain integrity, pinned dependencies, and vulnerability exposure. |
+| `testing` | `testing` | `repository-analyst` | Test coverage, test pyramid balance, assertions, and test isolation. |
+| `observability` | `observability` | `repository-analyst` | Structured logging, metrics instrumentation, tracing, and alerts. |
+| `devops` | `devops` | `repository-analyst` | CI/CD pipelines, containerization, build reproducibility, and deployment. |
+| `production-readiness`| `production-readiness`| `repository-analyst` | Health checks, graceful shutdown, environment isolation, and runbooks. |
+| `infrastructure-cost`| `infrastructure-cost`| `repository-analyst` | Resource sizing, egress patterns, unconstrained compute, and cloud costs. |
+| `documentation` | `documentation` | `repository-analyst` | README completeness, API documentation accuracy, and doc drift. |
+| `developer-experience`| `developer-experience`| `repository-analyst` | Local setup friction, dev toolchains, linting, and feedback loops. |
+| `product-engineering`| `product-engineering`| `repository-analyst` | Domain rules, workflow completeness, edge cases, and state machines. |
+| `frontend-engineering`| `frontend-engineering`| `repository-analyst` | Component architecture, state management, bundle size, and web performance. |
+| `ai-llm-engineering` | `ai-llm-engineering`| `repository-analyst` | Prompt injection, output validation, token usage, and model fallbacks. |
+| `portfolio-hiring` | `portfolio-hiring` | `repository-analyst` | Engineering professionalism, code organization, and craft signals. |
+
+---
+
+## Findings & Quality Gates
+
+### Finding Model
+
+Each synthesized finding contains:
+
+- `id`: Consolidated unique finding identifier (e.g., `rel:1`, `sec:2`).
+- `finding_ids`: List of source finding identifiers preserving agent provenance (e.g., `["reliability:1", "caching:2"]`).
+- `title`: Concise description of the issue.
+- `summary` / `description`: Detailed explanation of the architectural or implementation concern.
+- `impact`: Concrete business or technical impact if left unaddressed.
+- `recommendation`: Actionable guidance for remediation.
+- `category`: Engineering category (e.g., `security`, `reliability`, `code-quality`).
+- `severity`: Impact rating (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`).
+- `confidence`: Calibrated score between `0.0` and `1.0` reflecting evidence strength.
+- `priority`: Derived urgency (`P0`, `P1`, `P2`, `P3`).
+- `evidence_ids` / `evidence`: Repository evidence keys and file references.
+
+### Priority Derivation
+
+Priorities are calculated deterministically by combining **Severity** (engineering impact) and **Confidence** (evidence clarity):
+
+| Severity | Confidence $\ge 0.8$ | Confidence $0.5 \le c < 0.8$ | Confidence $< 0.5$ |
+| :--- | :---: | :---: | :---: |
+| **CRITICAL** | **P0** | **P1** | **P2** |
+| **HIGH** | **P1** | **P2** | **P3** |
+| **MEDIUM** | **P2** | **P3** | **P3** |
+| **LOW** | **P3** | **P3** | **P3** |
+| **INFO** | **P3** | **P3** | **P3** |
+
+### Quality Gates (`--fail-on`)
+
+The review policy evaluator evaluates final synthesized findings against the configured threshold.
+
+| Threshold | Gate Fails On |
+| :--- | :--- |
+| `none` *(default)* | Review never fails (always exits with code `0`). |
+| `info` | Findings with severity `INFO`, `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
+| `low` | Findings with severity `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`. |
+| `medium` | Findings with severity `MEDIUM`, `HIGH`, or `CRITICAL`. |
+| `high` | Findings with severity `HIGH` or `CRITICAL`. |
+| `critical` | Findings with severity `CRITICAL` only. |
+
+### Exit Code Contract
+
+- **`0`**: Review completed successfully and quality gate passed.
+- **`1`**: Review completed successfully, but one or more findings violated the `--fail-on` threshold.
+- **`2`**: Invalid CLI options or configuration validation failure.
+- **`130`**: Review cancelled by user (`SIGINT` / `Ctrl+C`).
+
+---
+
+## Progress and Cancellation
+
+During execution, ERB displays live stage-by-stage progress via Rich terminal indicators:
+- Plan resolution and agent discovery
+- Current agent execution and elapsed timing
+- Specialist review completion
+- Deduplication and synthesis
+- Quality gate policy evaluation
+
+### Graceful Cancellation
+
+If interrupted via `Ctrl+C` (`SIGINT`):
+- Active spinners and live displays are immediately cleaned up.
+- Active agent execution is marked as cancelled.
+- The CLI terminates immediately with exit code `130`.
+- No corrupt or partial JSON report is emitted.
+
+---
+
+## JSON Output Schema
+
+When running with `--format json`, ERB outputs machine-readable JSON suitable for CI/CD integration:
+
+```bash
+uv run erb review . --format json
+```
+
+### Representative Output
+
+```json
+{
+  "repository": "my-service",
+  "summary": "The repository exhibits solid modular boundaries but lacks timeout policies on outbound HTTP calls.",
+  "themes": [
+    {
+      "title": "Unbounded External Calls",
+      "summary": "Multiple services make unmonitored external calls without timeout configurations.",
+      "finding_ids": ["rel:1"]
+    }
+  ],
+  "findings": [
+    {
+      "id": "rel:1",
+      "finding_ids": ["reliability:1"],
+      "title": "Missing HTTP client request timeouts",
+      "summary": "Outbound HTTP requests in the payment integration client do not declare explicit timeouts.",
+      "impact": "Slow third-party responses can exhaust thread pools and cascade failures.",
+      "recommendation": "Configure explicit connect and read timeouts (e.g., 5 seconds) on all client instances.",
+      "category": "reliability",
+      "severity": "high",
+      "confidence": 0.95,
+      "priority": "p1",
+      "evidence_ids": ["ev-pyproject", "ev-payment-client"],
+      "evidence": ["src/clients/payment.py:45"]
+    }
+  ],
+  "statistics": {
+    "agents_executed": 25,
+    "raw_findings": 42,
+    "consolidated_findings": 14,
+    "themes": 3,
+    "total_tokens": 58420,
+    "prompt_tokens": 46100,
+    "completion_tokens": 12320
+  },
+  "policy": {
+    "fail_on": "high",
+    "matching_finding_ids": ["rel:1"],
+    "passed": false
+  },
+  "duration_seconds": 18.42
+}
+```
+
+---
+
+## CI/CD Integration
+
+Use ERB in continuous integration workflows as an automated quality gate:
+
+### GitHub Actions Example
+
+```yaml
+name: Engineering Review Gate
+
+on:
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        run: uv python install 3.13
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Run Engineering Review Gate
+        env:
+          ERB_GEMINI_API_KEY: ${{ secrets.ERB_GEMINI_API_KEY }}
+        run: |
+          uv run erb review . \
+            --profile quality \
+            --fail-on high \
+            --format json \
+            -o erb-report.json
+
+      - name: Upload Review Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engineering-review-report
+          path: erb-report.json
+```
+
+---
+
+## Configuration & Environment Variables
+
+ERB is configured via CLI arguments and environment variables (loaded automatically from `.env` via `python-dotenv`):
+
+| Variable | Description | Default |
+| :--- | :--- | :--- |
+| `ERB_GEMINI_API_KEY` | API key for Google Gemini inference. | *None* |
+| `ERB_GEMINI_MODEL` | Model override for Google Gemini. | `gemini-3.1-flash-lite` |
+| `ERB_LLM_MODEL` | General model fallback across providers. | *None* |
+| `ERB_OPENROUTER_API_KEY` | API key for OpenRouter inference. | *None* |
+| `ERB_OPENROUTER_MODEL` | Model override for OpenRouter. | `google/gemini-2.5-flash` |
+| `ERB_OPENROUTER_BASE_URL` | Base API URL for OpenRouter. | `https://openrouter.ai/api/v1` |
+| `ERB_OLLAMA_MODEL` | Model override for local Ollama. | `qwen3.5:9b` |
+| `ERB_OLLAMA_BASE_URL` | Base API URL for local Ollama service. | `http://localhost:11434` |
+
+---
+
+## Project Structure
+
+```text
+engineering-review-board/
+├── src/erb/
+│   ├── agents/               # 25 review agents, registry, runner
+│   │   ├── repository_analyst/
+│   │   ├── architecture/
+│   │   ├── security/
+│   │   ├── code_quality/
+│   │   └── ...
+│   ├── cli.py                # Typer CLI entrypoint and commands
+│   ├── context/              # Context assembly for agent execution
+│   ├── core/                 # Findings, priorities, severities, agent contracts
+│   ├── evidence/             # Evidence selector and models
+│   ├── llm/                  # Providers (Gemini, OpenRouter, Ollama) and factories
+│   ├── policy/               # Quality gates, thresholds, and policy evaluation
+│   ├── progress/             # Rich live terminal progress reporting
+│   ├── reporting/            # Terminal and JSON formatters, report models
+│   ├── repository/           # Static repository analysis and intelligence
+│   ├── review/               # ReviewConfig, ReviewRunner, profiles, dependencies
+│   └── synthesis/            # Multi-agent synthesis, deduplication, and themes
+├── tests/                    # 800+ automated unit, regression, and CLI tests
+├── pyproject.toml            # Project specification, dependencies, tool configurations
+└── README.md                 # Primary documentation
+```
+
+---
+
+## Development & Testing
+
+### Running Tests
+
+Execute the automated test suite with `pytest`:
+
+```bash
+uv run pytest -q
+```
+
+Run tests with test coverage:
+
+```bash
+uv run pytest --cov=erb
+```
+
+### Code Formatting & Linting
+
+ERB enforces strict code formatting and linting via `ruff`:
+
+```bash
+uv run ruff check .
+uv run ruff format --check .
+```
+
+To automatically format and fix lint issues:
+
+```bash
+uv run ruff format .
+uv run ruff check --fix .
+```
+
+---
+
+## Roadmap
+
+### Completed Milestones
+- [x] Static repository intelligence & evidence selection
+- [x] LLM provider abstraction (Gemini, OpenRouter, Ollama)
+- [x] 25 Specialized engineering review agents
+- [x] Topological dependency-first agent execution graph
+- [x] Multi-agent finding synthesis and cross-cutting themes
+- [x] Objective finding priority derivation (`P0`–`P3`)
+- [x] Live Rich terminal review progress and cancellation (`Ctrl+C` / exit code 130)
+- [x] Standardized dual reporting (Terminal & JSON)
+- [x] Deterministic review policy quality gates (`--fail-on`)
+- [x] Multi-profile resolution and filtering
+- [x] Formalized review configuration contract (`ReviewConfig`)
+
+### Next Directions
+- Incremental review caching for large repositories
+- Custom user-defined review profiles and quality rules
+- GitHub Pull Request automated comment integration
