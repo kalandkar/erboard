@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from erb.llm.config import LLMConfig, LLMProviderName
+from erb.llm.configuration import build_llm_config
+from erb.policy.models import FailureThreshold
+from erb.reporting.models import OutputFormat
+from erb.review.profiles import ReviewProfile
+
+
+class ReviewConfig(BaseModel):
+    """Canonical, immutable review configuration.
+
+    Serves as the authoritative single source of truth for the review pipeline,
+    including provider selection, model selection, profile resolution,
+    policy evaluation thresholds, and report formatting.
+    """
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    repository: Path
+    provider: LLMProviderName = LLMProviderName.GEMINI
+    model: str | None = None
+    profiles: list[ReviewProfile] = Field(default_factory=lambda: [ReviewProfile.FULL])
+    output_format: OutputFormat = OutputFormat.TERMINAL
+    fail_on: FailureThreshold = FailureThreshold.NONE
+    output: Path | None = None
+    progress: bool = True
+
+    @field_validator("repository", mode="before")
+    @classmethod
+    def _validate_repository(cls, v: Any) -> Path:
+        path = Path(v).resolve() if isinstance(v, (str, Path)) else v
+        if not isinstance(path, Path):
+            raise ValueError(f"Invalid repository path type: {type(v)}")
+        if not path.exists():
+            raise ValueError(f"Repository directory does not exist: {path}")
+        if not path.is_dir():
+            raise ValueError(f"Repository path is not a directory: {path}")
+        return path
+
+    @field_validator("provider", mode="before")
+    @classmethod
+    def _validate_provider(cls, v: Any) -> LLMProviderName:
+        if v is None:
+            return LLMProviderName.GEMINI
+        if isinstance(v, str):
+            try:
+                return LLMProviderName(v.lower())
+            except ValueError:
+                valid_providers = ", ".join(p.value for p in LLMProviderName)
+                raise ValueError(
+                    f"Unknown provider '{v}'. Valid providers are: {valid_providers}"
+                ) from None
+        return v
+
+    @field_validator("profiles", mode="before")
+    @classmethod
+    def _validate_profiles(cls, v: Any) -> list[ReviewProfile]:
+        if v is None:
+            return [ReviewProfile.FULL]
+        if isinstance(v, (ReviewProfile, str)):
+            v = [v]
+        resolved: list[ReviewProfile] = []
+        for p in v:
+            if isinstance(p, str):
+                try:
+                    resolved.append(ReviewProfile(p.lower()))
+                except ValueError:
+                    raise ValueError(f"Unknown review profile '{p}'.") from None
+            elif isinstance(p, ReviewProfile):
+                resolved.append(p)
+            else:
+                raise ValueError(f"Invalid profile type: {type(p)}")
+        if not resolved:
+            return [ReviewProfile.FULL]
+        return resolved
+
+    @field_validator("output_format", mode="before")
+    @classmethod
+    def _validate_output_format(cls, v: Any) -> OutputFormat:
+        if v is None:
+            return OutputFormat.TERMINAL
+        if isinstance(v, str):
+            try:
+                return OutputFormat(v.lower())
+            except ValueError:
+                raise ValueError(f"Unknown output format '{v}'.") from None
+        return v
+
+    @field_validator("fail_on", mode="before")
+    @classmethod
+    def _validate_fail_on(cls, v: Any) -> FailureThreshold:
+        if v is None:
+            return FailureThreshold.NONE
+        if isinstance(v, str):
+            try:
+                return FailureThreshold(v.lower())
+            except ValueError:
+                raise ValueError(f"Unknown fail-on threshold '{v}'.") from None
+        return v
+
+    @property
+    def profile_names(self) -> list[str]:
+        return [p.value if hasattr(p, "value") else str(p) for p in self.profiles]
+
+    @property
+    def profile_str(self) -> str:
+        return ",".join(self.profile_names)
+
+    def build_llm_config(self) -> LLMConfig:
+        """Create the underlying LLM configuration from this review configuration."""
+        return build_llm_config(
+            provider=self.provider,
+            model=self.model,
+        )
+
+
+def resolve_review_config(
+    *,
+    repository: Path | str,
+    format: OutputFormat | str = OutputFormat.TERMINAL,
+    fail_on: FailureThreshold | str = FailureThreshold.NONE,
+    output: Path | str | None = None,
+    gemini: bool = False,
+    openrouter: bool = False,
+    ollama: bool = False,
+    provider: LLMProviderName | str | None = None,
+    model: str | None = None,
+    profile: list[ReviewProfile] | ReviewProfile | Sequence[str] | str | None = None,
+    progress: bool = True,
+) -> ReviewConfig:
+    """Resolve and validate raw options into a canonical ReviewConfig."""
+    cmd_providers = [
+        name
+        for enabled, name in (
+            (gemini, LLMProviderName.GEMINI),
+            (openrouter, LLMProviderName.OPENROUTER),
+            (ollama, LLMProviderName.OLLAMA),
+        )
+        if enabled
+    ]
+    if len(cmd_providers) > 1:
+        raise ValueError("Choose only one of --gemini, --openrouter, or --ollama.")
+
+    selected_provider: LLMProviderName | str = (
+        cmd_providers[0] if cmd_providers else (provider or LLMProviderName.GEMINI)
+    )
+
+    resolved_output = Path(output).resolve() if output is not None else None
+
+    profiles_input: list[Any] | None = None
+    if profile is not None:
+        if isinstance(profile, (list, tuple)):
+            profiles_input = list(profile)
+        else:
+            profiles_input = [profile]
+
+    return ReviewConfig(
+        repository=Path(repository),
+        provider=selected_provider,
+        model=model,
+        profiles=profiles_input if profiles_input is not None else [ReviewProfile.FULL],
+        output_format=format,
+        fail_on=fail_on,
+        output=resolved_output,
+        progress=progress,
+    )

@@ -670,3 +670,80 @@ def test_cli_review_multi_profile_json(tmp_path: Path) -> None:
         payload = json.loads(result.stdout)
         assert payload["repository"] == tmp_path.name
         assert "statistics" in payload
+
+
+def test_cli_config_propagation_explicit_options(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--openrouter",
+                "--model",
+                "custom-model",
+                "--profile",
+                "architecture",
+                "--profile",
+                "security",
+                "--fail-on",
+                "high",
+                "--format",
+                "json",
+            ],
+        )
+
+        assert result.exit_code == 0
+        mock_runner_cls.assert_called_once()
+        kwargs = mock_runner_cls.call_args[1]
+        assert kwargs.get("provider") == "openrouter"
+        assert kwargs.get("model") == "custom-model"
+        assert kwargs.get("profile") == "architecture,security"
+
+
+def test_cli_invalid_configuration_fails_before_execution(tmp_path: Path) -> None:
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review") as mock_run_review,
+    ):
+        # Conflicting providers should fail before runner execution
+        result = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--gemini",
+                "--openrouter",
+            ],
+        )
+
+        assert result.exit_code != 0
+        assert mock_run_review.call_count == 0
+
+
+def test_cli_default_configuration_values(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path)],
+        )
+
+        assert result.exit_code == 0
+        mock_runner_cls.assert_called_once()
+        kwargs = mock_runner_cls.call_args[1]
+        assert kwargs.get("provider") == "gemini"
+        assert kwargs.get("profile") == "full"

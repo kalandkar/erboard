@@ -12,7 +12,6 @@ from erb.agents.defaults import (
 from erb.agents.runner import AgentRunner
 from erb.evidence.selector import EvidenceSelector
 from erb.llm.config import LLMProviderName
-from erb.llm.configuration import build_llm_config
 from erb.llm.factory import create_llm_provider
 from erb.policy import (
     FailureThreshold,
@@ -26,6 +25,7 @@ from erb.reporting import (
     ReportFormatter,
 )
 from erb.repository.analyzer import RepositoryAnalyzer
+from erb.review.config import resolve_review_config
 from erb.review.dependencies import AgentDependencyResolver
 from erb.review.profile_resolver import ReviewProfileResolver
 from erb.review.profiles import ReviewProfile
@@ -217,71 +217,77 @@ def review(
         )
 
     root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
-    provider = cmd_providers[0] if cmd_providers else root_state.get("provider")
+    selected_provider = cmd_providers[0] if cmd_providers else root_state.get("provider")
     selected_model = model or root_state.get("model")
 
-    config = build_llm_config(
-        provider=provider,
-        model=selected_model,
-    )
+    try:
+        review_config = resolve_review_config(
+            repository=repository,
+            format=format,
+            fail_on=fail_on,
+            output=output,
+            provider=selected_provider,
+            model=selected_model,
+            profile=profile,
+            progress=True,
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
 
+    config = review_config.build_llm_config()
     provider_instance = create_llm_provider(config)
 
     registry = create_default_agent_registry(
         provider_instance,
     )
 
-    profile_list = profile if isinstance(profile, list) else [profile]
     profile_resolver = ReviewProfileResolver(registry)
-    requested_agents = profile_resolver.resolve(profile_list)
+    requested_agents = profile_resolver.resolve(review_config.profiles)
     execution_plan = AgentDependencyResolver(
         registry.all(),
     ).resolve(
         requested_agents,
     )
 
-    profile_names = [p.value if hasattr(p, "value") else str(p) for p in profile_list]
-    profile_str = ",".join(profile_names)
-
-    progress_reporter = CLIProgressReporter()
+    progress_reporter = CLIProgressReporter() if review_config.progress else None
 
     runner = AgentRunner(
         agents=execution_plan,
         llm=provider_instance,
         provider=str(config.provider),
         model=config.model,
-        profile=profile_str,
+        profile=review_config.profile_str,
         progress=progress_reporter,
     )
 
     try:
         state = runner.run_review(
-            repository,
+            review_config.repository,
         )
     except KeyboardInterrupt:
         raise typer.Exit(code=130) from None
 
     final_report = FinalReviewReport.from_review_state(state)
-    policy = ReviewPolicy(fail_on=fail_on)
+    policy = ReviewPolicy(fail_on=review_config.fail_on)
     evaluator = ReviewPolicyEvaluator()
     policy_result = evaluator.evaluate(final_report.findings, policy)
     final_report.policy = policy_result
 
     formatter = ReportFormatter()
 
-    if format == OutputFormat.JSON:
+    if review_config.output_format == OutputFormat.JSON:
         rendered = formatter.format_json(final_report)
     else:
         rendered = formatter.format_terminal(final_report)
 
-    if output is None:
-        if format == OutputFormat.JSON:
+    if review_config.output is None:
+        if review_config.output_format == OutputFormat.JSON:
             typer.echo(rendered)
         else:
             console.print(rendered, highlight=False, markup=False)
     else:
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(
+        review_config.output.parent.mkdir(parents=True, exist_ok=True)
+        review_config.output.write_text(
             rendered + "\n",
             encoding="utf-8",
         )
