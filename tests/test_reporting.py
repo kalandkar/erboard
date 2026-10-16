@@ -832,3 +832,34 @@ def test_report_filtering_respects_selected_scope() -> None:
     assert "security" not in term
     assert len(data["findings"]) == 1
     assert data["findings"][0]["finding_ids"] == ["arch:1"]
+
+
+def test_formatter_does_not_determine_exit_code() -> None:
+    """Verify that ReportFormatter is purely a renderer without exit decision logic."""
+    report = FinalReviewReport(
+        repository="test-repo",
+        summary="Test summary",
+        findings=[],
+        statistics=ReviewStatistics(
+            agents_executed=1,
+            raw_findings=0,
+            consolidated_findings=0,
+            themes=0,
+        ),
+        policy=PolicyResult(
+            threshold=FailureThreshold.HIGH,
+            fail_on="high",
+            matching_finding_ids=["high:1"],
+            passed=False,
+            message="Policy check failed.",
+        ),
+    )
+    formatter = ReportFormatter()
+    # Rendering either format must not have exit side-effects or exit code attributes
+    json_out = formatter.format_json(report)
+    term_out = formatter.format_terminal(report)
+    assert not hasattr(formatter, "exit_code")
+    assert not hasattr(report, "exit_code")
+    assert "FAILED" in term_out
+    parsed = json.loads(json_out)
+    assert parsed["policy"]["passed"] is False

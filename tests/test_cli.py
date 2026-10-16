@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from typer.testing import CliRunner
 
 from erb.cli import app
@@ -747,3 +748,249 @@ def test_cli_default_configuration_values(tmp_path: Path) -> None:
         kwargs = mock_runner_cls.call_args[1]
         assert kwargs.get("provider") == "gemini"
         assert kwargs.get("profile") == "full"
+
+
+# ==============================================================================
+# Step 112: CI/CD Integration & Exit-Code Contract Tests
+# ==============================================================================
+
+
+def test_ci_contract_successful_review_exits_zero(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(app, ["review", str(tmp_path)])
+        assert result.exit_code == 0
+        assert "Engineering Review Board" in result.stdout
+
+
+def test_ci_contract_policy_failure_exits_one_and_preserves_report(tmp_path: Path) -> None:
+    finding = SynthesizedFinding(
+        id="high:1",
+        finding_ids=["high:1"],
+        title="High severity issue",
+        summary="Missing request timeout",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    mock_state = _mock_review_state_with_findings(tmp_path, [finding])
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(app, ["review", str(tmp_path), "--fail-on", "high"])
+        assert result.exit_code == 1
+        # Crucial contract: the report was NOT lost on policy failure!
+        assert "Engineering Review Board" in result.stdout
+        assert "Threshold: HIGH" in result.stdout
+        assert "Status:    FAILED" in result.stdout
+        assert "High severity issue" in result.stdout
+
+
+def test_ci_contract_policy_pass_exits_zero(tmp_path: Path) -> None:
+    finding = SynthesizedFinding(
+        id="high:1",
+        finding_ids=["high:1"],
+        title="High severity issue",
+        summary="Missing request timeout",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    mock_state = _mock_review_state_with_findings(tmp_path, [finding])
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(app, ["review", str(tmp_path), "--fail-on", "critical"])
+        assert result.exit_code == 0
+        assert "Threshold: CRITICAL" in result.stdout
+        assert "Status:    PASSED" in result.stdout
+
+
+def test_ci_contract_json_policy_failure_exit_one_and_valid_json(tmp_path: Path) -> None:
+    finding = SynthesizedFinding(
+        id="high:1",
+        finding_ids=["high:1"],
+        title="High severity issue",
+        summary="Missing request timeout",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    mock_state = _mock_review_state_with_findings(tmp_path, [finding])
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--fail-on", "high", "--format", "json"],
+        )
+        assert result.exit_code == 1
+        payload = json.loads(result.stdout)
+        assert "policy" in payload
+        assert payload["policy"]["passed"] is False
+        assert payload["policy"]["fail_on"] == "high"
+        assert payload["policy"]["matching_finding_ids"] == ["high:1"]
+        assert len(payload["findings"]) == 1
+
+
+def test_ci_contract_json_policy_pass_exit_zero_and_valid_json(tmp_path: Path) -> None:
+    finding = SynthesizedFinding(
+        id="high:1",
+        finding_ids=["high:1"],
+        title="High severity issue",
+        summary="Missing request timeout",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    mock_state = _mock_review_state_with_findings(tmp_path, [finding])
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--fail-on", "critical", "--format", "json"],
+        )
+        assert result.exit_code == 0
+        payload = json.loads(result.stdout)
+        assert "policy" in payload
+        assert payload["policy"]["passed"] is True
+        assert payload["policy"]["fail_on"] == "critical"
+        assert payload["policy"]["matching_finding_ids"] == []
+
+
+def test_ci_contract_execution_failure_distinct_from_policy_failure(tmp_path: Path) -> None:
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch(
+            "erb.cli.AgentRunner.run_review",
+            side_effect=RuntimeError("Provider connection lost"),
+        ),
+    ):
+        # In terminal mode
+        result = runner.invoke(app, ["review", str(tmp_path), "--fail-on", "high"])
+        assert result.exit_code != 0
+        assert result.exit_code != 1  # Must NOT be 1 (policy failure code)
+        assert result.exit_code == 2
+        assert "Review Policy" not in result.stdout
+        assert "FAILED" not in result.stdout
+
+        # In JSON mode: execution failure must NOT output JSON claiming policy failed
+        result_json = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--fail-on", "high", "--format", "json"],
+        )
+        assert result_json.exit_code == 2
+        assert result_json.stdout.strip() == ""
+        assert "policy" not in result_json.stdout
+
+
+def test_ci_contract_configuration_failure_before_execution(tmp_path: Path) -> None:
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review") as mock_run_review,
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--fail-on", "invalid-threshold"],
+        )
+        assert result.exit_code == 2
+        assert mock_run_review.call_count == 0
+
+
+def test_ci_contract_invalid_repository_path() -> None:
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review") as mock_run_review,
+    ):
+        result = runner.invoke(
+            app,
+            ["review", "/path/to/definitely/nonexistent/repository"],
+        )
+        assert result.exit_code == 2
+        assert mock_run_review.call_count == 0
+
+
+def test_ci_contract_json_stdout_purity(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--format", "json"],
+        )
+        assert result.exit_code == 0
+        # Stdout must be strictly parseable directly as JSON without header/footer lines
+        parsed = json.loads(result.stdout)
+        assert isinstance(parsed, dict)
+        assert "repository" in parsed
+        assert "findings" in parsed
+        assert "summary" in parsed
+
+
+def test_ci_contract_deterministic_exit(tmp_path: Path) -> None:
+    finding = SynthesizedFinding(
+        id="crit:1",
+        finding_ids=["crit:1"],
+        title="Critical vuln",
+        summary="SQL Injection",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.CRITICAL,
+    )
+    mock_state = _mock_review_state_with_findings(tmp_path, [finding])
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result1 = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--fail-on", "high", "--format", "json"],
+        )
+        result2 = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--fail-on", "high", "--format", "json"],
+        )
+
+        assert result1.exit_code == 1
+        assert result2.exit_code == 1
+        assert result1.stdout == result2.stdout
+
+
+@pytest.mark.parametrize(
+    "provider_flag",
+    ["--gemini", "--openrouter", "--ollama"],
+)
+def test_ci_contract_provider_independence(tmp_path: Path, provider_flag: str) -> None:
+    finding = SynthesizedFinding(
+        id="high:1",
+        finding_ids=["high:1"],
+        title="High severity issue",
+        summary="Missing request timeout",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    mock_state = _mock_review_state_with_findings(tmp_path, [finding])
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        # 1. Policy failure exits 1 across all providers
+        result_fail = runner.invoke(
+            app,
+            [provider_flag, "review", str(tmp_path), "--fail-on", "high"],
+        )
+        assert result_fail.exit_code == 1
+        assert "Status:    FAILED" in result_fail.stdout
+
+        # 2. Policy pass exits 0 across all providers
+        result_pass = runner.invoke(
+            app,
+            [provider_flag, "review", str(tmp_path), "--fail-on", "critical"],
+        )
+        assert result_pass.exit_code == 0
+        assert "Status:    PASSED" in result_pass.stdout

@@ -234,38 +234,44 @@ def review(
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
 
-    config = review_config.build_llm_config()
-    provider_instance = create_llm_provider(config)
-
-    registry = create_default_agent_registry(
-        provider_instance,
-    )
-
-    profile_resolver = ReviewProfileResolver(registry)
-    requested_agents = profile_resolver.resolve(review_config.profiles)
-    execution_plan = AgentDependencyResolver(
-        registry.all(),
-    ).resolve(
-        requested_agents,
-    )
-
-    progress_reporter = CLIProgressReporter() if review_config.progress else None
-
-    runner = AgentRunner(
-        agents=execution_plan,
-        llm=provider_instance,
-        provider=str(config.provider),
-        model=config.model,
-        profile=review_config.profile_str,
-        progress=progress_reporter,
-    )
-
     try:
+        config = review_config.build_llm_config()
+        provider_instance = create_llm_provider(config)
+
+        registry = create_default_agent_registry(
+            provider_instance,
+        )
+
+        profile_resolver = ReviewProfileResolver(registry)
+        requested_agents = profile_resolver.resolve(review_config.profiles)
+        execution_plan = AgentDependencyResolver(
+            registry.all(),
+        ).resolve(
+            requested_agents,
+        )
+
+        progress_reporter = CLIProgressReporter() if review_config.progress else None
+
+        runner = AgentRunner(
+            agents=execution_plan,
+            llm=provider_instance,
+            provider=str(config.provider),
+            model=config.model,
+            profile=review_config.profile_str,
+            progress=progress_reporter,
+        )
+
         state = runner.run_review(
             review_config.repository,
         )
     except KeyboardInterrupt:
         raise typer.Exit(code=130) from None
+    except (typer.Exit, typer.BadParameter):
+        raise
+    except Exception as exc:
+        err_console = Console(stderr=True)
+        err_console.print(f"Error: {exc}")
+        raise typer.Exit(code=2) from None
 
     final_report = FinalReviewReport.from_review_state(state)
     policy = ReviewPolicy(fail_on=review_config.fail_on)

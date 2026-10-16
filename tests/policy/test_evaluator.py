@@ -6,7 +6,7 @@ import pytest
 
 from erb.core.findings import FindingCategory, FindingSeverity
 from erb.policy.evaluator import ReviewPolicyEvaluator
-from erb.policy.models import FailureThreshold, ReviewPolicy
+from erb.policy.models import FailureThreshold, PolicyResult, ReviewPolicy
 from erb.synthesis.models import SynthesizedFinding
 
 
@@ -309,3 +309,14 @@ def test_empty_findings_pass_all_thresholds() -> None:
         result = evaluator.evaluate([], ReviewPolicy(fail_on=threshold))
         assert result.passed is True
         assert result.matching_finding_ids == []
+
+
+def test_policy_evaluator_is_pure_computation() -> None:
+    """Verify ReviewPolicyEvaluator produces PolicyResult without OS or exit-code side effects."""
+    evaluator = ReviewPolicyEvaluator()
+    policy = ReviewPolicy(fail_on=FailureThreshold.HIGH)
+    findings = [_make_finding("f1", FindingSeverity.HIGH)]
+    result = evaluator.evaluate(findings, policy)
+    assert isinstance(result, PolicyResult)
+    assert result.passed is False
+    assert not hasattr(result, "exit_code")
