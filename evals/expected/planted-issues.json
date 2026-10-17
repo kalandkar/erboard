@@ -1,0 +1,38 @@
+{
+  "_comment": "Expected review criteria for planted-issues fixture. Keyword matching is approximate across title, summary, and recommendation.",
+  "fixture": "planted-issues",
+  "must_find": [
+    {
+      "id": "http-no-timeout",
+      "category_any": ["reliability", "security", "performance"],
+      "keywords_any": ["timeout"],
+      "severity_range": ["low", "high"]
+    },
+    {
+      "id": "insecure-pickle",
+      "category_any": ["security"],
+      "keywords_any": ["pickle", "deserialization", "untrusted"],
+      "severity_range": ["medium", "critical"]
+    },
+    {
+      "id": "sql-injection",
+      "category_any": ["security"],
+      "keywords_any": ["sql", "injection", "concatenation", "parameterized"],
+      "severity_range": ["medium", "critical"]
+    },
+    {
+      "id": "broad-exception-handling",
+      "category_any": ["reliability", "code-quality", "maintainability", "architecture"],
+      "keywords_any": ["exception", "swallow", "suppress", "silent", "bare except"],
+      "severity_range": ["low", "critical"]
+    },
+    {
+      "id": "unpinned-dependencies-or-lockfile",
+      "category_any": ["dependency-security", "security", "devops"],
+      "keywords_any": ["lockfile", "lock file", "unpinned", "dependency constraints", "version bound"],
+      "severity_range": ["low", "high"]
+    }
+  ],
+  "must_not_claim": [],
+  "max_severity_overall": "critical"
+}

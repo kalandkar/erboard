@@ -1,0 +1,9 @@
+[project]
+name = "planted-service"
+version = "0.1.0"
+description = "A service with planted issues for review evaluation"
+dependencies = [
+    "requests",
+    "flask",
+    "sqlalchemy",
+]

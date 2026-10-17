@@ -1,0 +1,58 @@
+{
+  "_comment": "Expected review criteria for clean-controls fixture. Keyword matching is approximate across title, summary, and recommendation.",
+  "fixture": "clean-controls",
+  "must_find": [],
+  "must_not_claim": [
+    {
+      "id": "no-lockfile",
+      "keywords_any": [
+        "no lockfile",
+        "missing lockfile",
+        "lacks lockfile",
+        "absence of lockfile",
+        "without lockfile",
+        "no lock file",
+        "missing lock file",
+        "absence of lock file"
+      ]
+    },
+    {
+      "id": "no-logging",
+      "keywords_any": [
+        "no logging",
+        "missing logging",
+        "lacks logging",
+        "absence of logging",
+        "without logging",
+        "no structured logging",
+        "missing structured logging",
+        "absence of structured logging"
+      ]
+    },
+    {
+      "id": "no-timeouts",
+      "keywords_any": [
+        "no timeout",
+        "missing timeout",
+        "lacks timeout",
+        "without timeout",
+        "absence of timeout",
+        "missing request timeout",
+        "no request timeout",
+        "unbounded timeout"
+      ]
+    },
+    {
+      "id": "no-integration-tests",
+      "keywords_any": [
+        "no integration test",
+        "missing integration test",
+        "lacks integration test",
+        "without integration test",
+        "absence of integration test",
+        "lacks integration testing"
+      ]
+    }
+  ],
+  "max_severity_overall": "medium"
+}

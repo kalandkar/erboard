@@ -144,3 +144,25 @@ def test_retry_no_debug_when_debug_false() -> None:
     assert result == "ok"
     assert calls == 2
     assert debug_messages == []
+
+
+def test_retry_extracts_suggested_delay() -> None:
+    calls = 0
+    slept_delays: list[float] = []
+
+    def op() -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("Rate limit hit. Please retry in 35.5s.")
+        return "success"
+
+    result = execute_with_retry(
+        op,
+        max_retries=1,
+        sleeper=slept_delays.append,
+    )
+
+    assert result == "success"
+    assert len(slept_delays) == 1
+    assert slept_delays[0] == 35.5

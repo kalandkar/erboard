@@ -1,0 +1,8 @@
+[project]
+name = "clean-service"
+version = "0.1.0"
+description = "A well-structured clean service with controls for false positives"
+dependencies = [
+    "requests>=2.31.0,<3.0.0",
+    "flask>=3.0.0,<4.0.0",
+]

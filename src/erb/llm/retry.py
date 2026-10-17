@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 import time
 from collections.abc import Callable
@@ -51,7 +52,12 @@ def execute_with_retry[T](
             if attempt >= total_attempts:
                 raise
 
-            delay = min(base_delay * (2 ** (attempt - 1)), max_delay)
+            suggested_delay = _extract_retry_delay(exc)
+            if suggested_delay is not None:
+                delay = min(max(base_delay, suggested_delay), max_delay)
+            else:
+                delay = min(base_delay * (2 ** (attempt - 1)), max_delay)
+
             delay_str = f"{int(delay)}s" if float(delay).is_integer() else f"{delay:.1f}s"
 
             if debug:
@@ -64,6 +70,30 @@ def execute_with_retry[T](
             sleeper(delay)
 
     raise RuntimeError("Unexpected retry loop termination.")
+
+
+def _extract_retry_delay(exc: Exception) -> float | None:
+    """Extract suggested retry delay in seconds from exception or error message."""
+    retry_after = getattr(exc, "retry_after", None)
+    if isinstance(retry_after, (int, float)) and retry_after > 0:
+        return float(retry_after)
+
+    err_str = str(exc)
+    patterns = [
+        r"retry in ([0-9.]+)s",
+        r"retryDelay[\'\"]?:\s*[\'\"]?([0-9.]+)s?",
+        r"retry[_-]after:\s*([0-9.]+)",
+    ]
+    for pattern in patterns:
+        m = re.search(pattern, err_str, re.IGNORECASE)
+        if m:
+            try:
+                val = float(m.group(1))
+                if val > 0:
+                    return val
+            except ValueError:
+                pass
+    return None
 
 
 def _emit_debug(message: str, debug_sink: Callable[[str], None] | None = None) -> None:
