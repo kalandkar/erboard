@@ -11,3 +11,11 @@ DEFAULT_BASE_URLS: dict[LLMProviderName, str | None] = {
     LLMProviderName.OPENROUTER: "https://openrouter.ai/api/v1",
     LLMProviderName.OLLAMA: "http://localhost:11434",
 }
+
+DEFAULT_TIMEOUT_SECONDS: dict[LLMProviderName, float] = {
+    LLMProviderName.GEMINI: 60.0,
+    LLMProviderName.OPENROUTER: 60.0,
+    LLMProviderName.OLLAMA: 300.0,
+}
+
+DEFAULT_MAX_RETRIES: int = 2

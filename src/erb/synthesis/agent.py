@@ -61,7 +61,7 @@ class ReviewSynthesisAgent:
             )
         except TypeError:
             raw_synthesis = self.llm.generate_structured(
-                prompt,
+                f"{SYNTHESIS_PROMPT}\n\n{prompt}",
                 response_model=ReviewSynthesis,
             )
 
@@ -250,8 +250,6 @@ class ReviewSynthesisAgent:
     def _build_prompt(findings: Sequence[SourceFinding]) -> str:
         """Construct the synthesis user prompt with specialist findings."""
         lines: list[str] = [
-            SYNTHESIS_PROMPT,
-            "",
             "Here are the specialist findings to consolidate:",
             "",
         ]

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from copy import deepcopy
 from typing import Any, TypeVar
 
@@ -7,6 +8,7 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, ValidationError
 
+from erb.llm.defaults import DEFAULT_MAX_RETRIES
 from erb.llm.errors import (
     LLMConfigurationError,
     LLMProviderError,
@@ -22,6 +24,7 @@ from erb.llm.models import (
     LLMUsage,
 )
 from erb.llm.provider import LLMProvider
+from erb.llm.retry import execute_with_retry
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -29,10 +32,21 @@ T = TypeVar("T", bound=BaseModel)
 class GeminiProvider(LLMProvider):
     """Google Gemini implementation of the LLM provider contract."""
 
+    model: str = ""
+    timeout: float | None = None
+    max_retries: int = DEFAULT_MAX_RETRIES
+    debug: bool = False
+    debug_sink: Callable[[str], None] | None = None
+    active_agent: str | None = None
+
     def __init__(
         self,
         api_key: str | None = None,
         model: str = "",
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        debug: bool = False,
+        debug_sink: Callable[[str], None] | None = None,
         **kwargs: Any,
     ) -> None:
         key = api_key or kwargs.get("api_key")
@@ -45,8 +59,20 @@ class GeminiProvider(LLMProvider):
             raise LLMConfigurationError("ERB_LLM_MODEL is not configured.")
 
         self.model = chosen_model
+        self.timeout = timeout
+        self.max_retries = max_retries if max_retries is not None else DEFAULT_MAX_RETRIES
+        self.debug = debug
+        self.debug_sink = debug_sink
+        self.active_agent: str | None = None
+
+        # SDK retries disabled (attempts=1) so ERB owns retries and observability.
+        http_options = types.HttpOptions(
+            timeout=int(timeout * 1000) if timeout is not None else None,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        )
         self.client = genai.Client(
             api_key=key,
+            http_options=http_options,
         )
 
     def generate(
@@ -92,11 +118,21 @@ class GeminiProvider(LLMProvider):
             config_kwargs["system_instruction"] = system_prompt
 
         config = types.GenerateContentConfig(**config_kwargs)
-        try:
-            response = self.client.models.generate_content(
+
+        def _call() -> Any:
+            return self.client.models.generate_content(
                 model=self.model,
                 contents=user_prompt,
                 config=config,
+            )
+
+        try:
+            response = execute_with_retry(
+                _call,
+                max_retries=self.max_retries,
+                agent_name=self.active_agent,
+                debug=self.debug,
+                debug_sink=self.debug_sink,
             )
         except Exception as exc:
             raise LLMProviderError(f"Gemini request failed: {exc}") from exc
@@ -148,23 +184,24 @@ class GeminiProvider(LLMProvider):
             ),
         )
 
-        for attempt in range(4):
-            try:
-                response = self.client.models.generate_content(
-                    model=model_to_use,
-                    contents=user_content,
-                    config=config,
-                )
-                self.last_usage = self._extract_usage(response)
-                break
-            except Exception as exc:
-                is_rate_limit = "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)
-                if is_rate_limit and attempt < 3:
-                    import time
+        def _call() -> Any:
+            return self.client.models.generate_content(
+                model=model_to_use,
+                contents=user_content,
+                config=config,
+            )
 
-                    time.sleep(15 * (attempt + 1))
-                    continue
-                raise LLMProviderError(f"Gemini request failed: {exc}") from exc
+        try:
+            response = execute_with_retry(
+                _call,
+                max_retries=self.max_retries,
+                agent_name=self.active_agent,
+                debug=self.debug,
+                debug_sink=self.debug_sink,
+            )
+            self.last_usage = self._extract_usage(response)
+        except Exception as exc:
+            raise LLMProviderError(f"Gemini request failed: {exc}") from exc
 
         content = getattr(response, "text", None)
         if not content:
@@ -185,11 +222,20 @@ class GeminiProvider(LLMProvider):
         user_content: str,
         config: types.GenerateContentConfig,
     ) -> object:
-        try:
+        def _call() -> Any:
             return self.client.models.generate_content(
                 model=request.model or self.model,
                 contents=user_content,
                 config=config,
+            )
+
+        try:
+            return execute_with_retry(
+                _call,
+                max_retries=self.max_retries,
+                agent_name=self.active_agent,
+                debug=self.debug,
+                debug_sink=self.debug_sink,
             )
         except Exception as exc:
             raise LLMProviderError(f"Gemini request failed: {exc}") from exc

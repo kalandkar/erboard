@@ -5,7 +5,10 @@ MANIFEST_TO_PACKAGE_MANAGER: dict[str, str] = {
     "pnpm-lock.yaml": "pnpm",
     "yarn.lock": "Yarn",
     "package-lock.json": "npm",
+    "bun.lock": "bun",
+    "bun.lockb": "bun",
     "pyproject.toml": "uv/pip",
+    "uv.lock": "uv",
     "requirements.txt": "pip",
     "poetry.lock": "Poetry",
     "Pipfile": "Pipenv",
@@ -14,9 +17,13 @@ MANIFEST_TO_PACKAGE_MANAGER: dict[str, str] = {
     "build.gradle": "Gradle",
     "build.gradle.kts": "Gradle",
     "go.mod": "Go Modules",
+    "go.sum": "Go Modules",
     "Cargo.toml": "Cargo",
+    "Cargo.lock": "Cargo",
     "Gemfile": "Bundler",
+    "Gemfile.lock": "Bundler",
     "composer.json": "Composer",
+    "composer.lock": "Composer",
 }
 
 

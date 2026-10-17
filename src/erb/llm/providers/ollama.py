@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Callable
 from typing import Any, TypeVar
@@ -7,32 +8,52 @@ from typing import Any, TypeVar
 from openai import OpenAI
 from pydantic import BaseModel
 
+from erb.llm.defaults import DEFAULT_MAX_RETRIES
 from erb.llm.models import LLMUsage
 from erb.llm.provider import LLMProvider
+from erb.llm.retry import execute_with_retry
 from erb.llm.structured import parse_structured_output
 
 T = TypeVar("T", bound=BaseModel)
 
 
 class OllamaProvider(LLMProvider):
+    model: str = ""
+    timeout: float | None = None
+    max_retries: int = DEFAULT_MAX_RETRIES
+    debug: bool = False
+    debug_sink: Callable[[str], None] | None = None
+    active_agent: str | None = None
+    reasoning_effort: str | None = None
+
     def __init__(
         self,
         *,
         model: str,
         base_url: str,
+        timeout: float | None = None,
+        max_retries: int | None = None,
         debug: bool = False,
         debug_sink: Callable[[str], None] | None = None,
+        reasoning_effort: str | None = None,
     ) -> None:
         self.model = model
-        self.client = OpenAI(
-            api_key="ollama",
-            base_url=f"{base_url.rstrip('/')}/v1",
-        )
+        self.timeout = timeout
+        self.max_retries = max_retries if max_retries is not None else DEFAULT_MAX_RETRIES
         self.debug = debug
         self.debug_sink = debug_sink
         self.active_agent: str | None = None
+        self.reasoning_effort = reasoning_effort or os.getenv("ERB_OLLAMA_REASONING_EFFORT")
         self.last_usage: LLMUsage | None = None
         self.last_thinking: str | None = None
+
+        # SDK retries disabled (max_retries=0) so ERB owns retries and observability.
+        self.client = OpenAI(
+            api_key="ollama",
+            base_url=f"{base_url.rstrip('/')}/v1",
+            timeout=timeout,
+            max_retries=0,
+        )
 
     def _emit_debug(self, message: str) -> None:
         """Emit diagnostic message to debug_sink or sys.stderr without polluting stdout."""
@@ -165,18 +186,30 @@ class OllamaProvider(LLMProvider):
             self._emit_debug(f"{prefix} LLM request started")
             self._emit_debug(f"{prefix} model: {self.model}")
 
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {
-                    "role": "system",
-                    "content": system_prompt,
-                },
-                {
-                    "role": "user",
-                    "content": user_prompt,
-                },
-            ],
+        def _call() -> Any:
+            kwargs: dict[str, Any] = {
+                "model": self.model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": system_prompt,
+                    },
+                    {
+                        "role": "user",
+                        "content": user_prompt,
+                    },
+                ],
+            }
+            if self.reasoning_effort:
+                kwargs["extra_body"] = {"reasoning_effort": self.reasoning_effort}
+            return self.client.chat.completions.create(**kwargs)
+
+        response = execute_with_retry(
+            _call,
+            max_retries=self.max_retries,
+            agent_name=self.active_agent,
+            debug=self.debug,
+            debug_sink=self.debug_sink,
         )
 
         self.last_usage = self._extract_usage(response)
@@ -210,26 +243,38 @@ class OllamaProvider(LLMProvider):
             self._emit_debug(f"{prefix} LLM request started")
             self._emit_debug(f"{prefix} model: {self.model}")
 
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {
-                    "role": "system",
-                    "content": system_prompt,
+        def _call() -> Any:
+            kwargs: dict[str, Any] = {
+                "model": self.model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": system_prompt,
+                    },
+                    {
+                        "role": "user",
+                        "content": user_prompt,
+                    },
+                ],
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": response_model.__name__,
+                        "schema": response_model.model_json_schema(),
+                        "strict": True,
+                    },
                 },
-                {
-                    "role": "user",
-                    "content": user_prompt,
-                },
-            ],
-            response_format={
-                "type": "json_schema",
-                "json_schema": {
-                    "name": response_model.__name__,
-                    "schema": response_model.model_json_schema(),
-                    "strict": True,
-                },
-            },
+            }
+            if self.reasoning_effort:
+                kwargs["extra_body"] = {"reasoning_effort": self.reasoning_effort}
+            return self.client.chat.completions.create(**kwargs)
+
+        response = execute_with_retry(
+            _call,
+            max_retries=self.max_retries,
+            agent_name=self.active_agent,
+            debug=self.debug,
+            debug_sink=self.debug_sink,
         )
 
         self.last_usage = self._extract_usage(response)

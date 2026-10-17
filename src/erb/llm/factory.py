@@ -19,6 +19,9 @@ def create_llm_provider(
         return GeminiProvider(
             api_key=config.api_key,
             model=config.model,
+            timeout=config.timeout,
+            max_retries=config.max_retries,
+            debug=config.debug,
         )
 
     if config.provider == LLMProviderName.OPENROUTER:
@@ -31,12 +34,17 @@ def create_llm_provider(
             api_key=config.api_key,
             model=config.model,
             base_url=config.base_url or DEFAULT_BASE_URLS[LLMProviderName.OPENROUTER],
+            timeout=config.timeout,
+            max_retries=config.max_retries,
+            debug=config.debug,
         )
 
     if config.provider == LLMProviderName.OLLAMA:
         return OllamaProvider(
             model=config.model,
             base_url=config.base_url or DEFAULT_BASE_URLS[LLMProviderName.OLLAMA],
+            timeout=config.timeout,
+            max_retries=config.max_retries,
             debug=config.debug,
         )
 

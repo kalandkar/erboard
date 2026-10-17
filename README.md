@@ -35,7 +35,7 @@ Terminal Display or Machine-Readable JSON
 - **Profile-Aware Execution**: Target specific engineering concerns (`--profile security`, `--profile quality`) or execute full multi-discipline reviews.
 - **Multi-Profile Support**: Combine multiple profiles with automatic agent deduplication and unified reporting.
 - **Evidence-Based Findings**: Findings are grounded in repository evidence keys, paths, and content slices.
-- **Deterministic Finding Synthesis**: Deduplicates overlapping findings across agents and preserves provenance (`finding_ids`).
+- **Finding Synthesis**: Deduplicates overlapping specialist findings across agents and preserves provenance (`finding_ids`) using the review synthesis agent.
 - **Objective Priority Derivation**: Deterministically calculates finding priorities (`P0` through `P3`) based on severity and evidence confidence.
 - **CI/CD Quality Gates**: Configurable failure thresholds (`--fail-on <severity>`) with deterministic exit codes.
 - **Multiple Providers**: Built-in support for Google Gemini, OpenRouter, and local Ollama inference.
@@ -132,8 +132,9 @@ uv run erb review [OPTIONS] {repository}
 | | `--openrouter` | *Flag* | *False* | Use OpenRouter provider. |
 | | `--ollama` | *Flag* | *False* | Use local Ollama provider. |
 | **Model** | `--model` | String | *Provider default* | Override the default LLM model name. |
+| **Debug** | `--debug` | *Flag* | `False` | Emit diagnostics (provider timing, retry events, Ollama thinking trace) to stderr. |
 
-*(Note: Provider flags and `--model` can also be specified before the subcommand, e.g., `erb --openrouter --model anthropic/claude-3.5-sonnet review .`)*
+*(Note: Provider flags, `--model`, and `--debug` can also be specified before the subcommand, e.g., `erb --debug review .`)*
 
 ---
 
@@ -432,12 +433,15 @@ ERB is configured via CLI arguments and environment variables (loaded automatica
 | :--- | :--- | :--- |
 | `ERB_GEMINI_API_KEY` | API key for Google Gemini inference. | *None* |
 | `ERB_GEMINI_MODEL` | Model override for Google Gemini. | `gemini-3.1-flash-lite` |
-| `ERB_LLM_MODEL` | General model fallback across providers. | *None* |
+| `ERB_LLM_MODEL` | Fallback model name for Google Gemini. | *None* |
+| `ERB_LLM_TIMEOUT_SECONDS` | Maximum timeout in seconds per provider request. | `60.0` (Gemini, OpenRouter), `300.0` (Ollama) |
+| `ERB_LLM_MAX_RETRIES` | Maximum retry attempts for failed provider requests. | `2` |
 | `ERB_OPENROUTER_API_KEY` | API key for OpenRouter inference. | *None* |
 | `ERB_OPENROUTER_MODEL` | Model override for OpenRouter. | `google/gemini-2.5-flash` |
 | `ERB_OPENROUTER_BASE_URL` | Base API URL for OpenRouter. | `https://openrouter.ai/api/v1` |
 | `ERB_OLLAMA_MODEL` | Model override for local Ollama. | `qwen3.5:9b` |
 | `ERB_OLLAMA_BASE_URL` | Base API URL for local Ollama service. | `http://localhost:11434` |
+| `ERB_OLLAMA_REASONING_EFFORT` | Optional reasoning effort for Ollama (e.g., `none`, `low`, `medium`, `high`). | *None* |
 
 ---
 

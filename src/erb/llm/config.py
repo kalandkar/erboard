@@ -18,6 +18,8 @@ class LLMConfig(BaseModel):
     api_key: str | None = None
     base_url: str | None = None
     debug: bool = False
+    timeout: float | None = None
+    max_retries: int | None = None
 
     def __init__(self, **data: Any) -> None:
         if "gemini_api_key" in data and "api_key" not in data:

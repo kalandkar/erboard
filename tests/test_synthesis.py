@@ -729,3 +729,25 @@ def test_validator_rejects_fabricated_evidence_id() -> None:
             synthesis,
             [source],
         )
+
+
+def test_synthesis_prompt_not_duplicated() -> None:
+    from erb.synthesis.prompt import SYNTHESIS_PROMPT
+
+    source = _make_source_finding("arch:1")
+    calls: list[dict] = []
+
+    class MockProvider:
+        def generate_structured(self, **kwargs):
+            calls.append(kwargs)
+            return ReviewSynthesis(findings=[], themes=[], executive_summary="Done")
+
+    agent = ReviewSynthesisAgent(llm=MockProvider())
+    agent.synthesize([source])
+
+    assert len(calls) == 1
+    system_prompt = calls[0].get("system_prompt")
+    user_prompt = calls[0].get("user_prompt")
+    assert system_prompt == SYNTHESIS_PROMPT
+    assert "You are the Review Synthesis Agent" not in user_prompt
+    assert "Here are the specialist findings to consolidate:" in user_prompt

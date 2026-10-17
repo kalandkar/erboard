@@ -32,6 +32,11 @@ htmlcov/
 
 # Generated reports
 reports/
+review*.json
+*-debug.log
+review*.log
+review*.txt
+evals/results/
 
 # Temporary files
 tmp/

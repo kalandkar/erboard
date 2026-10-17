@@ -12,11 +12,17 @@ def test_factory_creates_gemini_provider() -> None:
         provider=LLMProviderName.GEMINI,
         model="gemini-test",
         api_key="test-key",
+        timeout=42.0,
+        max_retries=3,
+        debug=True,
     )
 
     provider = create_llm_provider(config)
 
     assert isinstance(provider, GeminiProvider)
+    assert provider.timeout == 42.0
+    assert provider.max_retries == 3
+    assert provider.debug is True
 
 
 def test_factory_creates_openrouter_provider() -> None:
@@ -24,22 +30,34 @@ def test_factory_creates_openrouter_provider() -> None:
         provider=LLMProviderName.OPENROUTER,
         model="test/model",
         api_key="test-key",
+        timeout=55.0,
+        max_retries=4,
+        debug=True,
     )
 
     provider = create_llm_provider(config)
 
     assert isinstance(provider, OpenRouterProvider)
+    assert provider.timeout == 55.0
+    assert provider.max_retries == 4
+    assert provider.debug is True
 
 
 def test_factory_creates_ollama_provider() -> None:
     config = LLMConfig(
         provider=LLMProviderName.OLLAMA,
         model="qwen3.5:9b",
+        timeout=120.0,
+        max_retries=1,
+        debug=True,
     )
 
     provider = create_llm_provider(config)
 
     assert isinstance(provider, OllamaProvider)
+    assert provider.timeout == 120.0
+    assert provider.max_retries == 1
+    assert provider.debug is True
 
 
 def test_gemini_requires_api_key() -> None:
