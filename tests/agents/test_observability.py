@@ -216,3 +216,56 @@ def test_observability_agent_registry_and_dependency_resolution() -> None:
     assert "data-architecture" not in agent.dependencies
     assert "dependency-security" not in agent.dependencies
     assert "testing" not in agent.dependencies
+
+
+def test_observability_agent_run_coerces_operations_category_to_observability(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "worker.py").write_text("def run(): pass\n", encoding="utf-8")
+
+    state = ReviewState(
+        repository=RepositoryAnalyzer(tmp_path).analyze(),
+    )
+    state.add_result(
+        AgentResult(
+            agent_name="repository-analyst",
+            summary="Repository baseline.",
+        )
+    )
+
+    provider = RecordingMockLLMProvider(
+        """
+        {
+          "summary": "Observability issue classified under operations.",
+          "findings": [
+            {
+              "category": "operations",
+              "severity": "medium",
+              "title": "Missing health metrics",
+              "description": "Health metrics are not exposed.",
+              "impact": "Operational degradation cannot be tracked.",
+              "recommendation": "Expose health metrics.",
+              "confidence": 0.9,
+              "evidence_ids": ["ev-7c9d2f4a8b31e612"]
+            }
+          ]
+        }
+        """,
+    )
+    agent = ObservabilityAgent(llm=LLMService(provider))
+
+    context = _create_context(tmp_path, state)
+    result = agent.run(context)
+
+    # Category was coerced to OBSERVABILITY
+    assert len(result.findings) == 1
+    assert result.findings[0].category == FindingCategory.OBSERVABILITY
+
+    # Passes FindingValidator cleanly
+    validator = FindingValidator()
+    validator.validate(
+        result,
+        allowed_categories=agent.allowed_finding_categories,
+        allowed_evidence_ids={"ev-7c9d2f4a8b31e612"},
+    )

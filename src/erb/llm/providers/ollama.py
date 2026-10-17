@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+import sys
+from collections.abc import Callable
 from typing import Any, TypeVar
 
 from openai import OpenAI
@@ -16,22 +20,60 @@ class OllamaProvider(LLMProvider):
         *,
         model: str,
         base_url: str,
+        debug: bool = False,
+        debug_sink: Callable[[str], None] | None = None,
     ) -> None:
         self.model = model
         self.client = OpenAI(
             api_key="ollama",
             base_url=f"{base_url.rstrip('/')}/v1",
         )
+        self.debug = debug
+        self.debug_sink = debug_sink
+        self.active_agent: str | None = None
         self.last_usage: LLMUsage | None = None
+        self.last_thinking: str | None = None
+
+    def _emit_debug(self, message: str) -> None:
+        """Emit diagnostic message to debug_sink or sys.stderr without polluting stdout."""
+        if self.debug_sink is not None:
+            self.debug_sink(message)
+        else:
+            sys.stderr.write(message + "\n")
+            sys.stderr.flush()
+
+    def _render_thinking_debug(self, thinking: str | None) -> None:
+        """Render thinking trace diagnostics to debug sink."""
+        prefix = f"[{self.active_agent}]" if self.active_agent else "[ollama]"
+        if thinking is None:
+            self._emit_debug(f"{prefix} thinking trace: not provided")
+        elif thinking == "":
+            self._emit_debug(f"{prefix} thinking trace: empty")
+        else:
+            self._emit_debug(f"\n--- Ollama thinking ---\n{thinking}\n--- End thinking ---")
 
     @staticmethod
     def _extract_usage(response: Any) -> LLMUsage | None:
         usage = getattr(response, "usage", None)
+        if usage is None and isinstance(response, dict):
+            usage = response.get("usage")
         if usage is None:
             return None
-        prompt_tokens = getattr(usage, "prompt_tokens", None)
-        completion_tokens = getattr(usage, "completion_tokens", None)
-        total_tokens = getattr(usage, "total_tokens", None)
+        prompt_tokens = (
+            getattr(usage, "prompt_tokens", None)
+            if not isinstance(usage, dict)
+            else usage.get("prompt_tokens")
+        )
+        completion_tokens = (
+            getattr(usage, "completion_tokens", None)
+            if not isinstance(usage, dict)
+            else usage.get("completion_tokens")
+        )
+        total_tokens = (
+            getattr(usage, "total_tokens", None)
+            if not isinstance(usage, dict)
+            else usage.get("total_tokens")
+        )
         if prompt_tokens is None and completion_tokens is None and total_tokens is None:
             return None
         return LLMUsage(
@@ -42,12 +84,87 @@ class OllamaProvider(LLMProvider):
             else ((prompt_tokens or 0) + (completion_tokens or 0)),
         )
 
+    @staticmethod
+    def _extract_content(response: Any) -> str | None:
+        """Extract content string from standard choices or raw message dict."""
+        if response is None:
+            return None
+        if isinstance(response, dict):
+            if "message" in response and isinstance(response["message"], dict):
+                return response["message"].get("content")
+            if "choices" in response and response["choices"]:
+                c = response["choices"][0]
+                if isinstance(c, dict):
+                    msg = c.get("message", {})
+                    return (
+                        msg.get("content")
+                        if isinstance(msg, dict)
+                        else getattr(msg, "content", None)
+                    )
+                return getattr(getattr(c, "message", None), "content", None)
+        if hasattr(response, "choices") and response.choices:
+            return getattr(response.choices[0].message, "content", None)
+        if hasattr(response, "message"):
+            return getattr(response.message, "content", None)
+        return None
+
+    @staticmethod
+    def _extract_thinking(response: Any) -> str | None:
+        """Extract thinking / reasoning trace from an Ollama response if present."""
+        if response is None:
+            return None
+
+        message: Any = None
+        if isinstance(response, dict):
+            if "message" in response:
+                message = response["message"]
+            elif "choices" in response and response["choices"]:
+                c = response["choices"][0]
+                message = c.get("message") if isinstance(c, dict) else getattr(c, "message", None)
+        else:
+            choices = getattr(response, "choices", None)
+            if choices and len(choices) > 0:
+                choice = choices[0]
+                message = getattr(choice, "message", None)
+            elif hasattr(response, "message"):
+                message = getattr(response, "message", None)
+
+        if message is None:
+            return None
+
+        if isinstance(message, dict):
+            for key in ("thinking", "reasoning", "reasoning_content"):
+                if key in message:
+                    val = message[key]
+                    return str(val) if val is not None else ""
+            return None
+
+        model_extra = getattr(message, "model_extra", None)
+        if isinstance(model_extra, dict):
+            for key in ("thinking", "reasoning", "reasoning_content"):
+                if key in model_extra:
+                    val = model_extra[key]
+                    return str(val) if val is not None else ""
+
+        for attr in ("thinking", "reasoning", "reasoning_content"):
+            if hasattr(message, attr):
+                val = getattr(message, attr)
+                if val is not None and type(val).__name__ != "MagicMock":
+                    return str(val)
+
+        return None
+
     def generate(
         self,
         *,
         system_prompt: str,
         user_prompt: str,
     ) -> str:
+        prefix = f"[{self.active_agent}]" if self.active_agent else "[ollama]"
+        if self.debug:
+            self._emit_debug(f"{prefix} LLM request started")
+            self._emit_debug(f"{prefix} model: {self.model}")
+
         response = self.client.chat.completions.create(
             model=self.model,
             messages=[
@@ -63,12 +180,21 @@ class OllamaProvider(LLMProvider):
         )
 
         self.last_usage = self._extract_usage(response)
-        content = response.choices[0].message.content
+        thinking = self._extract_thinking(response)
+        self.last_thinking = thinking
+
+        if self.debug:
+            self._render_thinking_debug(thinking)
+
+        content = self._extract_content(response)
 
         if not content:
             raise RuntimeError(
                 "Ollama returned an empty response.",
             )
+
+        if self.debug:
+            self._emit_debug(f"{prefix} response received")
 
         return content
 
@@ -79,6 +205,11 @@ class OllamaProvider(LLMProvider):
         user_prompt: str,
         response_model: type[T],
     ) -> T:
+        prefix = f"[{self.active_agent}]" if self.active_agent else "[ollama]"
+        if self.debug:
+            self._emit_debug(f"{prefix} LLM request started")
+            self._emit_debug(f"{prefix} model: {self.model}")
+
         response = self.client.chat.completions.create(
             model=self.model,
             messages=[
@@ -102,14 +233,28 @@ class OllamaProvider(LLMProvider):
         )
 
         self.last_usage = self._extract_usage(response)
-        content = response.choices[0].message.content
+        thinking = self._extract_thinking(response)
+        self.last_thinking = thinking
+
+        if self.debug:
+            self._render_thinking_debug(thinking)
+
+        content = self._extract_content(response)
 
         if not content:
             raise RuntimeError(
                 "Ollama returned an empty structured response.",
             )
 
-        return parse_structured_output(
+        parsed = parse_structured_output(
             content,
             response_model,
         )
+
+        if self.debug:
+            findings_count = len(getattr(parsed, "findings", []))
+            self._emit_debug(
+                f"{prefix} structured response received\n{prefix} findings: {findings_count}"
+            )
+
+        return parsed

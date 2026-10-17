@@ -93,7 +93,7 @@ For every finding, provide:
 
 - a concise title
 - severity
-- category
+- category (must strictly be "observability")
 - concrete explanation of the observability weakness
 - repository-relative evidence paths
 - relevant line ranges when available
@@ -121,8 +121,9 @@ Analyze the supplied repository evidence for:
 6. Telemetry hygiene (avoiding high-cardinality labels and secret exposure)
 7. Error reporting and exception visibility without swallowing diagnostic context
 
-For every finding, explain:
+For every finding, provide:
 
+- category set strictly to "observability"
 - the concrete visibility gap or diagnostic limitation identified
 - the repository evidence demonstrating the current deficiency
 - the operational impact on incident detection, triage, or root-cause analysis

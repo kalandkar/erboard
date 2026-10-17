@@ -31,6 +31,7 @@ class ReviewConfig(BaseModel):
     fail_on: FailureThreshold = FailureThreshold.NONE
     output: Path | None = None
     progress: bool = True
+    debug: bool = False
 
     @field_validator("repository", mode="before")
     @classmethod
@@ -118,6 +119,7 @@ class ReviewConfig(BaseModel):
         return build_llm_config(
             provider=self.provider,
             model=self.model,
+            debug=self.debug,
         )
 
 
@@ -134,6 +136,7 @@ def resolve_review_config(
     model: str | None = None,
     profile: list[ReviewProfile] | ReviewProfile | Sequence[str] | str | None = None,
     progress: bool = True,
+    debug: bool = False,
 ) -> ReviewConfig:
     """Resolve and validate raw options into a canonical ReviewConfig."""
     cmd_providers = [
@@ -170,4 +173,5 @@ def resolve_review_config(
         fail_on=fail_on,
         output=resolved_output,
         progress=progress,
+        debug=debug,
     )

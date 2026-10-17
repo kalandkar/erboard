@@ -69,6 +69,17 @@ def main(
         "--model",
         help="LLM model override.",
     ),
+    format: OutputFormat | None = typer.Option(
+        None,
+        "--format",
+        "--output-format",
+        help="Report format.",
+    ),
+    debug: bool = typer.Option(
+        False,
+        "--debug",
+        help="Enable developer debug output (e.g. Ollama thinking traces).",
+    ),
 ) -> None:
     selected_providers = [
         name
@@ -88,6 +99,8 @@ def main(
     ctx.ensure_object(dict)
     ctx.obj["provider"] = selected_providers[0] if selected_providers else None
     ctx.obj["model"] = model
+    ctx.obj["format"] = format
+    ctx.obj["debug"] = debug
 
 
 @app.command()
@@ -156,8 +169,8 @@ def evidence(
 def review(
     ctx: typer.Context,
     repository: Path = REPOSITORY_ARGUMENT,
-    format: OutputFormat = typer.Option(
-        OutputFormat.TERMINAL,
+    format: OutputFormat | None = typer.Option(
+        None,
         "--format",
         "--output-format",
         help="Report format.",
@@ -198,6 +211,11 @@ def review(
         "--profile",
         help="Review profile to execute.",
     ),
+    debug: bool = typer.Option(
+        False,
+        "--debug",
+        help="Enable developer debug output (e.g. Ollama thinking traces).",
+    ),
 ) -> None:
     """Run an AI engineering review."""
 
@@ -219,17 +237,20 @@ def review(
     root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
     selected_provider = cmd_providers[0] if cmd_providers else root_state.get("provider")
     selected_model = model or root_state.get("model")
+    selected_debug = debug or bool(root_state.get("debug", False))
+    selected_format = format or root_state.get("format") or OutputFormat.TERMINAL
 
     try:
         review_config = resolve_review_config(
             repository=repository,
-            format=format,
+            format=selected_format,
             fail_on=fail_on,
             output=output,
             provider=selected_provider,
             model=selected_model,
             profile=profile,
             progress=True,
+            debug=selected_debug,
         )
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc

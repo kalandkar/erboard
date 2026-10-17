@@ -12,6 +12,7 @@ def build_llm_config(
     *,
     provider: LLMProviderName | None = None,
     model: str | None = None,
+    debug: bool = False,
 ) -> LLMConfig:
     selected_provider = provider or LLMProviderName.GEMINI
 
@@ -22,4 +23,5 @@ def build_llm_config(
         model=selected_model,
         api_key=get_provider_api_key(selected_provider),
         base_url=get_provider_base_url(selected_provider),
+        debug=debug,
     )

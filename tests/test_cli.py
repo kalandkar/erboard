@@ -994,3 +994,83 @@ def test_ci_contract_provider_independence(tmp_path: Path, provider_flag: str) -
         )
         assert result_pass.exit_code == 0
         assert "Status:    PASSED" in result_pass.stdout
+
+
+# ==============================================================================
+# Step 114: Ollama Debug / Observability CLI Tests
+# ==============================================================================
+
+
+def test_cli_debug_flag_forwarded_from_root(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider") as mock_factory,
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["--ollama", "--debug", "review", str(tmp_path)],
+        )
+
+        assert result.exit_code == 0
+        mock_factory.assert_called_once()
+        config: LLMConfig = mock_factory.call_args[0][0]
+        assert config.provider == LLMProviderName.OLLAMA
+        assert config.debug is True
+
+
+def test_cli_debug_flag_forwarded_from_subcommand(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider") as mock_factory,
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--ollama", "--debug"],
+        )
+
+        assert result.exit_code == 0
+        mock_factory.assert_called_once()
+        config: LLMConfig = mock_factory.call_args[0][0]
+        assert config.provider == LLMProviderName.OLLAMA
+        assert config.debug is True
+
+
+def test_cli_debug_defaults_to_false(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider") as mock_factory,
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--ollama"],
+        )
+
+        assert result.exit_code == 0
+        mock_factory.assert_called_once()
+        config: LLMConfig = mock_factory.call_args[0][0]
+        assert config.debug is False
+
+
+def test_cli_debug_mode_json_stdout_purity(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        result = runner.invoke(
+            app,
+            ["--ollama", "--debug", "review", str(tmp_path), "--format", "json"],
+        )
+
+        assert result.exit_code == 0
+        # stdout must strictly parse as valid JSON
+        payload = json.loads(result.stdout)
+        assert isinstance(payload, dict)
+        assert payload["repository"] == tmp_path.name
+        assert "statistics" in payload
+        # Ensure no thinking or debug banner leaked into stdout
+        assert "--- Ollama thinking ---" not in result.stdout
+        assert "[ollama]" not in result.stdout

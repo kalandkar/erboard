@@ -37,6 +37,7 @@ def create_llm_provider(
         return OllamaProvider(
             model=config.model,
             base_url=config.base_url or DEFAULT_BASE_URLS[LLMProviderName.OLLAMA],
+            debug=config.debug,
         )
 
     raise ValueError(

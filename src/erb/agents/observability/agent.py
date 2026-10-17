@@ -120,8 +120,16 @@ class ObservabilityAgent(Agent):
             response_model=AgentResult,
         )
 
+        normalized_findings = [
+            finding.model_copy(update={"category": FindingCategory.OBSERVABILITY})
+            if finding.category != FindingCategory.OBSERVABILITY
+            else finding
+            for finding in result.findings
+        ]
+
         return result.model_copy(
             update={
                 "agent_name": self.name,
+                "findings": normalized_findings,
             },
         )

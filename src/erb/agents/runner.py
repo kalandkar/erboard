@@ -212,8 +212,11 @@ class AgentRunner:
                 current_agent_execution = execution
                 agent_started = self.clock.monotonic()
 
-                if self.llm is not None and hasattr(self.llm, "reset_usage"):
-                    self.llm.reset_usage()
+                if self.llm is not None:
+                    if hasattr(self.llm, "reset_usage"):
+                        self.llm.reset_usage()
+                    if hasattr(self.llm, "active_agent"):
+                        self.llm.active_agent = agent.name
 
                 try:
                     result = agent.run(context)
@@ -303,8 +306,11 @@ class AgentRunner:
                 source_findings = state.collect_source_findings()
                 state.source_findings = source_findings
 
-                if self.llm is not None and hasattr(self.llm, "reset_usage"):
-                    self.llm.reset_usage()
+                if self.llm is not None:
+                    if hasattr(self.llm, "reset_usage"):
+                        self.llm.reset_usage()
+                    if hasattr(self.llm, "active_agent"):
+                        self.llm.active_agent = "synthesis"
 
                 synthesis_agent = ReviewSynthesisAgent(llm=self.llm)
                 synthesis = synthesis_agent.synthesize(source_findings)

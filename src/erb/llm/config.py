@@ -17,6 +17,7 @@ class LLMConfig(BaseModel):
     model: str = "gemini-3.1-flash-lite"
     api_key: str | None = None
     base_url: str | None = None
+    debug: bool = False
 
     def __init__(self, **data: Any) -> None:
         if "gemini_api_key" in data and "api_key" not in data:
