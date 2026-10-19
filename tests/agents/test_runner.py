@@ -167,6 +167,7 @@ def test_build_agent_context(
     assert "server.ts" in context.files
     assert "TypeScript" in context.languages
     assert context.review_state is None
+    assert "application_context" in context.metadata
 
 
 def test_runner_runs_registered_agents(

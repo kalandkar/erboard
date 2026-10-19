@@ -31,6 +31,8 @@ def test_analyzer_builds_repository_intelligence(
     assert "Python" in intelligence.languages
     assert "pyproject.toml" in intelligence.dependency_manifests
     assert intelligence.characteristics["has_tests"] is True
+    assert intelligence.application_context is not None
+    assert isinstance(intelligence.application_context.types, list)
 
 
 def test_analyzer_excludes_evaluation_fixtures_and_results(

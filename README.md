@@ -445,7 +445,31 @@ ERB is configured via CLI arguments and environment variables (loaded automatica
 
 ---
 
+## Repository Architecture & Application Context
+
+### Application context
+
+Application context is derived from repository evidence and describes the types of software present in the repository.
+
+A repository may have multiple application types.
+
+The detector is deterministic and does not use an LLM.
+
+#### Supported Application Types:
+- `cli`: Command-line tools and utilities (e.g. entrypoints in `pyproject.toml` `[project.scripts]`, `package.json` `bin`, or CLI interfaces).
+- `service`: Long-running HTTP/network services and APIs (e.g. FastAPI, Express, Spring Boot, HTTP routing and server listen handlers).
+- `worker`: Background task runners and event/queue consumers (e.g. Celery, Kafka consumers, queue loops).
+- `library`: Reusable packages intended for import without application startup (e.g. package manifests without application entrypoints).
+- `frontend`: Browser and client applications (e.g. React, Vue, Svelte, UI components, frontend build scripts).
+- `tooling`: Developer tooling, code generators, linters, analyzers, and evaluation harnesses.
+- `unknown`: Insufficient positive evidence to determine application type.
+
+> `unknown` means insufficient positive evidence, not an inferred application type.
+
+---
+
 ## Project Structure
+
 
 ```text
 engineering-review-board/

@@ -37,6 +37,7 @@ def build_agent_context(
             "documentation_files": intelligence.documentation_files,
             "test_files": intelligence.test_files,
             "characteristics": intelligence.characteristics,
+            "application_context": intelligence.application_context.model_dump(),
         },
         review_state=review_state,
         llm=llm,

@@ -1,5 +1,7 @@
 from pydantic import BaseModel, Field
 
+from erb.repository.application_context import ApplicationContext
+
 
 class FileStatistics(BaseModel):
     total_files: int = 0
@@ -29,5 +31,7 @@ class RepositoryIntelligence(BaseModel):
     git: dict[str, object] = Field(default_factory=dict)
 
     characteristics: dict[str, bool] = Field(default_factory=dict)
+
+    application_context: ApplicationContext = Field(default_factory=ApplicationContext)
 
     warnings: list[str] = Field(default_factory=list)

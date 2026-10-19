@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from erb.repository.application_context import detect_application_context
 from erb.repository.dependencies import detect_dependency_manifests
 from erb.repository.documentation import detect_documentation
 from erb.repository.frameworks import detect_frameworks
@@ -53,6 +54,13 @@ class RepositoryAnalyzer:
             "has_git": bool(git_metadata.get("is_git_repository")),
         }
 
+        application_context = detect_application_context(
+            self.repository_path,
+            files=files,
+            frameworks=frameworks,
+            dependency_manifests=manifests,
+        )
+
         return RepositoryIntelligence(
             repository_path=str(self.repository_path),
             repository_name=self.repository_path.name,
@@ -68,4 +76,5 @@ class RepositoryAnalyzer:
             statistics=statistics,
             git=git_metadata,
             characteristics=characteristics,
+            application_context=application_context,
         )
