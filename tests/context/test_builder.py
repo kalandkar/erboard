@@ -199,3 +199,105 @@ def test_review_context_builder_does_not_include_transitive_results(tmp_path: Pa
     )
 
     assert set(context.prior_results) == {"agent-b"}
+
+
+def test_builder_injects_application_context() -> None:
+    agent_context = AgentContext(
+        repository_name="test-cli",
+        repository_path="/tmp/test-cli",
+        metadata={
+            "application_context": "cli tooling",
+        },
+    )
+    builder = ReviewContextBuilder()
+    agent = APIOnlyAgent()
+    review_context = builder.build(agent, agent_context)
+
+    assert "REPOSITORY APPLICATION CONTEXT" in review_context.instructions
+    assert "CLI TOOLING" in review_context.instructions
+
+
+def test_builder_preserves_base_instructions() -> None:
+    agent_context = AgentContext(
+        repository_name="test-cli",
+        repository_path="/tmp/test-cli",
+        metadata={
+            "application_context": "cli tooling",
+        },
+    )
+    builder = ReviewContextBuilder()
+    agent = APIOnlyAgent()
+    original_instructions = "Custom base instruction."
+    review_context = builder.build(
+        agent=agent,
+        repository_path=agent_context,
+        instructions=original_instructions,
+    )
+
+    assert original_instructions in review_context.instructions
+    assert "REPOSITORY APPLICATION CONTEXT" in review_context.instructions
+
+
+def test_builder_handles_missing_application_context() -> None:
+    agent_context = AgentContext(
+        repository_name="test-repo",
+        repository_path="/tmp/test-repo",
+        metadata={},
+    )
+    builder = ReviewContextBuilder()
+    agent = APIOnlyAgent()
+    review_context = builder.build(agent, agent_context)
+
+    assert "REPOSITORY APPLICATION CONTEXT" not in review_context.instructions
+
+
+def test_builder_handles_empty_application_context() -> None:
+    agent_context = AgentContext(
+        repository_name="test-repo",
+        repository_path="/tmp/test-repo",
+        metadata={
+            "application_context": "",
+        },
+    )
+    builder = ReviewContextBuilder()
+    agent = APIOnlyAgent()
+    review_context = builder.build(agent, agent_context)
+
+    assert "REPOSITORY APPLICATION CONTEXT" not in review_context.instructions
+
+
+def test_builder_injects_application_context_from_intelligence(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "cli-app"\n\n[project.scripts]\napp = "app.cli:main"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "cli.py").write_text("import typer\n", encoding="utf-8")
+    intelligence = RepositoryAnalyzer(tmp_path).analyze()
+    builder = ReviewContextBuilder()
+    agent = APIOnlyAgent()
+    review_context = builder.build(
+        agent=agent,
+        repository_path=str(tmp_path),
+        instructions="Analyze APIs.",
+        intelligence=intelligence,
+    )
+    assert "REPOSITORY APPLICATION CONTEXT" in review_context.instructions
+    assert "CLI" in review_context.instructions
+
+
+def test_format_for_llm_includes_application_context() -> None:
+    agent_context = AgentContext(
+        repository_name="test-cli",
+        repository_path="/tmp/test-cli",
+        metadata={
+            "application_context": "cli tooling",
+        },
+    )
+    builder = ReviewContextBuilder()
+    agent = APIOnlyAgent()
+    review_context = builder.build(agent, agent_context)
+    formatted = builder.format_for_llm(review_context)
+
+    assert "REPOSITORY APPLICATION CONTEXT" in formatted
+    assert "CLI TOOLING" in formatted

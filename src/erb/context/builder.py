@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from erb.context.models import ReviewContext
 from erb.context.prior_results import PriorResultsFormatter
-from erb.core.agent import Agent
+from erb.core.agent import Agent, AgentContext
 from erb.evidence.formatter import EvidenceFormatter
 from erb.evidence.selector import EvidenceSelector
 from erb.repository.intelligence import RepositoryIntelligence
@@ -24,31 +24,131 @@ class ReviewContextBuilder:
         self.evidence_formatter = evidence_formatter or EvidenceFormatter()
         self.prior_results_formatter = PriorResultsFormatter()
 
+    @staticmethod
+    def _format_application_context_directive(application_context: Any) -> str | None:
+        if not application_context:
+            return None
+
+        valid_types: list[str] = []
+        if isinstance(application_context, str):
+            valid_types = [
+                t.strip()
+                for t in application_context.split()
+                if t.strip() and t.strip().lower() != "unknown"
+            ]
+        elif isinstance(application_context, dict):
+            raw_types = application_context.get("types") or application_context.get(
+                "application_types"
+            )
+            if isinstance(raw_types, list):
+                valid_types = [
+                    str(t).strip()
+                    for t in raw_types
+                    if str(t).strip() and str(t).strip().lower() != "unknown"
+                ]
+            elif isinstance(raw_types, str) and raw_types.strip():
+                valid_types = [
+                    t.strip()
+                    for t in raw_types.split()
+                    if t.strip() and t.strip().lower() != "unknown"
+                ]
+        elif hasattr(application_context, "types"):
+            raw_types = application_context.types
+            if isinstance(raw_types, list):
+                valid_types = [
+                    str(t).strip()
+                    for t in raw_types
+                    if str(t).strip() and str(t).strip().lower() != "unknown"
+                ]
+        elif isinstance(application_context, (list, tuple, set)):
+            valid_types = [
+                str(t).strip()
+                for t in application_context
+                if str(t).strip() and str(t).strip().lower() != "unknown"
+            ]
+
+        if not valid_types:
+            return None
+
+        classification = " ".join(t.upper() for t in valid_types)
+
+        return (
+            "REPOSITORY APPLICATION CONTEXT\n\n"
+            f"ERB has classified this repository as: {classification}.\n\n"
+            "Use this classification when evaluating the repository.\n"
+            "Evaluate findings against the actual application context and available evidence.\n"
+            "Do not assume capabilities, requirements, deployment models, or architectural\n"
+            "patterns that are not supported by repository evidence.\n"
+            "Do not substitute a different application context."
+        )
+
     def build(
         self,
         agent: Agent,
-        repository_path: str,
-        instructions: str,
-        intelligence: RepositoryIntelligence,
+        repository_path: str | AgentContext | None = None,
+        instructions: str | None = None,
+        intelligence: RepositoryIntelligence | None = None,
         review_state: ReviewState | None = None,
+        application_context: Any = None,
     ) -> ReviewContext:
+        if isinstance(repository_path, AgentContext):
+            agent_context = repository_path
+            resolved_repo_path = agent_context.repository_path
+            resolved_instructions = instructions if instructions is not None else ""
+            resolved_review_state = review_state or agent_context.review_state
+            if intelligence is not None:
+                resolved_intelligence = intelligence
+            elif resolved_review_state is not None:
+                resolved_intelligence = resolved_review_state.repository
+            else:
+                resolved_intelligence = RepositoryIntelligence(
+                    repository_path=agent_context.repository_path,
+                    repository_name=agent_context.repository_name,
+                    files=agent_context.files,
+                    languages=agent_context.languages,
+                    frameworks=agent_context.frameworks,
+                )
+            if application_context is not None:
+                resolved_app_context = application_context
+            else:
+                resolved_app_context = agent_context.metadata.get("application_context")
+        else:
+            resolved_repo_path = str(repository_path) if repository_path is not None else ""
+            resolved_instructions = instructions or ""
+            resolved_review_state = review_state
+            if intelligence is not None:
+                resolved_intelligence = intelligence
+            elif resolved_review_state is not None:
+                resolved_intelligence = resolved_review_state.repository
+            else:
+                resolved_intelligence = RepositoryIntelligence(
+                    repository_path=resolved_repo_path,
+                    repository_name=Path(resolved_repo_path).name if resolved_repo_path else "",
+                )
+            if application_context is not None:
+                resolved_app_context = application_context
+            elif hasattr(resolved_intelligence, "application_context"):
+                resolved_app_context = resolved_intelligence.application_context
+            else:
+                resolved_app_context = None
+
         evidence_context = EvidenceSelector(
-            Path(repository_path),
+            Path(resolved_repo_path),
             policy=agent.evidence_policy,
         ).select(
-            intelligence,
+            resolved_intelligence,
         )
 
         prior_results = {}
 
-        if review_state is not None:
-            review_state.register_evidence(
+        if resolved_review_state is not None:
+            resolved_review_state.register_evidence(
                 agent.name,
                 {item.evidence_id for item in evidence_context.items},
             )
 
             for dependency in agent.dependencies:
-                result = review_state.get_result(dependency)
+                result = resolved_review_state.get_result(dependency)
 
                 if result is not None:
                     prior_results[dependency] = result
@@ -57,10 +157,19 @@ class ReviewContextBuilder:
             evidence_context,
         )
 
+        context_directive = self._format_application_context_directive(resolved_app_context)
+        if context_directive:
+            if resolved_instructions:
+                final_instructions = f"{resolved_instructions}\n\n{context_directive}"
+            else:
+                final_instructions = context_directive
+        else:
+            final_instructions = resolved_instructions
+
         return ReviewContext(
-            repository_name=intelligence.repository_name,
-            repository_path=intelligence.repository_path,
-            instructions=instructions,
+            repository_name=resolved_intelligence.repository_name,
+            repository_path=resolved_intelligence.repository_path,
+            instructions=final_instructions,
             evidence=evidence,
             prior_results=prior_results,
         )
