@@ -11,6 +11,7 @@ from erb.llm.configuration import build_llm_config
 from erb.policy.models import FailureThreshold
 from erb.reporting.models import OutputFormat
 from erb.review.profiles import ReviewProfile
+from erb.review.skip import parse_skip_agents
 
 
 class ReviewConfig(BaseModel):
@@ -26,7 +27,9 @@ class ReviewConfig(BaseModel):
     repository: Path
     provider: LLMProviderName = LLMProviderName.GEMINI
     model: str | None = None
-    profiles: list[ReviewProfile] = Field(default_factory=lambda: [ReviewProfile.FULL])
+    profiles: list[ReviewProfile] = Field(default_factory=lambda: [ReviewProfile.AUTO])
+    skip: list[str] = Field(default_factory=list)
+    agent_config: Path | None = None
     output_format: OutputFormat = OutputFormat.TERMINAL
     fail_on: FailureThreshold = FailureThreshold.NONE
     output: Path | None = None
@@ -64,7 +67,7 @@ class ReviewConfig(BaseModel):
     @classmethod
     def _validate_profiles(cls, v: Any) -> list[ReviewProfile]:
         if v is None:
-            return [ReviewProfile.FULL]
+            return [ReviewProfile.AUTO]
         if isinstance(v, (ReviewProfile, str)):
             v = [v]
         resolved: list[ReviewProfile] = []
@@ -79,8 +82,24 @@ class ReviewConfig(BaseModel):
             else:
                 raise ValueError(f"Invalid profile type: {type(p)}")
         if not resolved:
-            return [ReviewProfile.FULL]
+            return [ReviewProfile.AUTO]
         return resolved
+
+    @field_validator("skip", mode="before")
+    @classmethod
+    def _validate_skip(cls, v: Any) -> list[str]:
+        if v is None:
+            return []
+        if isinstance(v, str):
+            v = [v]
+        return parse_skip_agents(v)
+
+    @field_validator("agent_config", mode="before")
+    @classmethod
+    def _validate_agent_config(cls, v: Any) -> Path | None:
+        if v is None:
+            return None
+        return Path(v).resolve() if isinstance(v, (str, Path)) else v
 
     @field_validator("output_format", mode="before")
     @classmethod
@@ -137,6 +156,8 @@ def resolve_review_config(
     profile: list[ReviewProfile] | ReviewProfile | Sequence[str] | str | None = None,
     progress: bool = True,
     debug: bool = False,
+    skip: Sequence[str] | str | None = None,
+    agent_config: Path | str | None = None,
 ) -> ReviewConfig:
     """Resolve and validate raw options into a canonical ReviewConfig."""
     cmd_providers = [
@@ -168,10 +189,12 @@ def resolve_review_config(
         repository=Path(repository),
         provider=selected_provider,
         model=model,
-        profiles=profiles_input if profiles_input is not None else [ReviewProfile.FULL],
+        profiles=profiles_input if profiles_input is not None else [ReviewProfile.AUTO],
         output_format=format,
         fail_on=fail_on,
         output=resolved_output,
         progress=progress,
         debug=debug,
+        skip=skip if skip is not None else [],
+        agent_config=agent_config,
     )

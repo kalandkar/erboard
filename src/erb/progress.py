@@ -20,6 +20,7 @@ class ReviewStarted:
     provider: str
     model: str
     total_agents: int
+    project_types: list[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,11 @@ class CLIProgressReporter:
             self.console.print("Engineering Review Board", style="bold")
             self.console.print(divider)
             self.console.print(f"Repository: [cyan]{event.repository_name}[/cyan]")
+            if event.project_types:
+                type_str = ", ".join(event.project_types)
+                self.console.print(f"Type:       [cyan]{type_str}[/cyan]")
+            elif event.project_types is not None:
+                self.console.print("Type:       [cyan]unknown[/cyan]")
             self.console.print(f"Profile:    [cyan]{event.profile.upper()}[/cyan]")
             self.console.print(f"Provider:   [cyan]{event.provider.capitalize()}[/cyan]")
             self.console.print(f"Model:      [cyan]{event.model}[/cyan]")

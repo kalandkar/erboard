@@ -25,10 +25,12 @@ from erb.reporting import (
     ReportFormatter,
 )
 from erb.repository.analyzer import RepositoryAnalyzer
+from erb.review.agent_config import AgentConfigLoader
 from erb.review.config import resolve_review_config
 from erb.review.dependencies import AgentDependencyResolver
 from erb.review.profile_resolver import ReviewProfileResolver
 from erb.review.profiles import ReviewProfile
+from erb.review.skip import parse_skip_agents, validate_skip_agents
 
 app = typer.Typer(
     name="erb",
@@ -207,9 +209,19 @@ def review(
         help="LLM model override.",
     ),
     profile: list[ReviewProfile] = typer.Option(
-        [ReviewProfile.FULL],
+        [ReviewProfile.AUTO],
         "--profile",
         help="Review profile to execute.",
+    ),
+    skip: list[str] = typer.Option(
+        [],
+        "--skip",
+        help="Agents to skip (comma-separated or repeatable).",
+    ),
+    agent_config: Path | None = typer.Option(
+        None,
+        "--agent-config",
+        help="Path to agent configuration file.",
     ),
     debug: bool = typer.Option(
         False,
@@ -251,11 +263,22 @@ def review(
             profile=profile,
             progress=True,
             debug=selected_debug,
+            skip=skip,
+            agent_config=agent_config,
         )
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
 
     try:
+        intelligence = RepositoryAnalyzer(
+            review_config.repository,
+        ).analyze()
+
+        loaded_agent_config = AgentConfigLoader().load(
+            target_repo=review_config.repository,
+            config_path=review_config.agent_config,
+        )
+
         config = review_config.build_llm_config()
         provider_instance = create_llm_provider(config)
 
@@ -263,8 +286,20 @@ def review(
             provider_instance,
         )
 
+        parsed_skip = parse_skip_agents(review_config.skip)
+        validate_skip_agents(parsed_skip, registry)
+
         profile_resolver = ReviewProfileResolver(registry)
-        requested_agents = profile_resolver.resolve(review_config.profiles)
+        requested_agents = profile_resolver.resolve(
+            review_config.profiles,
+            intelligence=intelligence,
+            agent_config=loaded_agent_config,
+        )
+
+        if parsed_skip:
+            skip_set = set(parsed_skip)
+            requested_agents = [name for name in requested_agents if name not in skip_set]
+
         execution_plan = AgentDependencyResolver(
             registry.all(),
         ).resolve(
@@ -284,11 +319,16 @@ def review(
 
         state = runner.run_review(
             review_config.repository,
+            intelligence=intelligence,
         )
     except KeyboardInterrupt:
         raise typer.Exit(code=130) from None
     except (typer.Exit, typer.BadParameter):
         raise
+    except ValueError as exc:
+        err_console = Console(stderr=True)
+        err_console.print(f"Error: {exc}")
+        raise typer.Exit(code=2) from None
     except Exception as exc:
         err_console = Console(stderr=True)
         err_console.print(f"Error: {exc}")

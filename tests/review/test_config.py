@@ -26,13 +26,36 @@ def test_default_review_config(tmp_path: Path) -> None:
     assert config.repository == tmp_path.resolve()
     assert config.provider == LLMProviderName.GEMINI
     assert config.model is None
-    assert config.profiles == [ReviewProfile.FULL]
+    assert config.profiles == [ReviewProfile.AUTO]
     assert config.output_format == OutputFormat.TERMINAL
     assert config.fail_on == FailureThreshold.NONE
     assert config.output is None
     assert config.progress is True
+    assert config.profile_names == ["auto"]
+    assert config.profile_str == "auto"
+    assert config.skip == []
+    assert config.agent_config is None
+
+
+def test_review_config_profile_full_explicit(tmp_path: Path) -> None:
+    config = ReviewConfig(repository=tmp_path, profiles=[ReviewProfile.FULL])
+
+    assert config.profiles == [ReviewProfile.FULL]
     assert config.profile_names == ["full"]
     assert config.profile_str == "full"
+
+
+def test_review_config_skip_and_agent_config(tmp_path: Path) -> None:
+    custom_cfg = tmp_path / "custom.json"
+    custom_cfg.write_text("{}", encoding="utf-8")
+    config = ReviewConfig(
+        repository=tmp_path,
+        skip=["architecture,performance", "security"],
+        agent_config=custom_cfg,
+    )
+
+    assert config.skip == ["architecture", "performance", "security"]
+    assert config.agent_config == custom_cfg.resolve()
 
 
 def test_explicit_review_config(tmp_path: Path) -> None:

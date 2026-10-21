@@ -38,6 +38,7 @@ class FinalReviewReport(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     repository: str
+    project_types: list[str] | None = None
     summary: str = ""
     executive_summary: str = ""
     themes: list[ReviewTheme] = Field(default_factory=list)
@@ -110,8 +111,21 @@ class FinalReviewReport(BaseModel):
             completion_tokens=total_usage.output_tokens if total_usage else None,
         )
 
+        project_types: list[str] | None = None
+        if hasattr(state, "repository") and state.repository is not None:
+            app_ctx = getattr(state.repository, "application_context", None)
+            if app_ctx is not None:
+                types = getattr(app_ctx, "types", None) or getattr(
+                    app_ctx, "application_types", None
+                )
+                if types:
+                    project_types = list(types)
+                elif types is not None and isinstance(types, (list, tuple, set)):
+                    project_types = ["unknown"]
+
         return cls(
             repository=repo_name,
+            project_types=project_types,
             executive_summary=exec_summary,
             summary=exec_summary,
             themes=themes,

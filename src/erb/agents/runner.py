@@ -29,6 +29,7 @@ from erb.progress import (
     SynthesisStarted,
 )
 from erb.repository.analyzer import RepositoryAnalyzer
+from erb.repository.intelligence import RepositoryIntelligence
 from erb.review.dependencies import AgentDependencyResolver
 from erb.review.execution import (
     AgentExecution,
@@ -82,10 +83,12 @@ class AgentRunner:
     def _create_review_state(
         self,
         repository_path: str | Path,
+        intelligence: RepositoryIntelligence | None = None,
     ) -> ReviewState:
-        intelligence = RepositoryAnalyzer(
-            Path(repository_path),
-        ).analyze()
+        if intelligence is None:
+            intelligence = RepositoryAnalyzer(
+                Path(repository_path),
+            ).analyze()
 
         return ReviewState(
             repository=intelligence,
@@ -94,6 +97,7 @@ class AgentRunner:
     def run_review(
         self,
         repository_path: str | Path,
+        intelligence: RepositoryIntelligence | None = None,
     ) -> ReviewState:
         """Run all applicable agents and return the resulting ReviewState."""
 
@@ -108,6 +112,31 @@ class AgentRunner:
         ordered_agents = resolver.resolve()
         total_agents = len(ordered_agents)
 
+        project_types: list[str] | None = None
+        if intelligence is not None and getattr(intelligence, "application_context", None):
+            types = getattr(intelligence.application_context, "types", None) or getattr(
+                intelligence.application_context, "application_types", None
+            )
+            if types:
+                project_types = list(types)
+            else:
+                project_types = ["unknown"]
+        elif intelligence is None and self.progress is not None:
+            try:
+                repo_p = Path(repository_path)
+                if repo_p.is_dir():
+                    intelligence = RepositoryAnalyzer(repo_p).analyze()
+                    if getattr(intelligence, "application_context", None):
+                        types = getattr(intelligence.application_context, "types", None) or getattr(
+                            intelligence.application_context, "application_types", None
+                        )
+                        if types:
+                            project_types = list(types)
+                        else:
+                            project_types = ["unknown"]
+            except Exception:
+                pass
+
         if self.progress is not None:
             self.progress.on_event(
                 ReviewStarted(
@@ -116,6 +145,7 @@ class AgentRunner:
                     provider=self.provider,
                     model=self.model,
                     total_agents=total_agents,
+                    project_types=project_types,
                 )
             )
             self.progress.on_event(RepositoryAnalysisStarted())
@@ -129,6 +159,7 @@ class AgentRunner:
             analysis_started_monotonic = self.clock.monotonic()
             state = self._create_review_state(
                 repository_path,
+                intelligence=intelligence,
             )
             analysis_duration = self.clock.monotonic() - analysis_started_monotonic
 

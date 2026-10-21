@@ -344,7 +344,7 @@ def test_cli_review_output_format_alias_json(tmp_path: Path) -> None:
         assert payload["repository"] == tmp_path.name
 
 
-def test_cli_review_profile_full_default(tmp_path: Path) -> None:
+def test_cli_review_profile_auto_default(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
         patch("erb.cli.create_llm_provider"),
@@ -366,7 +366,46 @@ def test_cli_review_profile_full_default(tmp_path: Path) -> None:
             else mock_runner_cls.call_args[0][0]
         )
         passed_names = [a.name for a in passed_agents]
+        # Auto profile on empty directory resolves always_include (10) + unknown (3) = 13 agents
+        assert len(passed_names) == 13
+        assert mock_runner_cls.call_args[1].get("profile") == "auto"
+        assert "architecture" in passed_names
+        assert "code-quality" in passed_names
+        assert "maintainability" in passed_names
+        assert "security" in passed_names
+        assert "performance" in passed_names
+        assert "reliability" in passed_names
+        assert "product-engineering" in passed_names
+        assert "scalability" not in passed_names
+        assert "distributed-systems" not in passed_names
+        assert "observability" not in passed_names
+        assert "event-driven-systems" not in passed_names
+
+
+def test_cli_review_profile_full_explicit(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--profile", "full"],
+        )
+
+        assert result.exit_code == 0
+        mock_runner_cls.assert_called_once()
+        passed_agents = (
+            mock_runner_cls.call_args[1].get("agents")
+            if "agents" in mock_runner_cls.call_args[1]
+            else mock_runner_cls.call_args[0][0]
+        )
+        passed_names = [a.name for a in passed_agents]
         assert len(passed_names) == 25
+        assert mock_runner_cls.call_args[1].get("profile") == "full"
         assert "scalability" in passed_names
         assert "distributed-systems" in passed_names
         assert "event-driven-systems" in passed_names
@@ -747,7 +786,126 @@ def test_cli_default_configuration_values(tmp_path: Path) -> None:
         mock_runner_cls.assert_called_once()
         kwargs = mock_runner_cls.call_args[1]
         assert kwargs.get("provider") == "gemini"
-        assert kwargs.get("profile") == "full"
+        assert kwargs.get("profile") == "auto"
+
+
+def test_cli_review_skip_comma_separated(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--profile", "full", "--skip=architecture,performance"],
+        )
+
+        assert result.exit_code == 0
+        passed_agents = mock_runner_cls.call_args[1].get("agents")
+        passed_names = [a.name for a in passed_agents]
+        assert len(passed_names) == 23
+        assert "architecture" not in passed_names
+        assert "performance" not in passed_names
+        assert "code-quality" in passed_names
+
+
+def test_cli_review_skip_repeatable(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--profile",
+                "full",
+                "--skip",
+                "architecture",
+                "--skip",
+                "performance",
+            ],
+        )
+
+        assert result.exit_code == 0
+        passed_agents = mock_runner_cls.call_args[1].get("agents")
+        passed_names = [a.name for a in passed_agents]
+        assert len(passed_names) == 23
+        assert "architecture" not in passed_names
+        assert "performance" not in passed_names
+
+
+def test_cli_review_skip_disallow_repository_analyst(tmp_path: Path) -> None:
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--skip", "repository-analyst"],
+        )
+
+        assert result.exit_code == 2
+        assert "repository-analyst" in result.output
+        assert "foundation agent" in result.output
+        mock_runner_cls.assert_not_called()
+
+
+def test_cli_review_skip_unknown_agent(tmp_path: Path) -> None:
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--skip", "invalid-specialist-name"],
+        )
+
+        assert result.exit_code == 2
+        assert "Unknown agent(s) to skip" in result.output
+        mock_runner_cls.assert_not_called()
+
+
+def test_cli_review_custom_agent_config(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    config_file = tmp_path / "custom_agents.json"
+    config_file.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "always_include": ["repository-analyst", "security"],
+                "project_types": {"unknown": ["testing"]},
+                "conditional_signals": {},
+                "exclude_agents": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--agent-config", str(config_file)],
+        )
+
+        assert result.exit_code == 0
+        passed_agents = mock_runner_cls.call_args[1].get("agents")
+        passed_names = [a.name for a in passed_agents]
+        assert passed_names == ["repository-analyst", "security", "testing"]
 
 
 # ==============================================================================

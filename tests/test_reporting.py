@@ -863,3 +863,68 @@ def test_formatter_does_not_determine_exit_code() -> None:
     assert "FAILED" in term_out
     parsed = json.loads(json_out)
     assert parsed["policy"]["passed"] is False
+
+
+def test_terminal_report_displays_project_types() -> None:
+    """Verify that format_terminal includes Type: below Repository: when present."""
+    report = FinalReviewReport(
+        repository="engineering-review-board",
+        project_types=["cli", "tooling"],
+        summary="Clean repo.",
+        findings=[],
+        statistics=ReviewStatistics(agents_executed=13),
+    )
+    formatter = ReportFormatter()
+    term_out = formatter.format_terminal(report)
+
+    assert (
+        "Repository: engineering-review-board\nType:       cli, tooling\nAgents:     13" in term_out
+    )
+
+
+def test_terminal_report_displays_unknown_or_omitted_project_types() -> None:
+    """Verify that unknown project types display 'Type: unknown' and None omits Type:."""
+    formatter = ReportFormatter()
+
+    # Unknown
+    report_unknown = FinalReviewReport(
+        repository="unknown-repo",
+        project_types=["unknown"],
+        findings=[],
+        statistics=ReviewStatistics(agents_executed=5),
+    )
+    term_unknown = formatter.format_terminal(report_unknown)
+    assert "Type:       unknown" in term_unknown
+
+    # None (omitted)
+    report_none = FinalReviewReport(
+        repository="synthetic-repo",
+        project_types=None,
+        findings=[],
+        statistics=ReviewStatistics(agents_executed=5),
+    )
+    term_none = formatter.format_terminal(report_none)
+    assert "Type:" not in term_none
+
+
+def test_from_review_state_with_application_context() -> None:
+    """Verify from_review_state extracts project_types from application_context."""
+    from erb.repository.application_context import ApplicationContext
+
+    intel = RepositoryIntelligence(
+        repository_path="/tmp/test-service",
+        repository_name="test-service",
+        application_context=ApplicationContext(types=["service", "worker"]),
+    )
+    state = ReviewState(repository=intel)
+    report = FinalReviewReport.from_review_state(state)
+
+    assert report.project_types == ["service", "worker"]
+
+    formatter = ReportFormatter()
+    term_out = formatter.format_terminal(report)
+    assert "Type:       service, worker" in term_out
+
+    json_out = formatter.format_json(report)
+    data = json.loads(json_out)
+    assert data["project_types"] == ["service", "worker"]

@@ -337,3 +337,67 @@ def test_progress_cancellation_stops_active_status() -> None:
         )
     )
     assert reporter._status is None
+
+
+def test_progress_header_displays_project_types() -> None:
+    """Verify that ReviewStarted displays detected project Type: aligned under Repository:."""
+    output_stream = io.StringIO()
+    console = Console(file=output_stream, force_terminal=False)
+    reporter = CLIProgressReporter(console=console)
+
+    reporter.on_event(
+        ReviewStarted(
+            repository_name="engineering-review-board",
+            profile="AUTO",
+            provider="Gemini",
+            model="gemini-3.5-flash-lite",
+            total_agents=13,
+            project_types=["cli", "tooling"],
+        )
+    )
+
+    rendered = output_stream.getvalue()
+    expected_lines = [
+        "Repository: engineering-review-board",
+        "Type:       cli, tooling",
+        "Profile:    AUTO",
+        "Provider:   Gemini",
+        "Model:      gemini-3.5-flash-lite",
+    ]
+    for line in expected_lines:
+        assert line in rendered
+
+
+def test_progress_header_displays_unknown_or_omitted_project_types() -> None:
+    """Verify that unknown project types display 'Type: unknown' and None omits Type:."""
+    # Unknown
+    output_unknown = io.StringIO()
+    console_unknown = Console(file=output_unknown, force_terminal=False)
+    reporter_unknown = CLIProgressReporter(console=console_unknown)
+    reporter_unknown.on_event(
+        ReviewStarted(
+            repository_name="unknown-repo",
+            profile="AUTO",
+            provider="Gemini",
+            model="gemini-3.5-flash-lite",
+            total_agents=10,
+            project_types=["unknown"],
+        )
+    )
+    assert "Type:       unknown" in output_unknown.getvalue()
+
+    # None (omitted)
+    output_none = io.StringIO()
+    console_none = Console(file=output_none, force_terminal=False)
+    reporter_none = CLIProgressReporter(console=console_none)
+    reporter_none.on_event(
+        ReviewStarted(
+            repository_name="synthetic-repo",
+            profile="AUTO",
+            provider="Gemini",
+            model="gemini-3.5-flash-lite",
+            total_agents=10,
+            project_types=None,
+        )
+    )
+    assert "Type:" not in output_none.getvalue()

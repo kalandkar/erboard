@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from erb.agents.runner import AgentRunner
     from erb.llm.provider import LLMProvider
     from erb.progress import ProgressReporter
+    from erb.repository.intelligence import RepositoryIntelligence
     from erb.review.state import ReviewState
 
 
@@ -32,16 +33,42 @@ class ReviewRunner:
         self.registry = registry
         self.progress = progress
 
-    def create_agent_runner(self) -> AgentRunner:
+    def create_agent_runner(
+        self,
+        intelligence: RepositoryIntelligence | None = None,
+    ) -> AgentRunner:
         """Construct the underlying AgentRunner configured according to ReviewConfig."""
         from erb.agents.defaults import create_default_agent_registry
         from erb.agents.runner import AgentRunner
+        from erb.repository.analyzer import RepositoryAnalyzer
+        from erb.review.agent_config import AgentConfigLoader
+        from erb.review.skip import validate_skip_agents
+
+        if intelligence is None:
+            intelligence = RepositoryAnalyzer(self.config.repository).analyze()
 
         llm_config = self.config.build_llm_config()
         provider_instance = self.llm or create_llm_provider(llm_config)
         agent_registry = self.registry or create_default_agent_registry(provider_instance)
+
+        agent_config = AgentConfigLoader().load(
+            target_repo=self.config.repository,
+            config_path=self.config.agent_config,
+        )
+
+        validate_skip_agents(self.config.skip, agent_registry)
+
         profile_resolver = ReviewProfileResolver(agent_registry)
-        requested_agents = profile_resolver.resolve(self.config.profiles)
+        requested_agents = profile_resolver.resolve(
+            self.config.profiles,
+            intelligence=intelligence,
+            agent_config=agent_config,
+        )
+
+        if self.config.skip:
+            skip_set = set(self.config.skip)
+            requested_agents = [name for name in requested_agents if name not in skip_set]
+
         execution_plan = AgentDependencyResolver(agent_registry.all()).resolve(requested_agents)
 
         progress_reporter = (
@@ -61,5 +88,8 @@ class ReviewRunner:
 
     def run(self) -> ReviewState:
         """Execute the review and return the resulting ReviewState."""
-        runner = self.create_agent_runner()
-        return runner.run_review(self.config.repository)
+        from erb.repository.analyzer import RepositoryAnalyzer
+
+        intelligence = RepositoryAnalyzer(self.config.repository).analyze()
+        runner = self.create_agent_runner(intelligence=intelligence)
+        return runner.run_review(self.config.repository, intelligence=intelligence)

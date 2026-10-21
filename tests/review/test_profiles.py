@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from erb.agents.architecture.agent import ArchitectureAgent
@@ -630,3 +632,42 @@ def test_profile_resolution_does_not_mutate_agent_metadata() -> None:
     }
 
     assert after == before
+
+
+def test_profile_resolver_auto_with_cli_intelligence(tmp_path: Path) -> None:
+    from erb.agents.defaults import create_default_agent_registry
+    from erb.repository.application_context import ApplicationContext
+    from erb.repository.intelligence import RepositoryIntelligence
+
+    registry = create_default_agent_registry()
+    resolver = ReviewProfileResolver(registry)
+
+    intelligence = RepositoryIntelligence(
+        repository_path=str(tmp_path),
+        repository_name=tmp_path.name,
+        application_context=ApplicationContext(types=["cli"]),
+        ci_files=[".github/workflows/ci.yml"],
+    )
+
+    requested = resolver.resolve(ReviewProfile.AUTO, intelligence=intelligence)
+    assert "repository-analyst" in requested
+    assert "architecture" in requested
+    assert "performance" in requested
+    assert "reliability" in requested
+    assert "devops" in requested  # from has_ci_or_infra
+    assert "distributed-systems" not in requested
+    assert "frontend-engineering" not in requested
+
+
+def test_profile_resolver_auto_without_intelligence_fallback() -> None:
+    from erb.agents.defaults import create_default_agent_registry
+
+    registry = create_default_agent_registry()
+    resolver = ReviewProfileResolver(registry)
+
+    requested = resolver.resolve(ReviewProfile.AUTO)
+    assert "repository-analyst" in requested
+    assert "architecture" in requested
+    assert "code-quality" in requested
+    assert "performance" in requested
+    assert "distributed-systems" not in requested

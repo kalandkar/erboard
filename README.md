@@ -31,9 +31,12 @@ Terminal Display or Machine-Readable JSON
 ## Key Features
 
 - **25 Implemented Review Agents**: Dedicated agents across architecture, reliability, performance, security, data, DevOps, and code quality.
+- **Context-Aware Auto Profile**: Default `--profile auto` detects project type (service, CLI, worker, frontend, library, …) and selects only the relevant agents, eliminating noise and reducing token costs.
+- **Configurable Agent Selection**: `~/.erb/agent_config.json` (auto-created on first run) defines which agents run per project type and under which signals (CI/infra, AI/LLM, database, event-messaging). Supports a 4-tier fallback hierarchy: CLI override → target-repo config → user global config → built-in defaults.
 - **Dependency-First Execution**: Automatic topological ordering of agents ensures foundation analysis precedes specialist evaluation.
-- **Profile-Aware Execution**: Target specific engineering concerns (`--profile security`, `--profile quality`) or execute full multi-discipline reviews.
+- **Profile-Aware Execution**: Target specific engineering concerns (`--profile security`, `--profile quality`) or force all 25 agents (`--profile full`).
 - **Multi-Profile Support**: Combine multiple profiles with automatic agent deduplication and unified reporting.
+- **Agent Skip**: Exclude individual agents at runtime with `--skip <name>` without changing your profile.
 - **Evidence-Based Findings**: Findings are grounded in repository evidence keys, paths, and content slices.
 - **Finding Synthesis**: Deduplicates overlapping specialist findings across agents and preserves provenance (`finding_ids`) using the review synthesis agent.
 - **Objective Priority Derivation**: Deterministically calculates finding priorities (`P0` through `P3`) based on severity and evidence confidence.
@@ -124,7 +127,9 @@ uv run erb review [OPTIONS] {repository}
 
 | Option | Flag(s) | Allowed Values | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| **Profile** | `--profile` | `full`, `quality`, or any domain profile | `full` | Review profile to execute. Can be passed multiple times. |
+| **Profile** | `--profile` | `auto`, `full`, `quality`, or any domain profile | `auto` | Review profile to execute. `auto` selects agents based on repository context. `full` runs all 25 agents. Can be passed multiple times. |
+| **Skip Agents** | `--skip` | Agent name(s) | *None* | Skip individual agents. Accepts a comma-separated list or can be repeated (e.g., `--skip devops --skip caching`). |
+| **Agent Config** | `--agent-config` | File path | *See hierarchy* | Path to a custom `agent_config.json`. Overrides the automatic config lookup hierarchy. |
 | **Quality Gate** | `--fail-on` | `none`, `info`, `low`, `medium`, `high`, `critical` | `none` | Fail with exit code 1 when findings meet or exceed this severity. |
 | **Format** | `--format`, `--output-format` | `terminal`, `json`, `text` | `terminal` | Output report format. |
 | **Output File** | `--output`, `-o` | File path | *stdout* | Write report to file instead of standard output. |
@@ -181,7 +186,8 @@ uv run erb --ollama review .
 
 | Profile | Category / Scope | Resolved Agents |
 | :--- | :--- | :--- |
-| `full` *(default)* | Comprehensive | Executes all 25 registered agents. |
+| `auto` *(default)* | Context-Aware | Detects project type and signals; selects only the relevant agents automatically. |
+| `full` | Comprehensive | Executes all 25 registered agents unconditionally. |
 | `quality` | Composite Quality | `architecture`, `code-quality`, `maintainability`, `api-design` |
 | `architecture` | Architecture Group | `architecture`, `api-design` |
 | `performance` | Performance Group | `performance`, `scalability` |
@@ -209,6 +215,69 @@ You can specify `--profile` multiple times to run targeted multi-discipline revi
 ```bash
 uv run erb review . --profile architecture --profile security --profile caching
 ```
+
+### Skipping Individual Agents
+
+Use `--skip` to exclude specific agents without changing your profile:
+
+```bash
+# Skip a single agent
+uv run erb review . --skip devops
+
+# Skip multiple agents (comma-separated or repeated flag)
+uv run erb review . --skip devops,caching
+uv run erb review . --skip devops --skip caching
+```
+
+### Agent Configuration (`agent_config.json`)
+
+The `auto` profile is driven by a configurable JSON file. ERB resolves it using a **4-tier fallback hierarchy**:
+
+1. `--agent-config <path>` — explicit CLI override
+2. `<target-repo>/.erb/agent_config.json` — per-repository config (commit alongside your code)
+3. `~/.erb/agent_config.json` — global user config (auto-created with defaults on first run)
+4. Built-in Python defaults
+
+The configuration file structure:
+
+```json
+{
+  "version": 1,
+  "always_include": [
+    "repository-analyst", "architecture", "code-quality",
+    "maintainability", "security", "dependency-security",
+    "testing", "documentation", "developer-experience", "portfolio-hiring"
+  ],
+  "project_types": {
+    "service": ["api-design", "performance", "scalability", "reliability",
+                "distributed-systems", "data-architecture", "caching",
+                "observability", "devops", "production-readiness",
+                "infrastructure-cost", "product-engineering"],
+    "cli":     ["performance", "reliability", "product-engineering"],
+    "worker":  ["performance", "scalability", "reliability", "distributed-systems",
+                "event-driven-systems", "data-architecture", "caching",
+                "observability", "devops", "production-readiness",
+                "infrastructure-cost", "product-engineering"],
+    "frontend":["frontend-engineering", "performance", "reliability",
+                "caching", "product-engineering"],
+    "library": ["api-design", "performance", "reliability"],
+    "tooling": ["performance", "reliability"],
+    "unknown": ["performance", "reliability", "product-engineering"]
+  },
+  "conditional_signals": {
+    "has_ci_or_infra":           ["devops", "infrastructure-cost"],
+    "has_ai_llm":                ["ai-llm-engineering"],
+    "has_database_or_data_layer":["data-architecture"],
+    "has_event_messaging":       ["event-driven-systems"]
+  },
+  "exclude_agents": []
+}
+```
+
+- **`always_include`** — agents that always run regardless of project type.
+- **`project_types`** — additional agents added per detected application type (a repo may have multiple types).
+- **`conditional_signals`** — additional agents triggered when specific infrastructure signals are detected (CI files, LLM frameworks, databases, event queues).
+- **`exclude_agents`** — agents to unconditionally suppress (applied after all inclusions).
 
 ---
 
@@ -489,7 +558,7 @@ engineering-review-board/
 │   ├── progress/             # Rich live terminal progress reporting
 │   ├── reporting/            # Terminal and JSON formatters, report models
 │   ├── repository/           # Static repository analysis and intelligence
-│   ├── review/               # ReviewConfig, ReviewRunner, profiles, dependencies
+│   ├── review/               # ReviewConfig, ReviewRunner, profiles, AgentConfig, auto-selection
 │   └── synthesis/            # Multi-agent synthesis, deduplication, and themes
 ├── tests/                    # 800+ automated unit, regression, and CLI tests
 ├── pyproject.toml            # Project specification, dependencies, tool configurations
@@ -546,8 +615,11 @@ uv run ruff check --fix .
 - [x] Deterministic review policy quality gates (`--fail-on`)
 - [x] Multi-profile resolution and filtering
 - [x] Formalized review configuration contract (`ReviewConfig`)
+- [x] Context-aware `auto` profile — project-type detection, conditional signals, `always_include`
+- [x] Configurable `agent_config.json` with 4-tier fallback hierarchy (CLI → repo → user global → built-in)
+- [x] `--skip` flag for runtime agent exclusion without profile changes
+- [x] Auto-creation of `~/.erb/agent_config.json` with defaults on first run
 
 ### Next Directions
 - Incremental review caching for large repositories
-- Custom user-defined review profiles and quality rules
 - GitHub Pull Request automated comment integration

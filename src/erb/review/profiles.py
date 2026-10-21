@@ -2,6 +2,7 @@ from enum import StrEnum
 
 
 class ReviewProfile(StrEnum):
+    AUTO = "auto"
     FULL = "full"
     ARCHITECTURE = "architecture"
     SECURITY = "security"

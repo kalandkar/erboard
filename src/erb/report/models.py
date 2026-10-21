@@ -17,6 +17,7 @@ class ReviewReport(BaseModel):
 
     repository_name: str
     repository_path: str
+    project_types: list[str] | None = None
 
     provider: str
     model: str

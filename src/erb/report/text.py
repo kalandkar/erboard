@@ -9,9 +9,13 @@ class TextReportRenderer:
     def render(self, report: ReviewReport) -> str:
         lines: list[str] = []
 
+        lines.append(f"Repository: {report.repository_name}")
+        if report.project_types:
+            lines.append(f"Type:       {', '.join(report.project_types)}")
+        elif report.project_types is not None:
+            lines.append("Type:       unknown")
         lines.extend(
             [
-                f"Repository: {report.repository_name}",
                 f"Provider: {report.provider}",
                 f"Model: {report.model}",
                 f"Status: {report.status}",

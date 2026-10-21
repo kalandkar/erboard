@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from erb.agents.registry import AgentRegistry
 from erb.core.agent import Agent
 from erb.core.agent_group import AgentGroup
+from erb.review.agent_config import AgentConfig
+from erb.review.context_selector import ContextAgentSelector
 from erb.review.dependencies import AgentDependencyResolver
 from erb.review.profiles import ReviewProfile
+
+if TYPE_CHECKING:
+    from erb.repository.intelligence import RepositoryIntelligence
 
 QUALITY_PROFILE_AGENTS: tuple[str, ...] = (
     "architecture",
@@ -22,16 +28,31 @@ class ReviewProfileResolver:
     def __init__(self, registry: AgentRegistry) -> None:
         self.registry = registry
 
-    def resolve_many(self, profiles: Sequence[ReviewProfile]) -> list[str]:
+    def resolve_many(
+        self,
+        profiles: Sequence[ReviewProfile],
+        intelligence: RepositoryIntelligence | None = None,
+        agent_config: AgentConfig | None = None,
+    ) -> list[str]:
         """Resolve multiple review profiles into a deterministic union of agent names."""
         if not profiles:
             return []
         if len(profiles) == 1:
-            return self.resolve_single(profiles[0])
+            return self.resolve_single(
+                profiles[0],
+                intelligence=intelligence,
+                agent_config=agent_config,
+            )
 
         all_requested: set[str] = set()
         for p in profiles:
-            all_requested.update(self.resolve_single(p))
+            all_requested.update(
+                self.resolve_single(
+                    p,
+                    intelligence=intelligence,
+                    agent_config=agent_config,
+                )
+            )
 
         # Preserve registry order for determinism regardless of CLI profile order
         return [agent.name for agent in self.registry.all() if agent.name in all_requested]
@@ -39,13 +60,43 @@ class ReviewProfileResolver:
     def resolve(
         self,
         profile: ReviewProfile | Sequence[ReviewProfile],
+        intelligence: RepositoryIntelligence | None = None,
+        agent_config: AgentConfig | None = None,
     ) -> list[str]:
         """Resolve one or more review profiles into a list of requested agent names."""
         if isinstance(profile, (list, tuple, set)):
-            return self.resolve_many(list(profile))
-        return self.resolve_single(profile)
+            return self.resolve_many(
+                list(profile),
+                intelligence=intelligence,
+                agent_config=agent_config,
+            )
+        return self.resolve_single(
+            profile,
+            intelligence=intelligence,
+            agent_config=agent_config,
+        )
 
-    def resolve_single(self, profile: ReviewProfile) -> list[str]:
+    def resolve_single(
+        self,
+        profile: ReviewProfile,
+        intelligence: RepositoryIntelligence | None = None,
+        agent_config: AgentConfig | None = None,
+    ) -> list[str]:
+        if profile == ReviewProfile.AUTO:
+            if intelligence is not None:
+                selector = ContextAgentSelector(agent_config)
+                return selector.select(intelligence, registry=self.registry)
+            cfg = agent_config or AgentConfig()
+            combined: list[str] = []
+            for a in cfg.always_include:
+                if a not in combined:
+                    combined.append(a)
+            for a in cfg.project_types.get("unknown", []):
+                if a not in combined:
+                    combined.append(a)
+            valid_names = {a.name for a in self.registry.all()}
+            return [name for name in combined if name in valid_names]
+
         if profile == ReviewProfile.FULL:
             return [agent.name for agent in self.registry.all()]
 

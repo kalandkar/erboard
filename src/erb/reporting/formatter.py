@@ -100,8 +100,13 @@ class ReportFormatter:
             "Engineering Review Board",
             DIVIDER,
             f"Repository: {report.repository}",
-            f"Agents:     {report.statistics.agents_executed}",
         ]
+        if report.project_types:
+            type_str = ", ".join(report.project_types)
+            header_lines.append(f"Type:       {type_str}")
+        elif report.project_types is not None:
+            header_lines.append("Type:       unknown")
+        header_lines.append(f"Agents:     {report.statistics.agents_executed}")
         if report.duration_seconds is not None:
             header_lines.append(f"Duration:   {report.duration_seconds:.2f}s")
         sections.append("\n".join(header_lines))
@@ -264,6 +269,9 @@ class ReportFormatter:
             "findings": [_format_finding_json(finding) for finding in sorted_findings],
             "statistics": stats_payload,
         }
+
+        if getattr(report, "project_types", None) is not None:
+            payload["project_types"] = report.project_types
 
         if report.total_usage is not None:
             payload["total_usage"] = report.total_usage.model_dump(mode="json")
