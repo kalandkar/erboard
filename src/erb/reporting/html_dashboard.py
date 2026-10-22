@@ -1,0 +1,504 @@
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from erb.reporting.formatter import _finding_sort_key, _format_finding_json, _theme_sort_key
+
+if TYPE_CHECKING:
+    from erb.reporting.models import FinalReviewReport
+
+
+@dataclass(frozen=True)
+class ArchetypeProfile:
+    project_type: str
+    title: str
+    subtitle: str
+    accent_name: str
+    primary_color: str
+    primary_hover: str
+    accent_color: str
+    bg_gradient: str
+    focus_categories: list[str]
+
+
+ARCHETYPE_PROFILES: dict[str, ArchetypeProfile] = {
+    "service": ArchetypeProfile(
+        project_type="service",
+        title="Backend Service & API Architecture View",
+        subtitle="High-throughput service architecture, reliability, and API contract review",
+        accent_name="indigo",
+        primary_color="#6366f1",
+        primary_hover="#4f46e5",
+        accent_color="#06b6d4",
+        bg_gradient=(
+            "linear-gradient(135deg, rgba(99, 102, 241, 0.12) 0%, rgba(6, 182, 212, 0.06) 100%)"
+        ),
+        focus_categories=[
+            "API Design",
+            "Reliability",
+            "Scalability",
+            "Observability",
+            "Security",
+            "Data Architecture",
+        ],
+    ),
+    "cli": ArchetypeProfile(
+        project_type="cli",
+        title="CLI & Developer Tooling View",
+        subtitle="Command-line ergonomics, speed, reliability, and developer experience review",
+        accent_name="emerald",
+        primary_color="#10b981",
+        primary_hover="#059669",
+        accent_color="#f59e0b",
+        bg_gradient=(
+            "linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(245, 158, 11, 0.06) 100%)"
+        ),
+        focus_categories=[
+            "Developer Experience",
+            "Reliability",
+            "Performance",
+            "Code Quality",
+            "Product Engineering",
+        ],
+    ),
+    "worker": ArchetypeProfile(
+        project_type="worker",
+        title="Asynchronous Worker & Event Pipeline View",
+        subtitle="Background queues, event stream pipelines, and distributed processing review",
+        accent_name="violet",
+        primary_color="#8b5cf6",
+        primary_hover="#7c3aed",
+        accent_color="#d946ef",
+        bg_gradient=(
+            "linear-gradient(135deg, rgba(139, 92, 246, 0.12) 0%, rgba(217, 70, 239, 0.06) 100%)"
+        ),
+        focus_categories=[
+            "Event-Driven Systems",
+            "Distributed Systems",
+            "Reliability",
+            "Concurrency/Scalability",
+        ],
+    ),
+    "frontend": ArchetypeProfile(
+        project_type="frontend",
+        title="Frontend & UI Engineering View",
+        subtitle=(
+            "Client-side application performance, component architecture, and accessibility review"
+        ),
+        accent_name="sky",
+        primary_color="#0284c7",
+        primary_hover="#0369a1",
+        accent_color="#f43f5e",
+        bg_gradient=(
+            "linear-gradient(135deg, rgba(2, 132, 199, 0.12) 0%, rgba(244, 63, 94, 0.06) 100%)"
+        ),
+        focus_categories=[
+            "Frontend Engineering",
+            "Rendering Performance",
+            "Caching",
+            "Maintainability",
+        ],
+    ),
+    "library": ArchetypeProfile(
+        project_type="library",
+        title="SDK & Library Package View",
+        subtitle="Reusable library public API surface, backward compatibility, and typing review",
+        accent_name="blue",
+        primary_color="#2563eb",
+        primary_hover="#1d4ed8",
+        accent_color="#6366f1",
+        bg_gradient=(
+            "linear-gradient(135deg, rgba(37, 99, 235, 0.12) 0%, rgba(99, 102, 241, 0.06) 100%)"
+        ),
+        focus_categories=[
+            "API Design",
+            "Maintainability",
+            "Code Quality",
+            "Testing",
+            "Documentation",
+        ],
+    ),
+    "tooling": ArchetypeProfile(
+        project_type="tooling",
+        title="Engineering Tooling & Analyzer View",
+        subtitle="Static analysis, build automation, developer tooling, and test harness review",
+        accent_name="teal",
+        primary_color="#0d9488",
+        primary_hover="#0f766e",
+        accent_color="#f97316",
+        bg_gradient=(
+            "linear-gradient(135deg, rgba(13, 148, 136, 0.12) 0%, rgba(249, 115, 22, 0.06) 100%)"
+        ),
+        focus_categories=[
+            "Code Quality",
+            "Performance",
+            "Developer Experience",
+            "Testing",
+        ],
+    ),
+    "unknown": ArchetypeProfile(
+        project_type="unknown",
+        title="General Software Engineering Review View",
+        subtitle="Comprehensive review across architecture, code quality, and reliability",
+        accent_name="slate",
+        primary_color="#475569",
+        primary_hover="#334155",
+        accent_color="#3b82f6",
+        bg_gradient=(
+            "linear-gradient(135deg, rgba(71, 85, 105, 0.12) 0%, rgba(59, 130, 246, 0.06) 100%)"
+        ),
+        focus_categories=[
+            "Architecture",
+            "Code Quality",
+            "Security",
+            "Reliability",
+            "Performance",
+        ],
+    ),
+}
+
+TEMPLATES_DIR = Path(__file__).parent / "templates"
+
+
+def resolve_primary_project_type(project_types: list[str] | None) -> str:
+    """Resolve the primary project type from detected types list."""
+    if not project_types:
+        return "unknown"
+    known_order = ("service", "worker", "frontend", "cli", "library", "tooling")
+    type_set = {t.lower().strip() for t in project_types if isinstance(t, str)}
+    for known in known_order:
+        if known in type_set:
+            return known
+    for pt in project_types:
+        cleaned = pt.lower().strip()
+        if cleaned in ARCHETYPE_PROFILES:
+            return cleaned
+    return "unknown"
+
+
+def get_archetype_profile(project_type: str) -> ArchetypeProfile:
+    """Get the archetype profile for a project type, falling back to unknown."""
+    return ARCHETYPE_PROFILES.get(project_type.lower().strip(), ARCHETYPE_PROFILES["unknown"])
+
+
+def sanitize_project_name(name: str | None) -> str:
+    """Sanitize project name for directory and filename paths."""
+    if not name:
+        return "engineering-review-board"
+    basename = Path(name).name or name
+    sanitized = re.sub(r"[^\w\-_.]", "_", basename).strip("._")
+    return sanitized or "engineering-review-board"
+
+
+def get_project_reports_dir(project_name: str, base_dir: Path | None = None) -> Path:
+    """Get the per-project report directory under ~/.erb/reports/<project-name>/."""
+    if base_dir is not None:
+        root = base_dir
+    elif "ERB_HOME" in os.environ:
+        root = Path(os.environ["ERB_HOME"]) / ".erb" / "reports"
+    else:
+        root = Path.home() / ".erb" / "reports"
+    return root / sanitize_project_name(project_name)
+
+
+REPORT_FILENAME_REGEX = re.compile(
+    r"^(.*)_report_(\d{2})(\d{2})(\d{4})_(\d{2})(\d{2})(\d{2})\.json$"
+)
+
+
+def scan_reports_dir(
+    directory: Path,
+    project_name: str | None = None,
+    project_types: list[str] | None = None,
+) -> dict[str, Any]:
+    """Scan a project's report directory for all *_report_*.json files, sorted newest-first."""
+    resolved_dir = Path(directory)
+    name = project_name or resolved_dir.name or "engineering-review-board"
+    types = list(project_types) if project_types else []
+
+    report_entries: list[dict[str, Any]] = []
+
+    if resolved_dir.is_dir():
+        for file_path in resolved_dir.glob("*_report_*.json"):
+            filename = file_path.name
+            match = REPORT_FILENAME_REGEX.match(filename)
+            if match:
+                _pname, dd, mm, yyyy, hh, minute, ss = match.groups()
+                sort_key = (int(yyyy), int(mm), int(dd), int(hh), int(minute), int(ss))
+                label = f"{dd}-{mm}-{yyyy} {hh}:{minute}:{ss}"
+                timestamp_str = f"{dd}{mm}{yyyy}_{hh}{minute}{ss}"
+            else:
+                try:
+                    mtime = datetime.fromtimestamp(file_path.stat().st_mtime)
+                    sort_key = (
+                        mtime.year,
+                        mtime.month,
+                        mtime.day,
+                        mtime.hour,
+                        mtime.minute,
+                        mtime.second,
+                    )
+                    label = mtime.strftime("%d-%m-%Y %H:%M:%S")
+                    timestamp_str = mtime.strftime("%d%m%Y_%H%M%S")
+                except OSError:
+                    sort_key = (0, 0, 0, 0, 0, 0)
+                    label = filename
+                    timestamp_str = ""
+
+            report_entries.append(
+                {
+                    "filename": filename,
+                    "label": label,
+                    "timestamp": timestamp_str,
+                    "_sort_key": sort_key,
+                }
+            )
+
+    report_entries.sort(key=lambda r: r["_sort_key"], reverse=True)
+
+    cleaned_reports = [
+        {
+            "filename": r["filename"],
+            "label": r["label"],
+            "timestamp": r["timestamp"],
+        }
+        for r in report_entries
+    ]
+
+    latest = cleaned_reports[0]["filename"] if cleaned_reports else None
+
+    # Try reading project types from existing manifest if empty
+    if not types and resolved_dir.is_dir():
+        manifest_path = resolved_dir / "manifest.json"
+        if manifest_path.is_file():
+            try:
+                manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if manifest_data.get("project_types"):
+                    types = manifest_data["project_types"]
+            except Exception:
+                pass
+
+    primary_type = resolve_primary_project_type(types)
+    archetype = get_archetype_profile(primary_type)
+    archetype_data = {
+        "project_type": archetype.project_type,
+        "title": archetype.title,
+        "subtitle": archetype.subtitle,
+        "accent_name": archetype.accent_name,
+        "primary_color": archetype.primary_color,
+        "primary_hover": archetype.primary_hover,
+        "accent_color": archetype.accent_color,
+        "bg_gradient": archetype.bg_gradient,
+        "focus_categories": archetype.focus_categories,
+    }
+
+    return {
+        "project_name": name,
+        "project_types": types,
+        "archetype": archetype_data,
+        "latest": latest,
+        "reports": cleaned_reports,
+    }
+
+
+def update_manifest(
+    directory: Path,
+    project_name: str,
+    project_types: list[str],
+) -> Path:
+    """Generate or update manifest.json in the project report directory."""
+    manifest_data = scan_reports_dir(
+        directory=directory,
+        project_name=project_name,
+        project_types=project_types,
+    )
+    manifest_path = directory / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+    return manifest_path
+
+
+def generate_style_css(archetype: ArchetypeProfile) -> str:
+    """Generate self-contained production Tailwind CSS bundle with theme and print styling."""
+    css_template_file = TEMPLATES_DIR / "style.css"
+    content = css_template_file.read_text(encoding="utf-8")
+    return (
+        content.replace("{{PRIMARY_COLOR}}", archetype.primary_color)
+        .replace("{{PRIMARY_HOVER}}", archetype.primary_hover)
+        .replace("{{ACCENT_COLOR}}", archetype.accent_color)
+        .replace("{{BG_GRADIENT}}", archetype.bg_gradient)
+    )
+
+
+def generate_main_js() -> str:
+    """Generate the interactive dashboard client JavaScript."""
+    js_template_file = TEMPLATES_DIR / "main.js"
+    return js_template_file.read_text(encoding="utf-8")
+
+
+def generate_report_html(
+    project_name: str,
+    archetype: ArchetypeProfile,
+    initial_report_json: str | None = None,
+) -> str:
+    """Generate self-contained HTML5 dashboard markup."""
+    clean_name = sanitize_project_name(project_name)
+    focus_badges = "".join(
+        f'<span class="px-2.5 py-1 rounded-full text-xs font-semibold archetype-pill">{cat}</span>'
+        for cat in archetype.focus_categories
+    )
+
+    embedded_json_tag = ""
+    if initial_report_json:
+        safe_json = initial_report_json.replace("</script>", "<\\/script>")
+        embedded_json_tag = (
+            f'<script id="initial-report-data" type="application/json">\n{safe_json}\n</script>'
+        )
+
+    html_template_file = TEMPLATES_DIR / "report.html"
+    content = html_template_file.read_text(encoding="utf-8")
+    return (
+        content.replace("{{PROJECT_NAME}}", clean_name)
+        .replace("{{ARCHETYPE_TITLE}}", archetype.title)
+        .replace("{{ARCHETYPE_SUBTITLE}}", archetype.subtitle)
+        .replace("{{FOCUS_BADGES}}", focus_badges)
+        .replace("{{EMBEDDED_INITIAL_DATA}}", embedded_json_tag)
+    )
+
+
+def persist_html_dashboard(
+    report: FinalReviewReport,
+    review_config: Any,
+    base_dir: Path | None = None,
+    timestamp: datetime | None = None,
+) -> tuple[Path | None, Path | None]:
+    """Persist generated report JSON, UI template assets, and manifest into per-project directory.
+
+    Contract:
+    1. <project_name>_report_<ddmmyyyy_hhmmss>.json written on EVERY run with enriched metadata.
+    2. report.html, style.css, main.js created ONCE if missing; never overwritten if all exist.
+    3. manifest.json updated on every run, indexed newest-first.
+    4. Catches OSError / PermissionError gracefully for read-only environments.
+    """
+    try:
+        project_name = sanitize_project_name(report.repository)
+        target_dir = get_project_reports_dir(project_name, base_dir=base_dir)
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        now = timestamp or datetime.now()
+        timestamp_str = now.strftime("%d%m%Y_%H%M%S")
+        json_filename = f"{project_name}_report_{timestamp_str}.json"
+        json_path = target_dir / json_filename
+
+        detected_types = list(report.project_types) if report.project_types else ["unknown"]
+        primary_type = resolve_primary_project_type(detected_types)
+        archetype = get_archetype_profile(primary_type)
+
+        # 1. Prepare enriched report JSON
+        sorted_findings = sorted(report.findings, key=_finding_sort_key)
+        sorted_themes = sorted(report.themes, key=_theme_sort_key)
+        summary_text = report.summary or report.executive_summary or ""
+
+        stats_payload = {
+            "agents_executed": report.statistics.agents_executed,
+            "raw_findings": report.statistics.raw_findings,
+            "consolidated_findings": report.statistics.consolidated_findings,
+            "themes": report.statistics.themes,
+        }
+        if report.statistics.total_tokens is not None:
+            stats_payload["total_tokens"] = report.statistics.total_tokens
+        if report.statistics.prompt_tokens is not None:
+            stats_payload["prompt_tokens"] = report.statistics.prompt_tokens
+        if report.statistics.completion_tokens is not None:
+            stats_payload["completion_tokens"] = report.statistics.completion_tokens
+
+        provider_val = getattr(review_config, "provider", "gemini")
+        provider_str = str(getattr(provider_val, "value", provider_val))
+        profile_str = getattr(review_config, "profile_str", "auto")
+        model_str = getattr(review_config, "model", None)
+
+        report_payload: dict[str, Any] = {
+            "repository": report.repository,
+            "project_types": detected_types,
+            "detected_project_types": detected_types,
+            "archetype": {
+                "project_type": archetype.project_type,
+                "title": archetype.title,
+                "subtitle": archetype.subtitle,
+                "accent_name": archetype.accent_name,
+                "primary_color": archetype.primary_color,
+                "primary_hover": archetype.primary_hover,
+                "accent_color": archetype.accent_color,
+                "bg_gradient": archetype.bg_gradient,
+                "focus_categories": archetype.focus_categories,
+            },
+            "summary": summary_text,
+            "executive_summary": report.executive_summary or summary_text,
+            "themes": [t.model_dump(mode="json") for t in sorted_themes],
+            "findings": [_format_finding_json(f) for f in sorted_findings],
+            "statistics": stats_payload,
+            "generated_at": now.isoformat(),
+            "report_filename": json_filename,
+            "profile": profile_str,
+            "provider": provider_str,
+            "model": model_str,
+        }
+
+        if report.duration_seconds is not None:
+            report_payload["duration_seconds"] = report.duration_seconds
+        if report.total_usage is not None:
+            report_payload["total_usage"] = report.total_usage.model_dump(mode="json")
+        if report.policy is not None:
+            report_payload["policy"] = {
+                "fail_on": report.policy.threshold.value,
+                "matching_finding_ids": report.policy.matching_finding_ids,
+                "passed": report.policy.passed,
+            }
+        if report.raw_findings:
+            report_payload["raw_findings"] = [
+                rf.model_dump(mode="json") for rf in report.raw_findings
+            ]
+
+        # Write current report JSON
+        serialized_json = json.dumps(report_payload, indent=2) + "\n"
+        json_path.write_text(serialized_json, encoding="utf-8")
+
+        # 2. Generate report.html, main.js, style.css ONCE if not already all present
+        html_path = target_dir / "report.html"
+        css_path = target_dir / "style.css"
+        js_path = target_dir / "main.js"
+
+        all_ui_exist = html_path.exists() and css_path.exists() and js_path.exists()
+
+        if not all_ui_exist:
+            if not html_path.exists():
+                html_path.write_text(
+                    generate_report_html(
+                        project_name=project_name,
+                        archetype=archetype,
+                        initial_report_json=serialized_json,
+                    ),
+                    encoding="utf-8",
+                )
+            if not css_path.exists():
+                css_path.write_text(generate_style_css(archetype), encoding="utf-8")
+            if not js_path.exists():
+                js_path.write_text(generate_main_js(), encoding="utf-8")
+
+        # 3. Update manifest.json
+        update_manifest(
+            directory=target_dir,
+            project_name=project_name,
+            project_types=detected_types,
+        )
+
+        return target_dir, json_path
+
+    except (OSError, PermissionError):
+        # Read-only home guard: gracefully ignore errors in read-only environments
+        return None, None

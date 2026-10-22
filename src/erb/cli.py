@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
 import typer
@@ -228,6 +230,12 @@ def review(
         "--debug",
         help="Enable developer debug output (e.g. Ollama thinking traces).",
     ),
+    serve: bool | None = typer.Option(
+        None,
+        "--serve/--no-serve",
+        "--open/--no-open",
+        help="Serve HTML dashboard locally and open browser.",
+    ),
 ) -> None:
     """Run an AI engineering review."""
 
@@ -265,9 +273,11 @@ def review(
             debug=selected_debug,
             skip=skip,
             agent_config=agent_config,
+            serve=serve,
         )
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
+
 
     try:
         intelligence = RepositoryAnalyzer(
@@ -340,6 +350,23 @@ def review(
     policy_result = evaluator.evaluate(final_report.findings, policy)
     final_report.policy = policy_result
 
+    # 1. Per-project report persistence in ~/.erb/reports/<project-name>/
+    report_dir: Path | None = None
+    try:
+        from erb.reporting.html_dashboard import persist_html_dashboard
+
+        report_dir, _ = persist_html_dashboard(
+            report=final_report,
+            review_config=review_config,
+        )
+    except (OSError, PermissionError):
+        pass
+    except Exception as exc:
+        if review_config.debug:
+            err_console = Console(stderr=True)
+            err_console.print(f"[debug] Failed to persist dashboard: {exc}")
+
+    # 2. Render and output report
     formatter = ReportFormatter()
 
     if review_config.output_format == OutputFormat.JSON:
@@ -359,8 +386,31 @@ def review(
             encoding="utf-8",
         )
 
+    # 3. Local HTTP Server & Auto-Opening Browser
+    should_serve = False
+    if review_config.output_format != OutputFormat.JSON:
+        if serve is True:
+            should_serve = True
+        elif serve is None:
+            # Auto-start only in interactive terminal outside pytest without output file redirect
+            is_interactive = (
+                sys.stdout.isatty()
+                and sys.stdin.isatty()
+                and "PYTEST_CURRENT_TEST" not in os.environ
+                and review_config.output is None
+                and review_config.output_format == OutputFormat.TERMINAL
+            )
+            if is_interactive:
+                should_serve = True
+
+    if should_serve and report_dir is not None and report_dir.is_dir():
+        from erb.reporting.server import run_dashboard_server
+
+        run_dashboard_server(report_dir, open_browser=True, block=True)
+
     if not policy_result.passed:
         raise typer.Exit(code=1)
+
 
 
 if __name__ == "__main__":

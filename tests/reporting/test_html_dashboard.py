@@ -1,0 +1,397 @@
+from __future__ import annotations
+
+import json
+import urllib.request
+from datetime import UTC, datetime
+from pathlib import Path
+from unittest.mock import patch
+
+from typer.testing import CliRunner
+
+from erb.cli import app
+from erb.core.findings import FindingCategory, FindingSeverity
+from erb.policy.models import FailureThreshold, PolicyResult
+from erb.reporting import (
+    FinalReviewReport,
+    ReviewStatistics,
+    persist_html_dashboard,
+    run_dashboard_server,
+    scan_reports_dir,
+)
+from erb.reporting.html_dashboard import (
+    get_archetype_profile,
+    resolve_primary_project_type,
+    sanitize_project_name,
+)
+from erb.repository.analyzer import RepositoryAnalyzer
+from erb.review.config import resolve_review_config
+from erb.review.execution import AgentExecutionStatus, ReviewExecution
+from erb.review.state import ReviewState
+from erb.synthesis.models import ReviewSynthesis, ReviewTheme, SynthesizedFinding
+
+runner = CliRunner()
+
+
+def _create_sample_report(
+    repo_name: str = "my-service",
+    project_types: list[str] | None = None,
+    fail_threshold: FailureThreshold = FailureThreshold.NONE,
+    passed_gate: bool = True,
+) -> FinalReviewReport:
+    finding = SynthesizedFinding(
+        id="finding-1",
+        title="Insecure Token Validation",
+        summary="JWT tokens are decoded without signature verification.",
+        severity=FindingSeverity.HIGH,
+        category=FindingCategory.SECURITY,
+        confidence=0.95,
+        impact="Unauthorized access to admin routes.",
+        recommendation="Verify token signature with public key.",
+        finding_ids=["security:1"],
+        evidence_ids=["auth/jwt.py:42"],
+    )
+    theme = ReviewTheme(
+        title="Authentication Hardening",
+        summary="Authentication and token handling need cryptographic rigor.",
+        finding_ids=["security:1"],
+    )
+
+    policy_res = PolicyResult(
+        threshold=fail_threshold,
+        matching_finding_ids=["security:1"] if not passed_gate else [],
+        passed=passed_gate,
+    )
+    return FinalReviewReport(
+        repository=repo_name,
+        project_types=project_types or ["service"],
+        executive_summary="Executive summary for architectural review.",
+        themes=[theme],
+        findings=[finding],
+        statistics=ReviewStatistics(
+            agents_executed=8,
+            raw_findings=1,
+            consolidated_findings=1,
+            themes=1,
+            total_tokens=15000,
+            prompt_tokens=10000,
+            completion_tokens=5000,
+        ),
+        duration_seconds=3.45,
+        policy=policy_res,
+    )
+
+
+def test_archetype_resolution_and_profiles() -> None:
+    # Exact mappings
+    assert resolve_primary_project_type(["service"]) == "service"
+    assert resolve_primary_project_type(["cli"]) == "cli"
+    assert resolve_primary_project_type(["worker"]) == "worker"
+    assert resolve_primary_project_type(["frontend"]) == "frontend"
+    assert resolve_primary_project_type(["library"]) == "library"
+    assert resolve_primary_project_type(["tooling"]) == "tooling"
+    assert resolve_primary_project_type(["unknown"]) == "unknown"
+    assert resolve_primary_project_type([]) == "unknown"
+    assert resolve_primary_project_type(None) == "unknown"
+
+    # Multi-type priority check
+    assert resolve_primary_project_type(["cli", "tooling"]) == "cli"
+    assert resolve_primary_project_type(["tooling", "cli"]) == "cli"
+    assert resolve_primary_project_type(["service", "worker"]) == "service"
+
+    # Profile lookup
+    service_profile = get_archetype_profile("service")
+    assert service_profile.project_type == "service"
+    assert "Backend Service" in service_profile.title
+    assert "Reliability" in service_profile.focus_categories
+    assert service_profile.primary_color == "#6366f1"
+
+    cli_profile = get_archetype_profile("cli")
+    assert cli_profile.project_type == "cli"
+    assert "CLI & Developer Tooling" in cli_profile.title
+    assert "Developer Experience" in cli_profile.focus_categories
+    assert cli_profile.primary_color == "#10b981"
+
+    unknown_profile = get_archetype_profile("nonexistent")
+    assert unknown_profile.project_type == "unknown"
+
+
+def test_sanitize_project_name() -> None:
+    assert sanitize_project_name("my-repo") == "my-repo"
+    assert sanitize_project_name("/path/to/my-repo") == "my-repo"
+    assert sanitize_project_name("repo with spaces") == "repo_with_spaces"
+    assert sanitize_project_name(None) == "engineering-review-board"
+
+
+def test_html_dashboard_persistence_creates_directory_and_files(tmp_path: Path) -> None:
+    mock_home = tmp_path / "home"
+    mock_home.mkdir()
+
+    report = _create_sample_report(
+        repo_name="demo-cli",
+        project_types=["cli", "tooling"],
+    )
+    review_cfg = resolve_review_config(
+        repository=tmp_path,
+        provider="gemini",
+        model="gemini-2.5-flash",
+    )
+
+    t = datetime(2026, 10, 24, 13, 30, 15)
+    target_dir, json_path = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=mock_home / ".erb" / "reports",
+        timestamp=t,
+    )
+
+    assert target_dir is not None
+    assert json_path is not None
+    assert target_dir.name == "demo-cli"
+    assert json_path.name == "demo-cli_report_24102026_133015.json"
+    assert json_path.exists()
+
+    # Verify JSON structure and enriched metadata
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["repository"] == "demo-cli"
+    assert payload["report_filename"] == "demo-cli_report_24102026_133015.json"
+    assert payload["generated_at"] == t.isoformat()
+    assert payload["provider"] == "gemini"
+    assert payload["model"] == "gemini-2.5-flash"
+    assert payload["detected_project_types"] == ["cli", "tooling"]
+    assert len(payload["findings"]) == 1
+    assert payload["findings"][0]["title"] == "Insecure Token Validation"
+    assert payload["statistics"]["agents_executed"] == 8
+
+    # Verify UI files generated once
+    html_file = target_dir / "report.html"
+    css_file = target_dir / "style.css"
+    js_file = target_dir / "main.js"
+    manifest_file = target_dir / "manifest.json"
+
+    assert html_file.exists()
+    assert css_file.exists()
+    assert js_file.exists()
+    assert manifest_file.exists()
+
+    # Verify offline zero-CDN mandate
+    html_content = html_file.read_text(encoding="utf-8")
+    assert "cdn.tailwindcss.com" not in html_content
+    assert "https://" not in html_content  # Zero external assets in HTML
+    assert "demo-cli" in html_content
+    assert "CLI & Developer Tooling View" in html_content
+
+    css_content = css_file.read_text(encoding="utf-8")
+    assert "@media print" in css_content
+    assert "print-color-adjust: exact" in css_content
+    assert "--archetype-primary: #10b981" in css_content
+
+    js_content = js_file.read_text(encoding="utf-8")
+    assert "exportAsPdf" in js_content
+    assert "window.print()" in js_content
+
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    assert manifest["project_name"] == "demo-cli"
+    assert manifest["latest"] == "demo-cli_report_24102026_133015.json"
+    assert len(manifest["reports"]) == 1
+    assert manifest["reports"][0]["timestamp"] == "24102026_133015"
+    assert manifest["reports"][0]["label"] == "24-10-2026 13:30:15"
+
+
+def test_html_dashboard_never_overwrites_existing_ui_files(tmp_path: Path) -> None:
+    base_reports_dir = tmp_path / "reports"
+    report = _create_sample_report(repo_name="stable-app")
+    review_cfg = resolve_review_config(repository=tmp_path)
+
+    t1 = datetime(2026, 10, 24, 10, 0, 0)
+    target_dir, json1 = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        timestamp=t1,
+    )
+    assert target_dir is not None
+
+    html_file = target_dir / "report.html"
+    css_file = target_dir / "style.css"
+    js_file = target_dir / "main.js"
+
+    # Inject custom edits into UI files
+    marker = "/* USER CUSTOM MODIFICATION */"
+    html_file.write_text(f"<!-- {marker} -->\n" + html_file.read_text(encoding="utf-8"))
+    css_file.write_text(f"{marker}\n" + css_file.read_text(encoding="utf-8"))
+    js_file.write_text(f"{marker}\n" + js_file.read_text(encoding="utf-8"))
+
+    # Run second review
+    t2 = datetime(2026, 10, 24, 11, 0, 0)
+    target_dir2, json2 = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        timestamp=t2,
+    )
+
+    assert target_dir2 == target_dir
+    assert json2 is not None and json2 != json1
+    assert json2.exists()
+    assert json1.exists()
+
+    # Verify custom user modifications were strictly preserved and not overwritten
+    assert marker in html_file.read_text(encoding="utf-8")
+    assert marker in css_file.read_text(encoding="utf-8")
+    assert marker in js_file.read_text(encoding="utf-8")
+
+    # Verify manifest has both reports sorted newest-first
+    manifest = json.loads((target_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["latest"] == json2.name
+    assert len(manifest["reports"]) == 2
+    assert manifest["reports"][0]["filename"] == json2.name
+    assert manifest["reports"][1]["filename"] == json1.name
+
+
+def test_manifest_chronological_ordering(tmp_path: Path) -> None:
+    target_dir = tmp_path / "ordering_test"
+    target_dir.mkdir(parents=True)
+
+    # Create 3 report files with varying timestamps
+    f1 = target_dir / "ordering_test_report_24102026_090000.json"
+    f2 = target_dir / "ordering_test_report_24102026_143000.json"
+    f3 = target_dir / "ordering_test_report_25102026_080000.json"
+
+    for f in (f1, f2, f3):
+        f.write_text("{}", encoding="utf-8")
+
+    manifest = scan_reports_dir(target_dir, project_name="ordering_test")
+    assert manifest["latest"] == f3.name
+    reports = manifest["reports"]
+    assert len(reports) == 3
+    assert reports[0]["filename"] == f3.name
+    assert reports[1]["filename"] == f2.name
+    assert reports[2]["filename"] == f1.name
+
+
+def test_readonly_environment_graceful_handling(tmp_path: Path) -> None:
+    report = _create_sample_report(repo_name="readonly-repo")
+    review_cfg = resolve_review_config(repository=tmp_path)
+
+    with patch("pathlib.Path.mkdir", side_effect=PermissionError("Read-only filesystem")):
+        target_dir, json_path = persist_html_dashboard(
+            report=report,
+            review_config=review_cfg,
+            base_dir=tmp_path / "readonly_dir",
+        )
+        assert target_dir is None
+        assert json_path is None
+
+
+def test_dashboard_server_static_and_api(tmp_path: Path) -> None:
+    project_dir = tmp_path / "server_test"
+    project_dir.mkdir()
+
+    # Populate project directory with dashboard assets
+    (project_dir / "report.html").write_text("<!DOCTYPE html><html><body>Dashboard</body></html>")
+    (project_dir / "style.css").write_text("body { margin: 0; }")
+    (project_dir / "main.js").write_text("console.log('dashboard');")
+    (project_dir / "server_test_report_24102026_120000.json").write_text(
+        json.dumps({"repository": "server_test"})
+    )
+    (project_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "project_name": "server_test",
+                "latest": "server_test_report_24102026_120000.json",
+                "reports": [
+                    {
+                        "filename": "server_test_report_24102026_120000.json",
+                        "label": "24-10-2026 12:00:00",
+                        "timestamp": "24102026_120000",
+                    }
+                ],
+            }
+        )
+    )
+
+    # Start server in non-blocking daemon thread
+    server, port = run_dashboard_server(project_dir, port=0, open_browser=False, block=False)
+    base_url = f"http://127.0.0.1:{port}"
+
+    try:
+        # Test /report.html
+        with urllib.request.urlopen(f"{base_url}/report.html") as resp:
+            assert resp.status == 200
+            assert b"Dashboard" in resp.read()
+
+        # Test / (redirect to report.html)
+        with urllib.request.urlopen(f"{base_url}/") as resp:
+            assert resp.status == 200
+            assert b"Dashboard" in resp.read()
+
+        # Test /style.css
+        with urllib.request.urlopen(f"{base_url}/style.css") as resp:
+            assert resp.status == 200
+            assert b"margin: 0" in resp.read()
+
+        # Test /api/reports endpoint
+        with urllib.request.urlopen(f"{base_url}/api/reports") as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode("utf-8"))
+            assert data["project_name"] == "server_test"
+            assert data["latest"] == "server_test_report_24102026_120000.json"
+            assert len(data["reports"]) == 1
+
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_cli_review_serve_flag_and_json_safety(tmp_path: Path) -> None:
+    now = datetime.now(UTC)
+    intelligence = RepositoryAnalyzer(tmp_path).analyze()
+    state = ReviewState(repository=intelligence)
+    state.execution = ReviewExecution(
+        repository_name=state.repository.repository_name,
+        repository_path=str(tmp_path),
+        provider="gemini",
+        model="gemini-2.5-flash",
+        started_at=now,
+        completed_at=now,
+        duration_ms=10.0,
+        status=AgentExecutionStatus.COMPLETED,
+    )
+
+    state.synthesis = ReviewSynthesis(
+        findings=[],
+        themes=[],
+        executive_summary="Clean review.",
+    )
+
+    # Case 1: --format json MUST NEVER start server and output ONLY valid JSON
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=state),
+        patch("erb.reporting.server.run_dashboard_server") as mock_server,
+    ):
+        result = runner.invoke(app, ["review", str(tmp_path), "--format", "json", "--serve"])
+        assert result.exit_code == 0
+        mock_server.assert_not_called()
+        parsed_stdout = json.loads(result.stdout)
+        assert parsed_stdout["repository"] == state.repository.repository_name
+
+    # Case 2: Explicit --serve in terminal mode starts server
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=state),
+        patch("erb.reporting.server.run_dashboard_server") as mock_server,
+    ):
+        result = runner.invoke(app, ["review", str(tmp_path), "--serve"])
+        assert result.exit_code == 0
+        mock_server.assert_called_once()
+
+    # Case 3: Explicit --no-serve never starts server
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=state),
+        patch("erb.reporting.server.run_dashboard_server") as mock_server,
+    ):
+        result = runner.invoke(app, ["review", str(tmp_path), "--no-serve"])
+        assert result.exit_code == 0
+        mock_server.assert_not_called()

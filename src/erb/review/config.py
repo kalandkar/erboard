@@ -35,6 +35,7 @@ class ReviewConfig(BaseModel):
     output: Path | None = None
     progress: bool = True
     debug: bool = False
+    serve: bool | None = None
 
     @field_validator("repository", mode="before")
     @classmethod
@@ -158,6 +159,7 @@ def resolve_review_config(
     debug: bool = False,
     skip: Sequence[str] | str | None = None,
     agent_config: Path | str | None = None,
+    serve: bool | None = None,
 ) -> ReviewConfig:
     """Resolve and validate raw options into a canonical ReviewConfig."""
     cmd_providers = [
@@ -197,4 +199,6 @@ def resolve_review_config(
         debug=debug,
         skip=skip if skip is not None else [],
         agent_config=agent_config,
+        serve=serve,
     )
+
