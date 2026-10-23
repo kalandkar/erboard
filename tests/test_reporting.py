@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 from datetime import UTC, datetime
+from pathlib import Path
 
 from erb.core.agent import AgentResult
 from erb.core.findings import Finding, FindingCategory, FindingSeverity
@@ -928,3 +929,173 @@ def test_from_review_state_with_application_context() -> None:
     json_out = formatter.format_json(report)
     data = json.loads(json_out)
     assert data["project_types"] == ["service", "worker"]
+
+
+def test_review_context_builder_registers_evidence_items(tmp_path: Path) -> None:
+    """Verify ReviewContextBuilder registers full EvidenceItem instances in ReviewState."""
+    from erb.agents.repository_analyst.agent import RepositoryAnalystAgent
+    from erb.context.builder import ReviewContextBuilder
+    from erb.llm.mock import MockLLMProvider
+    from erb.llm.service import LLMService
+    from erb.repository.analyzer import RepositoryAnalyzer
+
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "database.py").write_text(
+        "import sqlite3\n\ndef connect():\n    pass\n",
+        encoding="utf-8",
+    )
+
+    agent = RepositoryAnalystAgent(LLMService(MockLLMProvider()))
+    intel = RepositoryAnalyzer(tmp_path).analyze()
+    state = ReviewState(repository=intel)
+
+    ReviewContextBuilder().build(
+        agent=agent,
+        repository_path=str(tmp_path),
+        instructions="Analyze the repository.",
+        intelligence=intel,
+        review_state=state,
+    )
+
+    catalog = state.evidence_catalog
+    assert len(catalog) > 0
+    for ev_id, item in catalog.items():
+        assert ev_id.startswith("ev-")
+        assert state.get_evidence_item(ev_id) is item
+        assert item.path
+        assert item.content is not None
+
+
+def test_from_review_state_resolves_evidence_ids() -> None:
+    """Verify from_review_state resolves evidence_ids into evidence and evidence_details."""
+    from erb.evidence.models import EvidenceItem, EvidenceType
+    from erb.reporting import ReportFinding, ResolvedEvidence, ReviewReport
+
+    intel = RepositoryIntelligence(
+        repository_path="/tmp/mock-service",
+        repository_name="mock-service",
+    )
+    state = ReviewState(repository=intel)
+
+    ev1 = EvidenceItem(
+        evidence_id="ev-68f3b408be484263",
+        path="src/planted_service/database.py",
+        evidence_type=EvidenceType.SOURCE,
+        content="def get_connection():\n    return db.connect()",
+        line_start=1,
+        line_end=10,
+        is_excerpt=True,
+        relevance=0.9,
+        reason="Database connection setup",
+    )
+    ev2 = EvidenceItem(
+        evidence_id="ev-1234567890abcdef",
+        path="pyproject.toml",
+        evidence_type=EvidenceType.CONFIGURATION,
+        content="[project]\nname = 'mock-service'",
+        line_start=None,
+        line_end=None,
+        is_excerpt=False,
+        relevance=0.8,
+        reason="Project metadata",
+    )
+    state.register_evidence_items([ev1, ev2])
+
+    finding = SynthesizedFinding(
+        finding_ids=["reliability:1"],
+        title="Unclosed database connection",
+        summary="Database connection pool is leaked under load.",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+        confidence=0.95,
+        evidence_ids=[ev1.evidence_id, ev2.evidence_id],
+        evidence=[],
+    )
+    state.synthesis = ReviewSynthesis(
+        findings=[finding],
+        executive_summary="Review identified connection leak.",
+    )
+
+    # Use ReviewReport alias
+    report = ReviewReport.from_review_state(state)
+    assert len(report.findings) == 1
+    rf = report.findings[0]
+
+    # Verify ReportFinding alias compatibility
+    assert isinstance(rf, ReportFinding)
+
+    # Verify human-readable location list populated
+    assert rf.evidence == [
+        "src/planted_service/database.py:1-10",
+        "pyproject.toml",
+    ]
+
+    # Verify structured evidence_details
+    assert len(rf.evidence_details) == 2
+    ed1 = rf.evidence_details[0]
+    assert isinstance(ed1, ResolvedEvidence)
+    assert ed1.evidence_id == "ev-68f3b408be484263"
+    assert ed1.path == "src/planted_service/database.py"
+    assert ed1.line_start == 1
+    assert ed1.line_end == 10
+    assert ed1.location == "src/planted_service/database.py:1-10"
+    assert ed1.role == "data"
+    assert ed1.excerpt == "def get_connection():\n    return db.connect()"
+    assert ed1.is_excerpt is True
+
+    ed2 = rf.evidence_details[1]
+    assert ed2.evidence_id == "ev-1234567890abcdef"
+    assert ed2.path == "pyproject.toml"
+    assert ed2.line_start is None
+    assert ed2.location == "pyproject.toml"
+    assert ed2.role == "configuration"
+    assert ed2.is_excerpt is False
+
+    # Verify JSON output includes both evidence and evidence_details
+    formatter = ReportFormatter()
+    json_str = formatter.format_json(report)
+    json_data = json.loads(json_str)
+    f_json = json_data["findings"][0]
+    assert f_json["evidence"] == [
+        "src/planted_service/database.py:1-10",
+        "pyproject.toml",
+    ]
+    assert len(f_json["evidence_details"]) == 2
+    assert f_json["evidence_details"][0]["location"] == "src/planted_service/database.py:1-10"
+    assert f_json["evidence_details"][0]["role"] == "data"
+    assert f_json["evidence_details"][1]["location"] == "pyproject.toml"
+
+    # Verify Terminal output displays resolved locations and evidence IDs
+    term_str = formatter.format_terminal(report)
+    assert "src/planted_service/database.py:1-10" in term_str
+    assert "pyproject.toml" in term_str
+    assert "ev-68f3b408be484263" in term_str
+
+
+def test_from_review_state_unregistered_evidence_ids_degrades_gracefully() -> None:
+    """Verify unregistered evidence IDs in synthetic test fixtures degrade gracefully."""
+    intel = RepositoryIntelligence(
+        repository_path="/tmp/mock-service",
+        repository_name="mock-service",
+    )
+    state = ReviewState(repository=intel)
+
+    finding = SynthesizedFinding(
+        finding_ids=["general:1"],
+        title="Synthetic finding with fake evidence ID",
+        summary="Summary of fake finding.",
+        category=FindingCategory.GENERAL,
+        severity=FindingSeverity.LOW,
+        evidence_ids=["ev-9999999999999999"],
+        evidence=[],
+    )
+    state.synthesis = ReviewSynthesis(findings=[finding])
+
+    report = FinalReviewReport.from_review_state(state)
+    rf = report.findings[0]
+
+    # Should not fail, evidence should remain empty (not polluted with raw hashes)
+    assert rf.evidence == []
+    assert rf.evidence_details == []
+    assert rf.evidence_ids == ["ev-9999999999999999"]

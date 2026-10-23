@@ -142,6 +142,9 @@ class ReviewContextBuilder:
         prior_results = {}
 
         if resolved_review_state is not None:
+            resolved_review_state.register_evidence_items(
+                evidence_context.items,
+            )
             resolved_review_state.register_evidence(
                 agent.name,
                 {item.evidence_id for item in evidence_context.items},

@@ -163,6 +163,24 @@ def test_cli_review_renders_report(tmp_path: Path) -> None:
         assert "Review Statistics" in result.stdout
 
 
+def test_cli_review_refresh_ui_flag(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erb.reporting.html_dashboard.persist_html_dashboard") as mock_persist,
+    ):
+        mock_persist.return_value = (tmp_path, tmp_path / "report.json")
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--refresh-ui"],
+        )
+
+        assert result.exit_code == 0
+        assert mock_persist.called
+        assert mock_persist.call_args.kwargs.get("refresh_ui") is True
+
+
 def test_cli_review_explicit_terminal_format(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (

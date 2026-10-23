@@ -236,6 +236,11 @@ def review(
         "--open/--no-open",
         help="Serve HTML dashboard locally and open browser.",
     ),
+    refresh_ui: bool = typer.Option(
+        False,
+        "--refresh-ui",
+        help="Force refresh of HTML dashboard UI assets (report.html, main.js, style.css).",
+    ),
 ) -> None:
     """Run an AI engineering review."""
 
@@ -274,6 +279,7 @@ def review(
             skip=skip,
             agent_config=agent_config,
             serve=serve,
+            refresh_ui=refresh_ui,
         )
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -358,6 +364,7 @@ def review(
         report_dir, _ = persist_html_dashboard(
             report=final_report,
             review_config=review_config,
+            refresh_ui=review_config.refresh_ui,
         )
     except (OSError, PermissionError):
         pass

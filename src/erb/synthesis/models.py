@@ -10,6 +10,7 @@ from erb.core.findings import (
     FindingSeverity,
     derive_priority,
 )
+from erb.evidence.models import ResolvedEvidence
 from erb.llm.models import LLMUsage
 
 
@@ -26,6 +27,8 @@ class SourceFinding(BaseModel):
     recommendation: str
     confidence: float = 1.0
     evidence_ids: list[str] = Field(default_factory=list)
+    evidence: list[str] = Field(default_factory=list)
+    evidence_details: list[ResolvedEvidence] = Field(default_factory=list)
 
     @property
     def priority(self) -> FindingPriority:
@@ -69,6 +72,7 @@ class SynthesizedFinding(BaseModel):
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     evidence_ids: list[str] = Field(default_factory=list)
     evidence: list[str] = Field(default_factory=list)
+    evidence_details: list[ResolvedEvidence] = Field(default_factory=list)
 
     @property
     def description(self) -> str:

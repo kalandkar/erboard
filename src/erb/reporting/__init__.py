@@ -7,7 +7,15 @@ from erb.reporting.html_dashboard import (
     persist_html_dashboard,
     scan_reports_dir,
 )
-from erb.reporting.models import FinalReviewReport, OutputFormat, ReviewStatistics
+from erb.reporting.models import (
+    FinalReviewReport,
+    OutputFormat,
+    ReportEvidenceDetail,
+    ReportFinding,
+    ResolvedEvidence,
+    ReviewReport,
+    ReviewStatistics,
+)
 from erb.reporting.server import run_dashboard_server
 
 __all__ = [
@@ -15,7 +23,11 @@ __all__ = [
     "DIVIDER",
     "FinalReviewReport",
     "OutputFormat",
+    "ReportEvidenceDetail",
+    "ReportFinding",
     "ReportFormatter",
+    "ResolvedEvidence",
+    "ReviewReport",
     "ReviewStatistics",
     "get_project_reports_dir",
     "persist_html_dashboard",

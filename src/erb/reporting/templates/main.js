@@ -172,9 +172,12 @@
       : `${currentReportData?.repository || "engineering-review-board"}_report`;
     document.title = baseName;
 
-    // Ensure all finding cards are fully visible
+    // Ensure all finding cards and code evidence blocks are fully visible
     document.querySelectorAll(".finding-card-details").forEach(el => {
       el.classList.remove("hidden");
+    });
+    document.querySelectorAll(".evidence-excerpt-details").forEach(el => {
+      el.setAttribute("open", "");
     });
 
     window.print();
@@ -604,6 +607,10 @@
       }
       // Live search check
       if (query !== "") {
+        const evDetailPaths = (f.evidence_details || []).map(ed => ed.path || "").join(" ");
+        const evDetailLocs = (f.evidence_details || []).map(ed => ed.location || "").join(" ");
+        const evDetailExcerpts = (f.evidence_details || []).map(ed => ed.excerpt || "").join(" ");
+
         const searchCorpus = [
           f.title || "",
           f.description || "",
@@ -613,6 +620,9 @@
           (f.finding_ids || []).join(" "),
           (f.evidence_ids || []).join(" "),
           (f.evidence || []).join(" "),
+          evDetailPaths,
+          evDetailLocs,
+          evDetailExcerpts,
         ].join(" ").toLowerCase();
 
         if (!searchCorpus.includes(query)) {
@@ -745,7 +755,142 @@
       }
 
 
-      // Provenance & Evidence Footer
+      // Evidence & Provenance Section
+      const evidenceDetails = finding.evidence_details || [];
+      const hasEvidenceDetails = evidenceDetails.length > 0;
+
+      if (hasEvidenceDetails) {
+        const evidenceSection = document.createElement("div");
+        evidenceSection.className = "evidence-section space-y-2 pt-1";
+
+        const evHeading = document.createElement("div");
+        evHeading.className = "text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400";
+        evHeading.textContent = "Evidence & File Locations:";
+        evidenceSection.appendChild(evHeading);
+
+        evidenceDetails.forEach((ed) => {
+          const itemBox = document.createElement("div");
+          itemBox.className = "evidence-item-card rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-2.5 space-y-2";
+
+          // Badge Row
+          const badgeRow = document.createElement("div");
+          badgeRow.className = "flex items-center gap-2 flex-wrap text-xs";
+
+          // File icon + formatted location in monospace
+          const locBadge = document.createElement("span");
+          locBadge.className = "evidence-location-badge inline-flex items-center gap-1.5 px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-slate-800 dark:text-slate-200 font-semibold shadow-xs";
+          locBadge.innerHTML = `
+            <svg class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+            <span>${escapeHtml(ed.location || ed.path || ed.evidence_id)}</span>
+          `;
+          badgeRow.appendChild(locBadge);
+
+          // Optional Role pill
+          if (ed.role) {
+            const roleBadge = document.createElement("span");
+            roleBadge.className = "px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800";
+            roleBadge.textContent = ed.role;
+            badgeRow.appendChild(roleBadge);
+          }
+
+          // Subtle hash badge for audit traceability
+          const hashBadge = document.createElement("span");
+          hashBadge.className = "px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800";
+          hashBadge.title = "Cryptographic Evidence ID";
+          hashBadge.textContent = ed.evidence_id;
+          badgeRow.appendChild(hashBadge);
+
+          // Copy Path button
+          const copyLoc = ed.location || ed.path || "";
+          if (copyLoc) {
+            const copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.className = "copy-path-btn inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition cursor-pointer";
+            copyBtn.setAttribute("data-path", copyLoc);
+            copyBtn.title = "Copy location to clipboard";
+            copyBtn.innerHTML = `
+              <svg class="w-3 h-3 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+              <span class="copy-btn-label">Copy Path</span>
+            `;
+            badgeRow.appendChild(copyBtn);
+          }
+
+          itemBox.appendChild(badgeRow);
+
+          // Collapsible Inline Code Excerpt Viewer
+          if (ed.excerpt && ed.excerpt.trim()) {
+            const detailsEl = document.createElement("details");
+            detailsEl.className = "evidence-excerpt-details rounded-md border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100 overflow-hidden text-xs";
+
+            const summaryEl = document.createElement("summary");
+            summaryEl.className = "cursor-pointer px-3 py-1.5 font-medium bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700/80 select-none flex items-center justify-between";
+
+            let rangeLabel = "";
+            if (ed.line_start !== null && ed.line_start !== undefined) {
+              if (ed.line_end !== null && ed.line_end !== undefined && ed.line_end !== ed.line_start) {
+                rangeLabel = `(lines ${ed.line_start}–${ed.line_end})`;
+              } else {
+                rangeLabel = `(line ${ed.line_start})`;
+              }
+            }
+
+            summaryEl.innerHTML = `
+              <span class="inline-flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg>
+                <span>View Code Evidence ${rangeLabel}</span>
+              </span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">${ed.is_excerpt ? "Excerpt" : "Full File"}</span>
+            `;
+            detailsEl.appendChild(summaryEl);
+
+            // Excerpt Header Bar
+            const headerBar = document.createElement("div");
+            headerBar.className = "px-3 py-1.5 border-t border-b border-slate-800 bg-slate-900 text-[11px] font-mono text-slate-400 flex items-center justify-between flex-wrap gap-2";
+            headerBar.innerHTML = `
+              <span class="text-slate-200 font-semibold">${escapeHtml(ed.location || ed.path || "")}</span>
+              <span>${escapeHtml(ed.evidence_id)}</span>
+            `;
+            detailsEl.appendChild(headerBar);
+
+            // Line numbered code block
+            const codeBlock = document.createElement("div");
+            codeBlock.className = "evidence-code-block p-2.5 overflow-x-auto font-mono text-xs leading-relaxed bg-slate-950 text-slate-200";
+
+            const startLine = ed.line_start || 1;
+            const lines = ed.excerpt.split("\n");
+            const renderedLines = lines.map((lineText, idx) => {
+              const lineNum = startLine + idx;
+              return `<div class="code-line flex"><span class="line-number w-10 text-right pr-3 select-none text-slate-500 shrink-0">${lineNum}</span><span class="line-content whitespace-pre overflow-x-auto">${escapeHtml(lineText)}</span></div>`;
+            }).join("");
+
+            codeBlock.innerHTML = renderedLines;
+            detailsEl.appendChild(codeBlock);
+
+            itemBox.appendChild(detailsEl);
+          }
+
+          evidenceSection.appendChild(itemBox);
+        });
+
+        details.appendChild(evidenceSection);
+      } else {
+        // Fallback for older JSON reports without evidence_details
+        const evList = finding.evidence || finding.evidence_ids || [];
+        if (evList.length > 0) {
+          const fallbackSection = document.createElement("div");
+          fallbackSection.className = "pt-1 flex items-center gap-2 flex-wrap text-xs";
+          fallbackSection.innerHTML = '<span class="font-semibold text-slate-400">Evidence:</span>';
+          evList.forEach((ev) => {
+            const evPill = document.createElement("span");
+            evPill.className = "px-2 py-0.5 rounded text-xs font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700";
+            evPill.textContent = ev;
+            fallbackSection.appendChild(evPill);
+          });
+          details.appendChild(fallbackSection);
+        }
+      }
+
+      // Provenance Footer
       const provFooter = document.createElement("div");
       provFooter.className = "pt-2 flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 flex-wrap";
 
@@ -762,22 +907,31 @@
         provFooter.appendChild(fidsSpan);
       }
 
-      const evList = finding.evidence_ids || finding.evidence || [];
-      if (evList.length > 0) {
-        const evSpan = document.createElement("div");
-        evSpan.className = "flex items-center gap-1 flex-wrap";
-        evSpan.innerHTML = '<span class="font-semibold text-slate-400">Evidence:</span>';
-        evList.slice(0, 5).forEach(ev => {
-          const evPill = document.createElement("span");
-          evPill.className = "px-1.5 py-0.5 rounded text-xs font-mono bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 truncate max-w-xs";
-          evPill.textContent = ev;
-          evSpan.appendChild(evPill);
-        });
-        provFooter.appendChild(evSpan);
-      }
-
       details.appendChild(provFooter);
       card.appendChild(details);
+
+      // Attach click handlers to copy path buttons
+      card.querySelectorAll(".copy-path-btn").forEach(btn => {
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const p = btn.getAttribute("data-path");
+          if (!p) return;
+          try {
+            await navigator.clipboard.writeText(p);
+            const label = btn.querySelector(".copy-btn-label");
+            if (label) {
+              const prev = label.textContent;
+              label.textContent = "Copied!";
+              setTimeout(() => {
+                label.textContent = prev;
+              }, 1500);
+            }
+          } catch (err) {
+            console.error("Clipboard copy failed", err);
+          }
+        });
+      });
+
       findingsContainer.appendChild(card);
     });
   }

@@ -84,18 +84,19 @@ def classify_source_file(
     if path.name in ENTRYPOINT_NAMES:
         return SourceRole.ENTRYPOINT
 
-    directory_names = {part.lower() for part in path.parts[:-1]}
+    parts_to_check = {part.lower() for part in path.parts[:-1]}
+    parts_to_check.add(path.stem.lower())
 
-    if directory_names & API_DIRECTORY_NAMES:
+    if parts_to_check & API_DIRECTORY_NAMES:
         return SourceRole.API
 
-    if directory_names & SERVICE_DIRECTORY_NAMES:
+    if parts_to_check & SERVICE_DIRECTORY_NAMES:
         return SourceRole.SERVICE
 
-    if directory_names & DATA_DIRECTORY_NAMES:
+    if parts_to_check & DATA_DIRECTORY_NAMES:
         return SourceRole.DATA
 
-    if directory_names & WORKER_DIRECTORY_NAMES:
+    if parts_to_check & WORKER_DIRECTORY_NAMES:
         return SourceRole.WORKER
 
     return SourceRole.GENERIC

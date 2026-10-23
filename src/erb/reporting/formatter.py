@@ -61,16 +61,20 @@ def _extract_finding_id(finding: SynthesizedFinding) -> str:
 
 
 def _extract_evidence(finding: SynthesizedFinding) -> list[str]:
-    """Extract evidence IDs and evidence paths/ranges from finding."""
+    """Extract evidence paths/ranges and evidence IDs from finding."""
     items: list[str] = []
-    if finding.evidence_ids:
-        for eid in finding.evidence_ids:
-            if eid and eid not in items:
-                items.append(eid)
     if finding.evidence:
         for ev in finding.evidence:
             if ev and ev not in items:
                 items.append(ev)
+    elif getattr(finding, "evidence_details", None):
+        for ed in finding.evidence_details:
+            if ed.location and ed.location not in items:
+                items.append(ed.location)
+    if finding.evidence_ids:
+        for eid in finding.evidence_ids:
+            if eid and eid not in items:
+                items.append(eid)
     return items
 
 

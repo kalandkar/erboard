@@ -1,6 +1,6 @@
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class EvidenceType(StrEnum):
@@ -36,6 +36,19 @@ class EvidenceItem(BaseModel):
     )
 
     reason: str
+
+
+class ResolvedEvidence(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    evidence_id: str
+    path: str | None = None
+    line_start: int | None = None
+    line_end: int | None = None
+    location: str
+    role: str | None = None
+    excerpt: str | None = None
+    is_excerpt: bool = False
 
 
 class EvidenceContext(BaseModel):

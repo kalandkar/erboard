@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from pydantic import BaseModel, Field
 
 from erb.core.agent import AgentResult
+from erb.evidence.models import EvidenceItem
 from erb.repository.intelligence import RepositoryIntelligence
 from erb.review.execution import ReviewExecution
 from erb.synthesis.models import ReviewSynthesis, SourceFinding
@@ -20,6 +22,10 @@ class ReviewState(BaseModel):
     )
 
     agent_evidence_ids: dict[str, set[str]] = Field(
+        default_factory=dict,
+    )
+
+    evidence_catalog: dict[str, EvidenceItem] = Field(
         default_factory=dict,
     )
 
@@ -67,14 +73,48 @@ class ReviewState(BaseModel):
 
         return agent_name in self.agent_results
 
+    @property
+    def _evidence_catalog(self) -> dict[str, EvidenceItem]:
+        """Lookup dictionary for evidence items."""
+        return self.evidence_catalog
+
+    def register_evidence_items(
+        self,
+        items: Iterable[EvidenceItem],
+    ) -> None:
+        """Register full EvidenceItem objects into the central catalog."""
+        for item in items:
+            self.evidence_catalog[item.evidence_id] = item
+
+    def get_evidence_item(
+        self,
+        evidence_id: str,
+    ) -> EvidenceItem | None:
+        """Return an EvidenceItem from the catalog if registered."""
+        return self.evidence_catalog.get(evidence_id)
+
     def register_evidence(
         self,
         agent_name: str,
-        evidence_ids: set[str],
+        evidence_ids: set[str] | Iterable[str] | Iterable[EvidenceItem],
     ) -> None:
         """Record the evidence IDs supplied to an agent."""
+        ids: set[str] = set()
+        for item in evidence_ids:
+            if isinstance(item, EvidenceItem):
+                self.evidence_catalog[item.evidence_id] = item
+                ids.add(item.evidence_id)
+            else:
+                ids.add(str(item))
+        self.agent_evidence_ids[agent_name] = ids
 
-        self.agent_evidence_ids[agent_name] = set(evidence_ids)
+    def register_agent_evidence(
+        self,
+        agent_name: str,
+        evidence_ids: set[str] | Iterable[str] | Iterable[EvidenceItem],
+    ) -> None:
+        """Record evidence supplied to an agent (backward-compatible alias)."""
+        self.register_evidence(agent_name, evidence_ids)
 
     def evidence_ids_for(
         self,
@@ -83,6 +123,13 @@ class ReviewState(BaseModel):
         """Return a copy of the evidence IDs supplied to an agent."""
 
         return set(self.agent_evidence_ids.get(agent_name, set()))
+
+    def get_agent_evidence(
+        self,
+        agent_name: str,
+    ) -> set[str]:
+        """Return a copy of the evidence IDs supplied to an agent (backward-compatible alias)."""
+        return self.evidence_ids_for(agent_name)
 
     def mark_skipped(
         self,

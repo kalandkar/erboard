@@ -376,12 +376,13 @@ def persist_html_dashboard(
     review_config: Any,
     base_dir: Path | None = None,
     timestamp: datetime | None = None,
+    refresh_ui: bool = False,
 ) -> tuple[Path | None, Path | None]:
     """Persist generated report JSON, UI template assets, and manifest into per-project directory.
 
     Contract:
     1. <project_name>_report_<ddmmyyyy_hhmmss>.json written on EVERY run with enriched metadata.
-    2. report.html, style.css, main.js created ONCE if missing; never overwritten if all exist.
+    2. report.html, style.css, main.js created ONCE if missing; refreshed if refresh_ui=True.
     3. manifest.json updated on every run, indexed newest-first.
     4. Catches OSError / PermissionError gracefully for read-only environments.
     """
@@ -469,14 +470,16 @@ def persist_html_dashboard(
         json_path.write_text(serialized_json, encoding="utf-8")
 
         # 2. Generate report.html, main.js, style.css ONCE if not already all present
+        # (or refresh if requested)
         html_path = target_dir / "report.html"
         css_path = target_dir / "style.css"
         js_path = target_dir / "main.js"
 
+        should_refresh = refresh_ui or getattr(review_config, "refresh_ui", False)
         all_ui_exist = html_path.exists() and css_path.exists() and js_path.exists()
 
-        if not all_ui_exist:
-            if not html_path.exists():
+        if should_refresh or not all_ui_exist:
+            if should_refresh or not html_path.exists():
                 html_path.write_text(
                     generate_report_html(
                         project_name=project_name,
@@ -485,9 +488,9 @@ def persist_html_dashboard(
                     ),
                     encoding="utf-8",
                 )
-            if not css_path.exists():
+            if should_refresh or not css_path.exists():
                 css_path.write_text(generate_style_css(archetype), encoding="utf-8")
-            if not js_path.exists():
+            if should_refresh or not js_path.exists():
                 js_path.write_text(generate_main_js(), encoding="utf-8")
 
         # 3. Update manifest.json

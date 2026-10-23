@@ -1890,4 +1890,54 @@ html.dark .filter-reset-btn:hover {
   .archetype-banner {
     border-bottom: 2px solid #0f172a !important;
   }
+
+  .evidence-section,
+  .evidence-item-card,
+  .evidence-location-badge {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .evidence-location-badge {
+    display: inline-flex !important;
+    border: 1px solid #cbd5e1 !important;
+    background: #f8fafc !important;
+    color: #0f172a !important;
+  }
+
+  .copy-path-btn {
+    display: none !important;
+  }
+
+  .evidence-excerpt-details {
+    display: block !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    border: 1px solid #cbd5e1 !important;
+    margin-top: 6pt !important;
+  }
+
+  .evidence-excerpt-details summary {
+    display: none !important;
+  }
+
+  .evidence-code-block {
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    border: 1px solid #cbd5e1 !important;
+    background: #f8fafc !important;
+    color: #0f172a !important;
+    font-size: 9pt !important;
+    line-height: 1.3 !important;
+  }
+
+  .evidence-code-block .line-number {
+    color: #94a3b8 !important;
+  }
+
+  .evidence-code-block .line-content {
+    color: #0f172a !important;
+  }
 }

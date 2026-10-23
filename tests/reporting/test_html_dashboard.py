@@ -13,6 +13,7 @@ from erb.core.findings import FindingCategory, FindingSeverity
 from erb.policy.models import FailureThreshold, PolicyResult
 from erb.reporting import (
     FinalReviewReport,
+    ResolvedEvidence,
     ReviewStatistics,
     persist_html_dashboard,
     run_dashboard_server,
@@ -246,6 +247,112 @@ def test_html_dashboard_never_overwrites_existing_ui_files(tmp_path: Path) -> No
     assert len(manifest["reports"]) == 2
     assert manifest["reports"][0]["filename"] == json2.name
     assert manifest["reports"][1]["filename"] == json1.name
+
+
+def test_html_dashboard_refresh_ui_overwrites_existing_files(tmp_path: Path) -> None:
+    base_reports_dir = tmp_path / "reports"
+    report = _create_sample_report(repo_name="refresh-app")
+    review_cfg = resolve_review_config(repository=tmp_path)
+
+    # Initial generation
+    target_dir, _ = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+    )
+    assert target_dir is not None
+
+    html_file = target_dir / "report.html"
+    css_file = target_dir / "style.css"
+    js_file = target_dir / "main.js"
+
+    # Inject custom edits into UI files
+    marker = "/* USER CUSTOM MODIFICATION */"
+    html_file.write_text(f"<!-- {marker} -->\n" + html_file.read_text(encoding="utf-8"))
+    css_file.write_text(f"{marker}\n" + css_file.read_text(encoding="utf-8"))
+    js_file.write_text(f"{marker}\n" + js_file.read_text(encoding="utf-8"))
+
+    assert marker in html_file.read_text(encoding="utf-8")
+
+    # Run with refresh_ui=True
+    persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        refresh_ui=True,
+    )
+
+    # Verify custom user modifications were overwritten with fresh templates
+    assert marker not in html_file.read_text(encoding="utf-8")
+    assert marker not in css_file.read_text(encoding="utf-8")
+    assert marker not in js_file.read_text(encoding="utf-8")
+
+
+def test_html_dashboard_persists_evidence_details_and_resolved_evidence(
+    tmp_path: Path,
+) -> None:
+    base_reports_dir = tmp_path / "reports"
+    finding = SynthesizedFinding(
+        id="finding-resolved-1",
+        title="Unclosed Database Connection",
+        summary="Pool exhaustion vulnerability.",
+        severity=FindingSeverity.HIGH,
+        category=FindingCategory.RELIABILITY,
+        confidence=0.95,
+        finding_ids=["reliability:1"],
+        evidence_ids=["ev-68f3b408be484263"],
+        evidence=["src/planted_service/database.py:1-10"],
+        evidence_details=[
+            ResolvedEvidence(
+                evidence_id="ev-68f3b408be484263",
+                path="src/planted_service/database.py",
+                line_start=1,
+                line_end=10,
+                location="src/planted_service/database.py:1-10",
+                role="data",
+                excerpt="def get_connection():\n    return db.connect()",
+                is_excerpt=True,
+            )
+        ],
+    )
+    report = FinalReviewReport(
+        repository="evidence-app",
+        project_types=["service"],
+        executive_summary="Executive summary.",
+        themes=[],
+        findings=[finding],
+        statistics=ReviewStatistics(
+            agents_executed=1,
+            raw_findings=1,
+            consolidated_findings=1,
+        ),
+    )
+    review_cfg = resolve_review_config(repository=tmp_path)
+
+    target_dir, json_file = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+    )
+
+    assert target_dir is not None
+    assert json_file is not None and json_file.exists()
+
+    data = json.loads(json_file.read_text(encoding="utf-8"))
+    persisted_finding = data["findings"][0]
+
+    assert persisted_finding["evidence"] == ["src/planted_service/database.py:1-10"]
+    assert persisted_finding["evidence_ids"] == ["ev-68f3b408be484263"]
+    assert len(persisted_finding["evidence_details"]) == 1
+    ed = persisted_finding["evidence_details"][0]
+    assert ed["evidence_id"] == "ev-68f3b408be484263"
+    assert ed["path"] == "src/planted_service/database.py"
+    assert ed["line_start"] == 1
+    assert ed["line_end"] == 10
+    assert ed["location"] == "src/planted_service/database.py:1-10"
+    assert ed["role"] == "data"
+    assert ed["excerpt"] == "def get_connection():\n    return db.connect()"
+    assert ed["is_excerpt"] is True
 
 
 def test_manifest_chronological_ordering(tmp_path: Path) -> None:
