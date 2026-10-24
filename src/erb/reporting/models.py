@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import re
+from collections import defaultdict
 from enum import StrEnum
-from typing import Any
+from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -9,12 +11,142 @@ from erb.evidence.models import EvidenceType, ResolvedEvidence
 from erb.evidence.source_roles import SourceRole, classify_source_file
 from erb.llm.models import LLMUsage
 from erb.policy.models import PolicyResult
+from erb.reporting.formatter import _finding_sort_key
 from erb.review.execution import AgentExecutionStatus
 from erb.review.state import ReviewState
 from erb.synthesis.models import ReviewTheme, SourceFinding, SynthesizedFinding
 
 ReportFinding = SynthesizedFinding
 ReportEvidenceDetail = ResolvedEvidence
+
+CATEGORY_PREFIXES: dict[str, str] = {
+    "architecture": "arch",
+    "security": "sec",
+    "performance": "perf",
+    "reliability": "rel",
+    "scalability": "scale",
+    "maintainability": "maint",
+    "testing": "test",
+    "documentation": "doc",
+    "observability": "obs",
+    "devops": "devops",
+    "production_readiness": "prod",
+    "infrastructure_cost": "cost",
+    "developer_experience": "devex",
+    "product_engineering": "prod-eng",
+    "frontend_engineering": "fe",
+    "ai_llm_engineering": "ai",
+    "portfolio_hiring": "hiring",
+    "ci-cd": "ci",
+    "dependencies": "dep",
+    "dependency-security": "dep-sec",
+    "data": "data",
+    "data-architecture": "data-arch",
+    "caching": "cache",
+    "api": "api",
+    "code-quality": "code",
+    "distributed-systems": "dist",
+    "event-driven-systems": "event",
+    "operations": "ops",
+    "general": "gen",
+}
+
+
+def get_category_prefix(category: Any) -> str:
+    """Map a finding category to a clean, canonical prefix."""
+    cat_val = category.value if hasattr(category, "value") else str(category)
+    cat_normalized = cat_val.lower().strip()
+    if cat_normalized in CATEGORY_PREFIXES:
+        return CATEGORY_PREFIXES[cat_normalized]
+    with_hyphens = cat_normalized.replace("_", "-")
+    if with_hyphens in CATEGORY_PREFIXES:
+        return CATEGORY_PREFIXES[with_hyphens]
+    with_underscores = cat_normalized.replace("-", "_")
+    if with_underscores in CATEGORY_PREFIXES:
+        return CATEGORY_PREFIXES[with_underscores]
+    cleaned = re.sub(r"[^a-z0-9]", "", cat_normalized)
+    return cleaned[:4] if cleaned else "gen"
+
+
+def assign_consolidated_finding_ids(
+    findings: list[SynthesizedFinding],
+) -> list[SynthesizedFinding]:
+    """Deterministically assign category-prefixed IDs to findings where id is None or empty.
+
+    Preserves existing explicit IDs, avoiding ID collisions.
+    """
+    existing_ids = {
+        str(f.id).strip()
+        for f in findings
+        if f.id is not None and str(f.id).strip()
+    }
+    category_counters: dict[str, int] = {}
+    updated: list[SynthesizedFinding] = []
+
+    for f in findings:
+        if f.id is not None and str(f.id).strip():
+            final_id = str(f.id).strip()
+        else:
+            prefix = get_category_prefix(f.category)
+            idx = category_counters.get(prefix, 0) + 1
+            while f"{prefix}:{idx}" in existing_ids:
+                idx += 1
+            category_counters[prefix] = idx
+            final_id = f"{prefix}:{idx}"
+            existing_ids.add(final_id)
+
+        if f.id == final_id:
+            updated.append(f)
+        else:
+            updated.append(f.model_copy(update={"id": final_id}))
+
+    return updated
+
+
+def resolve_theme_relationships(
+    findings: list[SynthesizedFinding],
+    themes: list[ReviewTheme],
+) -> list[SynthesizedFinding]:
+    """Populate matched_themes on each finding based on theme.finding_ids overlap."""
+    if not themes:
+        return findings
+
+    # Build bidirectional lookup maps
+    id_to_sources: dict[str, set[str]] = {}
+    source_to_ids: dict[str, set[str]] = defaultdict(set)
+    for f in findings:
+        if f.id:
+            id_to_sources[f.id] = set(f.finding_ids)
+        for fid in f.finding_ids:
+            if f.id:
+                source_to_ids[fid].add(f.id)
+
+    updated: list[SynthesizedFinding] = []
+    for f in findings:
+        matched = list(f.matched_themes)
+        for theme in themes:
+            expanded_theme_fids = set(theme.finding_ids)
+            for tfid in list(expanded_theme_fids):
+                if tfid in id_to_sources:
+                    expanded_theme_fids.update(id_to_sources[tfid])
+                if tfid in source_to_ids:
+                    expanded_theme_fids.update(source_to_ids[tfid])
+
+            is_matched = False
+            if f.id and f.id in expanded_theme_fids:
+                is_matched = True
+            elif bool(set(f.finding_ids) & expanded_theme_fids):
+                is_matched = True
+
+            if is_matched and theme.title not in matched:
+                matched.append(theme.title)
+
+        if matched != f.matched_themes:
+            updated.append(f.model_copy(update={"matched_themes": matched}))
+        else:
+            updated.append(f)
+
+    return updated
 
 
 class OutputFormat(StrEnum):
@@ -64,6 +196,20 @@ class FinalReviewReport(BaseModel):
             if not data.get("summary"):
                 data["summary"] = exec_sum
         return data
+
+    @model_validator(mode="after")
+    def _sync_findings_and_themes(self) -> Self:
+        if self.findings:
+            needs_ids = any(f.id is None or not str(f.id).strip() for f in self.findings)
+            findings_to_use = self.findings
+            if needs_ids:
+                sorted_f = sorted(self.findings, key=_finding_sort_key)
+                findings_to_use = assign_consolidated_finding_ids(sorted_f)
+            if self.themes and any(not f.matched_themes for f in findings_to_use):
+                findings_to_use = resolve_theme_relationships(findings_to_use, self.themes)
+            if findings_to_use is not self.findings:
+                object.__setattr__(self, "findings", findings_to_use)
+        return self
 
     @classmethod
     def from_review_state(cls, state: ReviewState) -> FinalReviewReport:
@@ -115,6 +261,34 @@ class FinalReviewReport(BaseModel):
                 )
             )
 
+        # 1. Sort in canonical report order
+        sorted_findings = sorted(enriched_findings, key=_finding_sort_key)
+
+        # 2. Preserve explicit IDs, auto-assign deterministic category-prefixed IDs
+        assigned_findings = assign_consolidated_finding_ids(sorted_findings)
+
+        # 3. Extract multi-agent consensus metadata
+        consensus_findings: list[SynthesizedFinding] = []
+        for f in assigned_findings:
+            sources: list[str] = []
+            for fid in f.finding_ids:
+                agent = fid.split(":")[0] if ":" in fid else fid
+                if agent and agent not in sources:
+                    sources.append(agent)
+            source_agents = sorted(sources)
+            corroboration_count = max(1, len(source_agents))
+            consensus_findings.append(
+                f.model_copy(
+                    update={
+                        "source_agents": source_agents,
+                        "corroboration_count": corroboration_count,
+                    }
+                )
+            )
+
+        # 4. Bidirectional theme resolution
+        final_findings = resolve_theme_relationships(consensus_findings, themes)
+
         enriched_raw_findings: list[SourceFinding] = []
         for rf in raw_findings:
             rf_details, rf_combined_ev = resolve_evidence_for_finding(rf, state)
@@ -134,7 +308,7 @@ class FinalReviewReport(BaseModel):
         stats = ReviewStatistics(
             agents_executed=agents_executed,
             raw_findings=len(enriched_raw_findings),
-            consolidated_findings=len(enriched_findings),
+            consolidated_findings=len(final_findings),
             themes=len(themes),
             total_tokens=total_usage.total_tokens if total_usage else None,
             prompt_tokens=total_usage.input_tokens if total_usage else None,
@@ -159,7 +333,7 @@ class FinalReviewReport(BaseModel):
             executive_summary=exec_summary,
             summary=exec_summary,
             themes=themes,
-            findings=enriched_findings,
+            findings=final_findings,
             statistics=stats,
             duration_seconds=duration_s,
             raw_findings=enriched_raw_findings,

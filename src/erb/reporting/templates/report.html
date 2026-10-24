@@ -411,11 +411,31 @@
             <option value="ALL">All Categories</option>
           </select>
 
+          <!-- Sort dropdown -->
+          <select id="sort-filter" class="filter-select">
+            <option value="PRIORITY">Priority &amp; Severity (Default)</option>
+            <option value="CONSENSUS">Multi-Agent Consensus (Most Corroborated First)</option>
+            <option value="CONFIDENCE">Confidence (Highest First)</option>
+            <option value="CATEGORY">Category (A–Z)</option>
+          </select>
+
           <!-- Reset button -->
           <button id="reset-filters-btn" type="button" class="hidden filter-reset-btn">
             Reset
           </button>
         </div>
+      </div>
+
+      <!-- Active Theme Filter Banner -->
+      <div id="active-theme-banner" class="hidden active-theme-banner p-3 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 flex items-center justify-between gap-3 flex-wrap no-print">
+        <div class="flex items-center gap-2 text-xs sm:text-sm text-indigo-900 dark:text-indigo-200">
+          <span class="font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Theme Filter:</span>
+          <span id="active-theme-name" class="font-semibold"></span>
+          <span id="active-theme-count" class="text-xs px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300 font-mono"></span>
+        </div>
+        <button id="clear-theme-filter-btn" type="button" class="px-2.5 py-1 rounded-md text-xs font-semibold bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 hover:bg-indigo-100 dark:hover:bg-slate-700 transition cursor-pointer">
+          Clear Theme Filter
+        </button>
       </div>
 
       <!-- Findings List -->

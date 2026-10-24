@@ -142,11 +142,20 @@
   const severityFilter = document.getElementById("severity-filter");
   const priorityFilter = document.getElementById("priority-filter");
   const categoryFilter = document.getElementById("category-filter");
+  const sortFilter = document.getElementById("sort-filter");
   const resetFiltersBtn = document.getElementById("reset-filters-btn");
   const findingsContainer = document.getElementById("findings-container");
   const filteredCountEl = document.getElementById("filtered-count");
   const totalCountEl = document.getElementById("total-count");
   const footerReportInfo = document.getElementById("footer-report-info");
+
+  const activeThemeBanner = document.getElementById("active-theme-banner");
+  const activeThemeName = document.getElementById("active-theme-name");
+  const activeThemeCount = document.getElementById("active-theme-count");
+  const clearThemeFilterBtn = document.getElementById("clear-theme-filter-btn");
+
+  let activeThemeFilter = null;
+  let allThemes = [];
 
   // Theme Management
   function initTheme() {
@@ -485,8 +494,120 @@
     }
   }
 
+  // Bidirectional Finding Resolution for Themes
+  function findFindingsForTheme(theme, findings) {
+    const themeFids = new Set(theme.finding_ids || []);
+    return (findings || []).filter(f => {
+      if (f.id && themeFids.has(f.id)) return true;
+      if (f.matched_themes && f.matched_themes.includes(theme.title)) return true;
+      if (f.finding_ids && f.finding_ids.some(fid => themeFids.has(fid))) return true;
+      return false;
+    });
+  }
+
+  // Developer Triage Markdown & AI Prompt Generators
+  function generateIssueMarkdown(finding) {
+    const sev = (finding.severity || "MEDIUM").toUpperCase();
+    const prio = (finding.priority || "P2").toUpperCase();
+    const id = finding.id || (finding.finding_ids && finding.finding_ids[0]) || "";
+    const idSuffix = id ? ` (\`${id}\`)` : "";
+    const cat = finding.category || "general";
+    const conf = Math.round(Number(finding.confidence ?? 1.0) * 100);
+    const agents = (finding.source_agents && finding.source_agents.length > 0)
+      ? finding.source_agents.map(a => `\`${a}\``).join(", ")
+      : (finding.finding_ids || []).map(f => `\`${f}\``).join(", ");
+
+    const locations = (finding.evidence_details && finding.evidence_details.length > 0)
+      ? finding.evidence_details.map(ed => `\`${ed.location || ed.path || ed.evidence_id}\``).join(", ")
+      : (finding.evidence && finding.evidence.length > 0)
+        ? finding.evidence.map(e => `\`${e}\``).join(", ")
+        : "None specified";
+
+    const summary = finding.summary || finding.description || "No summary provided.";
+    const impact = finding.impact || "No impact details provided.";
+    const rec = finding.recommendation || "No recommendation provided.";
+
+    return [
+      `### [${sev} | ${prio}] ${finding.title}${idSuffix}`,
+      `- **Category:** \`${cat}\` | **Confidence:** ${conf}%${agents ? ` | **Corroborated by:** ${agents}` : ""}`,
+      `- **Locations:** ${locations}`,
+      "",
+      "**Summary**",
+      summary,
+      "",
+      "**Engineering Impact**",
+      impact,
+      "",
+      "**Recommended Remediation**",
+      rec,
+    ].join("\n");
+  }
+
+  function generateAiFixPrompt(finding) {
+    const sev = (finding.severity || "medium").toLowerCase();
+    const prio = (finding.priority || "p2").toLowerCase();
+    const cat = finding.category || "general";
+    const title = finding.title || "Untitled Finding";
+
+    const locLines = [];
+    if (finding.evidence_details && finding.evidence_details.length > 0) {
+      finding.evidence_details.forEach(ed => {
+        locLines.push(`- ${ed.location || ed.path || ed.evidence_id}`);
+      });
+    } else if (finding.evidence && finding.evidence.length > 0) {
+      finding.evidence.forEach(e => {
+        locLines.push(`- ${e}`);
+      });
+    }
+
+    const excerpts = [];
+    if (finding.evidence_details && finding.evidence_details.length > 0) {
+      finding.evidence_details.forEach(ed => {
+        if (ed.excerpt && ed.excerpt.trim()) {
+          const loc = ed.location || ed.path || "";
+          excerpts.push(`File: ${loc}\n\`\`\`\n${ed.excerpt.trim()}\n\`\`\``);
+        }
+      });
+    }
+
+    const summary = finding.summary || finding.description || "";
+    const impact = finding.impact || "";
+    const rec = finding.recommendation || "";
+
+    const parts = [
+      `Fix the following ${sev} defect identified by the Engineering Review Board:`,
+      "",
+      `**Title:** ${title}`,
+      `**Category:** ${cat} | **Severity:** ${sev} | **Priority:** ${prio}`,
+    ];
+
+    if (locLines.length > 0) {
+      parts.push("", "**Target Files & Locations:**", ...locLines);
+    }
+
+    if (excerpts.length > 0) {
+      parts.push("", "**Code Evidence:**", excerpts.join("\n\n"));
+    }
+
+    if (summary) {
+      parts.push("", "**Defect Summary:**", summary);
+    }
+
+    if (impact) {
+      parts.push("", "**Engineering Impact:**", impact);
+    }
+
+    if (rec) {
+      parts.push("", "**Required Remediation:**", rec);
+    }
+
+    parts.push("", "Please review the code at the specified locations and provide the exact patch or refactored implementation resolving the issue.");
+    return parts.join("\n");
+  }
+
   // Render Theme Cards & Clickable Chips
   function renderThemes(themes) {
+    allThemes = themes || [];
     if (!themesGrid || !themesSection) return;
     themesGrid.innerHTML = "";
     if (themes.length === 0) {
@@ -497,29 +618,79 @@
 
     themes.forEach(theme => {
       const card = document.createElement("div");
-      card.className = "card p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3";
+      card.className = "theme-card card p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3.5";
+
+      const matchedFindings = findFindingsForTheme(theme, allFindings);
+
+      // Header: Title + Count Badge
+      const header = document.createElement("div");
+      header.className = "flex items-start justify-between gap-3 flex-wrap";
 
       const title = document.createElement("h3");
       title.className = "text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2";
       title.innerHTML = `<span class="w-2 h-2 rounded-full" style="background-color: var(--archetype-primary)"></span>${escapeHtml(theme.title || "Architectural Theme")}`;
-      card.appendChild(title);
+      header.appendChild(title);
 
-      const desc = document.createElement("p");
-      desc.className = "text-sm text-slate-600 dark:text-slate-300 leading-relaxed";
-      desc.textContent = theme.description || theme.narrative || "";
-      card.appendChild(desc);
+      const countBadge = document.createElement("span");
+      countBadge.className = "theme-count-pill text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 shrink-0";
+      countBadge.textContent = `${matchedFindings.length} ${matchedFindings.length === 1 ? "finding" : "findings"}`;
+      header.appendChild(countBadge);
 
-      const fids = theme.finding_ids || [];
-      if (fids.length > 0) {
+      card.appendChild(header);
+
+      // Description
+      const descText = theme.description || theme.summary || theme.narrative || "";
+      if (descText) {
+        const desc = document.createElement("p");
+        desc.className = "text-sm text-slate-600 dark:text-slate-300 leading-relaxed";
+        desc.textContent = descText;
+        card.appendChild(desc);
+      }
+
+      // Interactive Finding Pills
+      if (matchedFindings.length > 0) {
+        const pillsContainer = document.createElement("div");
+        pillsContainer.className = "pt-1 flex items-center gap-1.5 flex-wrap";
+
+        const label = document.createElement("span");
+        label.className = "text-xs font-semibold uppercase tracking-wider text-slate-400 mr-1";
+        label.textContent = "Findings:";
+        pillsContainer.appendChild(label);
+
+        matchedFindings.forEach(f => {
+          const pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = "theme-finding-pill";
+
+          const sev = (f.severity || "info").toLowerCase();
+          let dotColor = "#94a3b8";
+          if (sev === "critical") dotColor = "#ef4444";
+          else if (sev === "high") dotColor = "#f97316";
+          else if (sev === "medium") dotColor = "#f59e0b";
+          else if (sev === "low") dotColor = "#3b82f6";
+
+          const idDisplay = f.id || (f.finding_ids && f.finding_ids[0]) || "finding";
+          let titleDisplay = f.title || "";
+          if (titleDisplay.length > 32) {
+            titleDisplay = titleDisplay.substring(0, 32) + "...";
+          }
+
+          pill.innerHTML = `<span class="theme-sev-dot" style="background-color: ${dotColor}"></span><span class="font-mono font-bold">${escapeHtml(idDisplay)}</span><span class="text-slate-500 dark:text-slate-400">&bull;</span><span>${escapeHtml(titleDisplay)}</span>`;
+          pill.title = `${idDisplay} [${sev.toUpperCase()}]: ${f.title} (Click to scroll)`;
+          pill.addEventListener("click", () => jumpToFinding(f.id || (f.finding_ids && f.finding_ids[0])));
+          pillsContainer.appendChild(pill);
+        });
+        card.appendChild(pillsContainer);
+      } else if (theme.finding_ids && theme.finding_ids.length > 0) {
         const chipsContainer = document.createElement("div");
-        chipsContainer.className = "pt-2 flex items-center gap-1.5 flex-wrap";
+        chipsContainer.className = "pt-1 flex items-center gap-1.5 flex-wrap";
 
         const label = document.createElement("span");
         label.className = "text-xs font-semibold uppercase tracking-wider text-slate-400 mr-1";
         label.textContent = "Findings:";
         chipsContainer.appendChild(label);
 
-        fids.forEach(fid => {
+        theme.finding_ids.forEach(fid => {
           const chip = document.createElement("button");
           chip.type = "button";
           chip.className = "finding-chip";
@@ -531,13 +702,48 @@
         card.appendChild(chipsContainer);
       }
 
+      // Filter by this Theme button
+      const actionsRow = document.createElement("div");
+      actionsRow.className = "pt-2 flex items-center justify-between border-t border-slate-100 dark:border-slate-800/80";
+
+      const filterBtn = document.createElement("button");
+      filterBtn.type = "button";
+      const isCurrentThemeActive = activeThemeFilter === theme.title;
+      filterBtn.className = `theme-filter-btn ${isCurrentThemeActive ? "active-theme-btn" : ""}`;
+      filterBtn.innerHTML = `
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"></path></svg>
+        <span>${isCurrentThemeActive ? "Active Theme Filter (Click to Clear)" : "Filter by this Theme"}</span>
+      `;
+      filterBtn.addEventListener("click", () => {
+        if (activeThemeFilter === theme.title) {
+          activeThemeFilter = null;
+        } else {
+          activeThemeFilter = theme.title;
+        }
+        applyFindingsFilter();
+        renderThemes(allThemes);
+        const container = document.getElementById("findings-container");
+        if (container) {
+          container.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+      actionsRow.appendChild(filterBtn);
+      card.appendChild(actionsRow);
+
       themesGrid.appendChild(card);
     });
   }
 
   // Jump from Theme Chip to Finding Card
   function jumpToFinding(fid) {
+    if (!fid) return;
+
     // Reset filters so the finding isn't hidden
+    if (activeThemeFilter) {
+      activeThemeFilter = null;
+      if (activeThemeBanner) activeThemeBanner.classList.add("hidden");
+      renderThemes(allThemes);
+    }
     if (searchInput) searchInput.value = "";
     if (severityFilter) severityFilter.value = "ALL";
     if (priorityFilter) priorityFilter.value = "ALL";
@@ -546,7 +752,9 @@
 
     setTimeout(() => {
       const escapedFid = CSS.escape(fid);
-      const target = document.querySelector(`[data-finding-id*="${escapedFid}"]`) || document.getElementById(`finding-${escapedFid}`);
+      const target = document.getElementById(`finding-${escapedFid}`)
+        || document.querySelector(`[data-finding-id~="${escapedFid}"]`)
+        || document.querySelector(`[data-finding-id*="${escapedFid}"]`);
       if (target) {
         target.scrollIntoView({ behavior: "smooth", block: "center" });
         target.classList.add("highlight-pulse");
@@ -586,13 +794,29 @@
     const selectedSev = (severityFilter?.value || "ALL").toUpperCase();
     const selectedPrio = (priorityFilter?.value || "ALL").toUpperCase();
     const selectedCat = categoryFilter?.value || "ALL";
+    const selectedSort = sortFilter?.value || "PRIORITY";
 
-    const isFiltered = query !== "" || selectedSev !== "ALL" || selectedPrio !== "ALL" || selectedCat !== "ALL";
+    // Active Theme Banner Handling
+    if (activeThemeFilter) {
+      if (activeThemeBanner) activeThemeBanner.classList.remove("hidden");
+      if (activeThemeName) activeThemeName.textContent = activeThemeFilter;
+    } else {
+      if (activeThemeBanner) activeThemeBanner.classList.add("hidden");
+    }
+
+    const isFiltered = query !== "" || selectedSev !== "ALL" || selectedPrio !== "ALL" || selectedCat !== "ALL" || activeThemeFilter !== null;
     if (resetFiltersBtn) {
       resetFiltersBtn.classList.toggle("hidden", !isFiltered);
     }
 
     const filtered = allFindings.filter(f => {
+      // Active theme check
+      if (activeThemeFilter) {
+        const currentThemeObj = (allThemes || []).find(t => t.title === activeThemeFilter);
+        const matchesTheme = (f.matched_themes && f.matched_themes.includes(activeThemeFilter))
+          || (currentThemeObj && findFindingsForTheme(currentThemeObj, [f]).length > 0);
+        if (!matchesTheme) return false;
+      }
       // Severity check
       if (selectedSev !== "ALL" && (f.severity || "").toUpperCase() !== selectedSev) {
         return false;
@@ -610,14 +834,18 @@
         const evDetailPaths = (f.evidence_details || []).map(ed => ed.path || "").join(" ");
         const evDetailLocs = (f.evidence_details || []).map(ed => ed.location || "").join(" ");
         const evDetailExcerpts = (f.evidence_details || []).map(ed => ed.excerpt || "").join(" ");
+        const sourceAgentsStr = (f.source_agents || []).join(" ");
 
         const searchCorpus = [
+          f.id || "",
           f.title || "",
           f.description || "",
           f.summary || "",
           f.impact || "",
           f.recommendation || "",
           (f.finding_ids || []).join(" "),
+          sourceAgentsStr,
+          (f.matched_themes || []).join(" "),
           (f.evidence_ids || []).join(" "),
           (f.evidence || []).join(" "),
           evDetailPaths,
@@ -630,6 +858,57 @@
         }
       }
       return true;
+    });
+
+    // Update active theme count if banner visible
+    if (activeThemeFilter && activeThemeCount) {
+      activeThemeCount.textContent = `${filtered.length} matching`;
+    }
+
+    // Sort findings according to selectedSort
+    const SEVERITY_RANKS = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
+    const PRIORITY_RANKS = { P0: 0, P1: 1, P2: 2, P3: 3 };
+
+    filtered.sort((a, b) => {
+      if (selectedSort === "CONSENSUS") {
+        const countA = a.corroboration_count || (a.source_agents ? a.source_agents.length : 1);
+        const countB = b.corroboration_count || (b.source_agents ? b.source_agents.length : 1);
+        if (countB !== countA) return countB - countA;
+        const pA = PRIORITY_RANKS[(a.priority || "P2").toUpperCase()] ?? 99;
+        const pB = PRIORITY_RANKS[(b.priority || "P2").toUpperCase()] ?? 99;
+        if (pA !== pB) return pA - pB;
+        const sA = SEVERITY_RANKS[(a.severity || "info").toLowerCase()] || 0;
+        const sB = SEVERITY_RANKS[(b.severity || "info").toLowerCase()] || 0;
+        return sB - sA;
+      }
+      if (selectedSort === "CONFIDENCE") {
+        const cA = Number(a.confidence ?? 0);
+        const cB = Number(b.confidence ?? 0);
+        if (cB !== cA) return cB - cA;
+        const pA = PRIORITY_RANKS[(a.priority || "P2").toUpperCase()] ?? 99;
+        const pB = PRIORITY_RANKS[(b.priority || "P2").toUpperCase()] ?? 99;
+        if (pA !== pB) return pA - pB;
+        return 0;
+      }
+      if (selectedSort === "CATEGORY") {
+        const catA = String(a.category || "").toLowerCase();
+        const catB = String(b.category || "").toLowerCase();
+        const catComp = catA.localeCompare(catB);
+        if (catComp !== 0) return catComp;
+        const pA = PRIORITY_RANKS[(a.priority || "P2").toUpperCase()] ?? 99;
+        const pB = PRIORITY_RANKS[(b.priority || "P2").toUpperCase()] ?? 99;
+        return pA - pB;
+      }
+      // Default: Priority then Severity
+      const pA = PRIORITY_RANKS[(a.priority || "P2").toUpperCase()] ?? 99;
+      const pB = PRIORITY_RANKS[(b.priority || "P2").toUpperCase()] ?? 99;
+      if (pA !== pB) return pA - pB;
+      const sA = SEVERITY_RANKS[(a.severity || "info").toLowerCase()] || 0;
+      const sB = SEVERITY_RANKS[(b.severity || "info").toLowerCase()] || 0;
+      if (sB !== sA) return sB - sA;
+      const cA = Number(a.confidence ?? 0);
+      const cB = Number(b.confidence ?? 0);
+      return cB - cA;
     });
 
     if (filteredCountEl) filteredCountEl.textContent = filtered.length;
@@ -660,10 +939,10 @@
       const sev = (finding.severity || "info").toLowerCase();
       const prio = (finding.priority || "p2").toUpperCase();
       const fids = finding.finding_ids || [];
-      const primaryFid = fids[0] || `finding-${idx}`;
+      const primaryId = finding.id || fids[0] || `finding-${idx}`;
 
-      card.id = `finding-${primaryFid}`;
-      card.setAttribute("data-finding-id", fids.join(" "));
+      card.id = `finding-${primaryId}`;
+      card.setAttribute("data-finding-id", [finding.id, ...fids].filter(Boolean).join(" "));
 
       // Severity border class
       let borderClass = "border-l-slate-400";
@@ -689,34 +968,123 @@
 
       card.className = `finding-card card p-5 rounded-xl border border-slate-200 dark:border-slate-800 border-l-4 ${borderClass} space-y-3`;
 
-      // Header row: Badges
+      // Header row: Badges + Action Buttons
       const headerRow = document.createElement("div");
-      headerRow.className = "flex items-center gap-2 flex-wrap";
+      headerRow.className = "flex items-center justify-between gap-2 flex-wrap";
+
+      const badgesLeft = document.createElement("div");
+      badgesLeft.className = "flex items-center gap-2 flex-wrap";
+
+      // Consolidated Finding ID Badge
+      if (finding.id) {
+        const idBadge = document.createElement("span");
+        idBadge.className = "finding-id-badge px-2 py-0.5 rounded text-xs bg-slate-900 text-slate-100 dark:bg-slate-100 dark:text-slate-900 shadow-xs";
+        idBadge.textContent = finding.id;
+        idBadge.title = `Canonical Consolidated Finding ID: ${finding.id}`;
+        badgesLeft.appendChild(idBadge);
+      }
 
       const sevBadge = document.createElement("span");
       sevBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider ${sevBadgeClass}`;
       sevBadge.textContent = sev;
-      headerRow.appendChild(sevBadge);
+      badgesLeft.appendChild(sevBadge);
 
       const prioBadge = document.createElement("span");
       prioBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-bold ${prioBadgeClass}`;
       prioBadge.textContent = prio;
-      headerRow.appendChild(prioBadge);
+      badgesLeft.appendChild(prioBadge);
 
       if (finding.category) {
         const catBadge = document.createElement("span");
         catBadge.className = "px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400";
         catBadge.textContent = String(finding.category);
-        headerRow.appendChild(catBadge);
+        badgesLeft.appendChild(catBadge);
       }
 
       if (finding.confidence !== undefined && finding.confidence !== null) {
         const confBadge = document.createElement("span");
         confBadge.className = "px-2 py-0.5 rounded-full text-xs text-slate-400 font-mono";
         confBadge.textContent = `conf: ${finding.confidence}`;
-        headerRow.appendChild(confBadge);
+        badgesLeft.appendChild(confBadge);
       }
 
+      // Consensus Badge
+      const agentCount = finding.corroboration_count || (finding.source_agents ? finding.source_agents.length : 1);
+      if (agentCount > 1) {
+        const consensusBadge = document.createElement("span");
+        const agentsList = finding.source_agents || [];
+        const agentsTitle = agentsList.length > 0 ? `Corroborated by: ${agentsList.join(", ")}` : `${agentCount} agents corroborated`;
+
+        if (agentCount >= 3) {
+          consensusBadge.className = "consensus-badge px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-100 text-purple-800 dark:bg-purple-950/80 dark:text-purple-300 border border-purple-300 dark:border-purple-800 shadow-xs cursor-default";
+          consensusBadge.innerHTML = `<span class="text-purple-500">★</span><span>High Consensus · ${agentCount} Agents</span>`;
+        } else {
+          consensusBadge.className = "consensus-badge px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-800 dark:bg-sky-950/80 dark:text-sky-300 border border-sky-300 dark:border-sky-800 shadow-xs cursor-default";
+          consensusBadge.innerHTML = `<span class="text-sky-500">◆</span><span>Corroborated · 2 Agents</span>`;
+        }
+        consensusBadge.title = agentsTitle;
+        badgesLeft.appendChild(consensusBadge);
+      }
+
+      headerRow.appendChild(badgesLeft);
+
+      // Triage Actions Right
+      const actionsRight = document.createElement("div");
+      actionsRight.className = "finding-actions no-print";
+
+      const copyIssueBtn = document.createElement("button");
+      copyIssueBtn.type = "button";
+      copyIssueBtn.className = "finding-action-btn";
+      copyIssueBtn.innerHTML = `
+        <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
+        <span class="action-btn-label">Copy as Issue</span>
+      `;
+      copyIssueBtn.title = "Copy finding formatted as Markdown issue";
+      copyIssueBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        try {
+          const md = generateIssueMarkdown(finding);
+          await navigator.clipboard.writeText(md);
+          const label = copyIssueBtn.querySelector(".action-btn-label");
+          copyIssueBtn.classList.add("btn-copied");
+          if (label) label.textContent = "Copied Issue!";
+          setTimeout(() => {
+            copyIssueBtn.classList.remove("btn-copied");
+            if (label) label.textContent = "Copy as Issue";
+          }, 1500);
+        } catch (err) {
+          console.error("Failed to copy issue", err);
+        }
+      });
+      actionsRight.appendChild(copyIssueBtn);
+
+      const copyAiBtn = document.createElement("button");
+      copyAiBtn.type = "button";
+      copyAiBtn.className = "finding-action-btn";
+      copyAiBtn.innerHTML = `
+        <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+        <span class="action-btn-label">Copy AI Fix Prompt</span>
+      `;
+      copyAiBtn.title = "Copy self-contained prompt with code excerpts for AI coding assistants";
+      copyAiBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        try {
+          const promptText = generateAiFixPrompt(finding);
+          await navigator.clipboard.writeText(promptText);
+          const label = copyAiBtn.querySelector(".action-btn-label");
+          copyAiBtn.classList.add("btn-copied");
+          if (label) label.textContent = "Copied AI Prompt!";
+          setTimeout(() => {
+            copyAiBtn.classList.remove("btn-copied");
+            if (label) label.textContent = "Copy AI Fix Prompt";
+          }, 1500);
+        } catch (err) {
+          console.error("Failed to copy AI prompt", err);
+        }
+      });
+      actionsRight.appendChild(copyAiBtn);
+
+      headerRow.appendChild(actionsRight);
       card.appendChild(headerRow);
 
       // Title
@@ -725,7 +1093,34 @@
       title.textContent = finding.title || "Untitled Finding";
       card.appendChild(title);
 
-      // Details wrapper (Requirement 4: expanded/visible on PDF export)
+      // Theme Pill(s)
+      const matchedThemeTitles = (finding.matched_themes && finding.matched_themes.length > 0)
+        ? finding.matched_themes
+        : (allThemes || []).filter(t => findFindingsForTheme(t, [finding]).length > 0).map(t => t.title);
+
+      if (matchedThemeTitles.length > 0) {
+        const themeRow = document.createElement("div");
+        themeRow.className = "flex items-center gap-1.5 flex-wrap";
+        matchedThemeTitles.forEach(tTitle => {
+          const pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = "theme-link-pill inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition cursor-pointer";
+          pill.innerHTML = `<span class="text-indigo-400 font-bold text-[10px]">#</span><span>Theme: ${escapeHtml(tTitle)}</span>`;
+          pill.title = `Click to filter findings by theme: ${tTitle}`;
+          pill.addEventListener("click", () => {
+            activeThemeFilter = tTitle;
+            applyFindingsFilter();
+            renderThemes(allThemes);
+            if (activeThemeBanner) {
+              activeThemeBanner.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+          });
+          themeRow.appendChild(pill);
+        });
+        card.appendChild(themeRow);
+      }
+
+      // Details wrapper
       const details = document.createElement("div");
       details.className = "finding-card-details space-y-3 text-sm";
 
@@ -894,10 +1289,24 @@
       const provFooter = document.createElement("div");
       provFooter.className = "pt-2 flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 flex-wrap";
 
+      // Corroborating specialist agent names
+      if (finding.source_agents && finding.source_agents.length > 0) {
+        const agentsSpan = document.createElement("div");
+        agentsSpan.className = "flex items-center gap-1 flex-wrap";
+        agentsSpan.innerHTML = '<span class="font-semibold text-slate-400">Corroborated by:</span>';
+        finding.source_agents.forEach(agent => {
+          const aPill = document.createElement("span");
+          aPill.className = "px-1.5 py-0.5 rounded text-xs font-medium bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800";
+          aPill.textContent = agent;
+          agentsSpan.appendChild(aPill);
+        });
+        provFooter.appendChild(agentsSpan);
+      }
+
       if (fids.length > 0) {
         const fidsSpan = document.createElement("div");
         fidsSpan.className = "flex items-center gap-1 flex-wrap";
-        fidsSpan.innerHTML = '<span class="font-semibold text-slate-400">Sources:</span>';
+        fidsSpan.innerHTML = '<span class="font-semibold text-slate-400">Specialist IDs:</span>';
         fids.forEach(fid => {
           const fidPill = document.createElement("span");
           fidPill.className = "px-1.5 py-0.5 rounded text-xs font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400";
@@ -937,11 +1346,14 @@
   }
 
   function resetAllFilters() {
+    activeThemeFilter = null;
     if (searchInput) searchInput.value = "";
     if (severityFilter) severityFilter.value = "ALL";
     if (priorityFilter) priorityFilter.value = "ALL";
     if (categoryFilter) categoryFilter.value = "ALL";
+    if (sortFilter) sortFilter.value = "PRIORITY";
     applyFindingsFilter();
+    renderThemes(allThemes);
   }
 
   function escapeHtml(str) {
@@ -967,7 +1379,15 @@
   if (severityFilter) severityFilter.addEventListener("change", applyFindingsFilter);
   if (priorityFilter) priorityFilter.addEventListener("change", applyFindingsFilter);
   if (categoryFilter) categoryFilter.addEventListener("change", applyFindingsFilter);
+  if (sortFilter) sortFilter.addEventListener("change", applyFindingsFilter);
   if (resetFiltersBtn) resetFiltersBtn.addEventListener("click", resetAllFilters);
+  if (clearThemeFilterBtn) {
+    clearThemeFilterBtn.addEventListener("click", () => {
+      activeThemeFilter = null;
+      applyFindingsFilter();
+      renderThemes(allThemes);
+    });
+  }
 
   // Click-to-filter on Severity Cards & Legend Items
   document.querySelectorAll(".sev-card, .sev-legend-item").forEach(btn => {

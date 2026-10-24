@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Self
+
+from pydantic import BaseModel, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from erb.core.findings import (
@@ -73,6 +75,28 @@ class SynthesizedFinding(BaseModel):
     evidence_ids: list[str] = Field(default_factory=list)
     evidence: list[str] = Field(default_factory=list)
     evidence_details: list[ResolvedEvidence] = Field(default_factory=list)
+    source_agents: list[str] = Field(default_factory=list)
+    corroboration_count: int = 1
+    matched_themes: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _compute_consensus(self) -> Self:
+        if not self.source_agents and self.finding_ids:
+            agents: set[str] = set()
+            for fid in self.finding_ids:
+                agent = fid.split(":")[0] if ":" in fid else fid
+                if agent:
+                    agents.add(agent)
+            if agents:
+                object.__setattr__(self, "source_agents", sorted(agents))
+        if self.source_agents:
+            if self.corroboration_count == 1 and len(self.source_agents) > 1:
+                object.__setattr__(self, "corroboration_count", len(self.source_agents))
+            elif self.corroboration_count < 1:
+                object.__setattr__(self, "corroboration_count", max(1, len(self.source_agents)))
+        elif self.corroboration_count < 1:
+            object.__setattr__(self, "corroboration_count", 1)
+        return self
 
     @property
     def description(self) -> str:

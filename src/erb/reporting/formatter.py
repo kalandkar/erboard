@@ -13,16 +13,33 @@ if TYPE_CHECKING:
 DIVIDER = "─" * 46
 
 
+PRIORITY_ORDER: dict[str, int] = {
+    "p0": 0,
+    "p1": 1,
+    "p2": 2,
+    "p3": 3,
+}
+
+
 def _finding_sort_key(
     finding: SynthesizedFinding,
-) -> tuple[int, str, str, tuple[str, ...]]:
-    """Deterministic sort key for findings: severity descending, then category, title, ids."""
+) -> tuple[int, int, float, str, str, tuple[str, ...]]:
+    """Deterministic sort key: priority, severity desc, confidence desc, category, title, ids."""
+    priority_val = (
+        finding.priority.value.lower()
+        if hasattr(finding.priority, "value")
+        else str(finding.priority).lower()
+    )
+    priority_rank = PRIORITY_ORDER.get(priority_val, 99)
     severity_rank = -SEVERITY_ORDER.get(finding.severity, 0)
+    conf_rank = -float(getattr(finding, "confidence", 1.0))
     category_val = (
         finding.category.value if hasattr(finding.category, "value") else str(finding.category)
     )
     return (
+        priority_rank,
         severity_rank,
+        conf_rank,
         category_val,
         finding.title,
         tuple(finding.finding_ids),
@@ -162,12 +179,26 @@ class ReportFormatter:
                 f_lines.append(
                     f"[{severity_str} | {priority_str} | {confidence_pct}] {finding.title}"
                 )
+                if getattr(finding, "id", None):
+                    f_lines.append(f"  ID:          {finding.id}")
                 f_lines.append(f"  Category:    {category_str}")
                 f_lines.append(f"  Confidence:  {confidence_pct}")
 
                 sources = finding.finding_ids if finding.finding_ids else _extract_sources(finding)
                 if sources:
                     f_lines.append(f"  Sources:     {', '.join(sources)}")
+
+                if (
+                    getattr(finding, "corroboration_count", 1) > 1
+                    and getattr(finding, "source_agents", None)
+                ):
+                    agents_str = ", ".join(finding.source_agents)
+                    f_lines.append(
+                        f"  Consensus:   {finding.corroboration_count} agents ({agents_str})"
+                    )
+
+                if getattr(finding, "matched_themes", None):
+                    f_lines.append(f"  Themes:      {', '.join(finding.matched_themes)}")
 
                 evidence_items = _extract_evidence(finding)
                 if evidence_items:

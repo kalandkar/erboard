@@ -1817,6 +1817,113 @@ html.dark .filter-reset-btn:hover {
   animation: highlightPulse 2s ease-in-out forwards;
 }
 
+/* Finding ID Badge */
+.finding-id-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+}
+
+/* Theme Finding Pills & Theme Count */
+.theme-finding-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  transition: all 0.15s ease-in-out;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.theme-finding-pill:hover {
+  border-color: var(--archetype-primary);
+  background-color: rgba(99, 102, 241, 0.08);
+  transform: translateY(-1px);
+}
+
+.theme-sev-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.theme-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  transition: all 0.15s ease-in-out;
+  cursor: pointer;
+}
+
+.theme-filter-btn:hover {
+  background-color: var(--bg-subtle);
+  border-color: var(--archetype-primary);
+}
+
+.theme-filter-btn.active-theme-btn {
+  background-color: var(--archetype-primary);
+  color: #ffffff;
+  border-color: var(--archetype-primary);
+}
+
+/* Consensus Badges */
+.consensus-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* Developer Triage Action Buttons */
+.finding-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.finding-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-card);
+  color: var(--text-muted);
+  transition: all 0.15s ease-in-out;
+  cursor: pointer;
+}
+
+.finding-action-btn:hover {
+  background-color: var(--bg-subtle);
+  color: var(--text-main);
+  border-color: var(--text-dim);
+}
+
+.finding-action-btn.btn-copied {
+  background-color: #10b981 !important;
+  color: #ffffff !important;
+  border-color: #059669 !important;
+}
+
 /* Native Print Stylesheet (Requirement 4) */
 @media print {
   @page {
@@ -1905,7 +2012,11 @@ html.dark .filter-reset-btn:hover {
     color: #0f172a !important;
   }
 
-  .copy-path-btn {
+  .copy-path-btn,
+  .finding-action-btn,
+  .finding-actions,
+  .theme-filter-btn,
+  .active-theme-banner {
     display: none !important;
   }
 

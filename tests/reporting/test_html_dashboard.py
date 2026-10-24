@@ -502,3 +502,133 @@ def test_cli_review_serve_flag_and_json_safety(tmp_path: Path) -> None:
         result = runner.invoke(app, ["review", str(tmp_path), "--no-serve"])
         assert result.exit_code == 0
         mock_server.assert_not_called()
+
+
+def test_html_dashboard_persists_consolidated_ids_and_consensus(tmp_path: Path) -> None:
+    """Verify persist_html_dashboard writes reports with consolidated IDs, consensus, and themes."""
+    base_reports_dir = tmp_path / "reports"
+    now = datetime.now(UTC)
+
+    intel = RepositoryAnalyzer(tmp_path).analyze()
+    state = ReviewState(repository=intel)
+    state.execution = ReviewExecution(
+        repository_name="test-consensus-service",
+        repository_path=str(tmp_path),
+        provider="gemini",
+        model="gemini-3.1-flash-lite",
+        started_at=now,
+        completed_at=now,
+        duration_ms=500.0,
+        status=AgentExecutionStatus.COMPLETED,
+    )
+
+    f1 = SynthesizedFinding(
+        id=None,
+        finding_ids=["security:1", "data-architecture:1"],
+        title="SQL Injection Risk",
+        summary="String concatenation in query.",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.CRITICAL,
+    )
+    f2 = SynthesizedFinding(
+        id=None,
+        finding_ids=["reliability:1", "architecture:1", "testing:1"],
+        title="Uncaught Exception in Consumer",
+        summary="Queue message drops without DLQ.",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    theme = ReviewTheme(
+        title="Defensive Error Handling",
+        summary="Error recovery patterns.",
+        finding_ids=["reliability:1"],
+    )
+
+    state.synthesis = ReviewSynthesis(
+        findings=[f1, f2],
+        themes=[theme],
+        executive_summary="Consolidated architectural summary.",
+    )
+
+    report = FinalReviewReport.from_review_state(state)
+    review_cfg = resolve_review_config(repository=tmp_path)
+
+    target_dir, json_file = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+    )
+
+    assert target_dir is not None
+    assert json_file is not None and json_file.exists()
+
+    payload = json.loads(json_file.read_text(encoding="utf-8"))
+    findings = payload["findings"]
+    assert len(findings) == 2
+
+    sec_finding = next(f for f in findings if f["title"] == "SQL Injection Risk")
+    rel_finding = next(f for f in findings if f["title"] == "Uncaught Exception in Consumer")
+
+    # 1. Deterministic consolidated IDs
+    assert sec_finding["id"] == "sec:1"
+    assert rel_finding["id"] == "rel:1"
+
+    # 2. Specialist provenance source IDs preserved
+    assert sec_finding["finding_ids"] == ["security:1", "data-architecture:1"]
+    assert rel_finding["finding_ids"] == ["reliability:1", "architecture:1", "testing:1"]
+
+    # 3. Multi-agent consensus metadata
+    assert sec_finding["source_agents"] == ["data-architecture", "security"]
+    assert sec_finding["corroboration_count"] == 2
+
+    assert rel_finding["source_agents"] == ["architecture", "reliability", "testing"]
+    assert rel_finding["corroboration_count"] == 3
+
+    # 4. Bidirectional theme resolution
+    assert rel_finding["matched_themes"] == ["Defensive Error Handling"]
+
+
+def test_html_dashboard_templates_contain_phase2_developer_utilities(tmp_path: Path) -> None:
+    """Verify HTML, JS, and CSS templates contain Phase 2 UI features."""
+    base_reports_dir = tmp_path / "reports"
+    report = _create_sample_report(repo_name="ui-test-app")
+    review_cfg = resolve_review_config(repository=tmp_path)
+
+    target_dir, _ = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        refresh_ui=True,
+    )
+
+    assert target_dir is not None
+    html_content = (target_dir / "report.html").read_text(encoding="utf-8")
+    js_content = (target_dir / "main.js").read_text(encoding="utf-8")
+    css_content = (target_dir / "style.css").read_text(encoding="utf-8")
+
+    # 1. report.html controls
+    assert 'id="sort-filter"' in html_content
+    assert 'id="active-theme-banner"' in html_content
+    assert 'id="clear-theme-filter-btn"' in html_content
+
+    # 2. main.js helpers and logic
+    assert "findFindingsForTheme" in js_content
+    assert "generateIssueMarkdown" in js_content
+    assert "generateAiFixPrompt" in js_content
+    assert "activeThemeFilter" in js_content
+    assert "finding-id-badge" in js_content
+    assert "consensus-badge" in js_content
+    assert "theme-finding-pill" in js_content
+    assert "theme-link-pill" in js_content
+    assert "High Consensus" in js_content
+    assert "Corroborated" in js_content
+
+    # 3. style.css rules
+    assert ".finding-id-badge" in css_content
+    assert ".theme-finding-pill" in css_content
+    assert ".theme-filter-btn" in css_content
+    assert ".consensus-badge" in css_content
+    assert ".finding-action-btn" in css_content
+    assert "@media print" in css_content
+    assert ".finding-action-btn" in css_content
+

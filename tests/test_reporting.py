@@ -1099,3 +1099,303 @@ def test_from_review_state_unregistered_evidence_ids_degrades_gracefully() -> No
     assert rf.evidence == []
     assert rf.evidence_details == []
     assert rf.evidence_ids == ["ev-9999999999999999"]
+
+
+def test_from_review_state_auto_assigns_deterministic_ids_when_none() -> None:
+    """Verify findings with id=None receive canonical category-prefixed sequential IDs."""
+    intel = RepositoryIntelligence(
+        repository_path="/tmp/mock-service",
+        repository_name="mock-service",
+    )
+    state = ReviewState(repository=intel)
+
+    f_sec1 = SynthesizedFinding(
+        id=None,
+        finding_ids=["security:1"],
+        title="SQL Injection",
+        summary="Injection in query.",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.CRITICAL,
+    )
+    f_sec2 = SynthesizedFinding(
+        id=None,
+        finding_ids=["security:2"],
+        title="XSS vulnerability",
+        summary="Reflected XSS.",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.HIGH,
+    )
+    f_arch = SynthesizedFinding(
+        id=None,
+        finding_ids=["architecture:1"],
+        title="Layer violation",
+        summary="Controller calls DB directly.",
+        category=FindingCategory.ARCHITECTURE,
+        severity=FindingSeverity.HIGH,
+    )
+    f_rel = SynthesizedFinding(
+        id=None,
+        finding_ids=["reliability:1"],
+        title="Missing timeout",
+        summary="HTTP client has no timeout.",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.MEDIUM,
+    )
+    f_test = SynthesizedFinding(
+        id=None,
+        finding_ids=["testing:1"],
+        title="Untested auth helper",
+        summary="No unit tests.",
+        category=FindingCategory.TESTING,
+        severity=FindingSeverity.LOW,
+    )
+    f_obs = SynthesizedFinding(
+        id=None,
+        finding_ids=["observability:1"],
+        title="Missing trace context",
+        summary="No span IDs.",
+        category=FindingCategory.OBSERVABILITY,
+        severity=FindingSeverity.LOW,
+    )
+    f_dep = SynthesizedFinding(
+        id=None,
+        finding_ids=["dependency-security:1"],
+        title="Outdated lib",
+        summary="Known CVE.",
+        category=FindingCategory.DEPENDENCY_SECURITY,
+        severity=FindingSeverity.HIGH,
+    )
+
+    state.synthesis = ReviewSynthesis(
+        findings=[f_test, f_obs, f_dep, f_rel, f_arch, f_sec2, f_sec1]
+    )
+
+    report = FinalReviewReport.from_review_state(state)
+    id_map = {f.title: f.id for f in report.findings}
+
+    # Verify deterministic prefixes and numbering
+    assert id_map["SQL Injection"] == "sec:1"
+    assert id_map["XSS vulnerability"] == "sec:2"
+    assert id_map["Layer violation"] == "arch:1"
+    assert id_map["Missing timeout"] == "rel:1"
+    assert id_map["Untested auth helper"] == "test:1"
+    assert id_map["Missing trace context"] == "obs:1"
+    assert id_map["Outdated lib"] == "dep-sec:1"
+
+    # Specialist source finding_ids must remain intact
+    sec1_finding = next(f for f in report.findings if f.title == "SQL Injection")
+    assert sec1_finding.finding_ids == ["security:1"]
+
+
+def test_from_review_state_preserves_explicit_ids_and_avoids_collisions() -> None:
+    """Explicit finding IDs must be preserved, and auto-assignment must avoid collision."""
+    intel = RepositoryIntelligence(
+        repository_path="/tmp/mock-service",
+        repository_name="mock-service",
+    )
+    state = ReviewState(repository=intel)
+
+    # Finding 1 has explicit id="sec:1"
+    f_explicit_sec = SynthesizedFinding(
+        id="sec:1",
+        finding_ids=["security:1"],
+        title="Explicit Security Finding",
+        summary="Explicit ID preserved.",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.CRITICAL,
+    )
+    # Finding 2 is also security with id=None -> must get sec:2 without colliding with sec:1
+    f_auto_sec = SynthesizedFinding(
+        id=None,
+        finding_ids=["security:2"],
+        title="Auto Assigned Security Finding",
+        summary="Should be assigned sec:2.",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.HIGH,
+    )
+    # Finding 3 has explicit arbitrary string ID
+    f_custom_id = SynthesizedFinding(
+        id="CUSTOM-REL-99",
+        finding_ids=["reliability:1"],
+        title="Custom ID Reliability Finding",
+        summary="Arbitrary ID preserved.",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+
+    state.synthesis = ReviewSynthesis(
+        findings=[f_auto_sec, f_custom_id, f_explicit_sec]
+    )
+
+    report = FinalReviewReport.from_review_state(state)
+    id_map = {f.title: f.id for f in report.findings}
+
+    assert id_map["Explicit Security Finding"] == "sec:1"
+    assert id_map["Auto Assigned Security Finding"] == "sec:2"
+    assert id_map["Custom ID Reliability Finding"] == "CUSTOM-REL-99"
+
+
+def test_multi_agent_consensus_and_corroboration_extraction() -> None:
+    """Verify source_agents and corroboration_count are correctly computed from finding_ids."""
+    intel = RepositoryIntelligence(
+        repository_path="/tmp/mock-service",
+        repository_name="mock-service",
+    )
+    state = ReviewState(repository=intel)
+
+    # Finding corroborated by 4 distinct agents
+    f_multi = SynthesizedFinding(
+        id=None,
+        finding_ids=[
+            "architecture:1",
+            "code-quality:1",
+            "reliability:2",
+            "testing:2",
+            "architecture:2",  # Duplicate agent name check
+        ],
+        title="Suppressed Exception in Worker Loop",
+        summary="Bare except suppresses critical failures.",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    # Single agent finding
+    f_single = SynthesizedFinding(
+        id=None,
+        finding_ids=["security:1"],
+        title="Insecure Cookie Flag",
+        summary="Missing HttpOnly flag.",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.LOW,
+    )
+
+    state.synthesis = ReviewSynthesis(findings=[f_multi, f_single])
+    report = FinalReviewReport.from_review_state(state)
+
+    f_multi_res = next(
+        f for f in report.findings if f.title == "Suppressed Exception in Worker Loop"
+    )
+    assert f_multi_res.source_agents == [
+        "architecture",
+        "code-quality",
+        "reliability",
+        "testing",
+    ]
+    assert f_multi_res.corroboration_count == 4
+
+    f_single_res = next(f for f in report.findings if f.title == "Insecure Cookie Flag")
+    assert f_single_res.source_agents == ["security"]
+    assert f_single_res.corroboration_count == 1
+
+
+def test_bidirectional_theme_and_finding_resolution() -> None:
+    """Verify bidirectional theme matching handles specialist and consolidated IDs."""
+    intel = RepositoryIntelligence(
+        repository_path="/tmp/mock-service",
+        repository_name="mock-service",
+    )
+    state = ReviewState(repository=intel)
+
+    # Finding 1 matches Theme 1 via specialist ID "security:1"
+    f1 = SynthesizedFinding(
+        id="sec:1",
+        finding_ids=["security:1", "data-architecture:1"],
+        title="SQL Injection in DAO",
+        summary="Dynamic SQL construction.",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.CRITICAL,
+    )
+    # Finding 2 matches Theme 2 via consolidated ID "rel:1"
+    f2 = SynthesizedFinding(
+        id="rel:1",
+        finding_ids=["reliability:2"],
+        title="Timeout Omission",
+        summary="Missing timeout.",
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+    )
+    # Finding 3 matches both Theme 1 and Theme 2
+    f3 = SynthesizedFinding(
+        id="code:1",
+        finding_ids=["security:1", "reliability:2"],
+        title="Cross Cutting Flaw",
+        summary="Contributes to both themes.",
+        category=FindingCategory.CODE_QUALITY,
+        severity=FindingSeverity.MEDIUM,
+    )
+
+    theme1 = ReviewTheme(
+        title="Defensive Coding & Security",
+        summary="Defensive practices.",
+        finding_ids=["security:1"],
+    )
+    theme2 = ReviewTheme(
+        title="Resilience & Recovery",
+        summary="Resilience.",
+        finding_ids=["rel:1"],
+    )
+
+    state.synthesis = ReviewSynthesis(
+        findings=[f1, f2, f3],
+        themes=[theme1, theme2],
+    )
+    report = FinalReviewReport.from_review_state(state)
+
+    f1_res = next(f for f in report.findings if f.id == "sec:1")
+    f2_res = next(f for f in report.findings if f.id == "rel:1")
+    f3_res = next(f for f in report.findings if f.id == "code:1")
+
+    assert f1_res.matched_themes == ["Defensive Coding & Security"]
+    assert f2_res.matched_themes == ["Resilience & Recovery"]
+    assert "Defensive Coding & Security" in f3_res.matched_themes
+    assert "Resilience & Recovery" in f3_res.matched_themes
+
+
+def test_json_and_terminal_serialization_includes_phase2_metadata() -> None:
+    """Verify JSON and terminal outputs contain ID, consensus, and matched themes."""
+    finding = SynthesizedFinding(
+        id="sec:1",
+        finding_ids=["security:1", "architecture:1"],
+        source_agents=["architecture", "security"],
+        corroboration_count=2,
+        matched_themes=["Security Hardening"],
+        title="Hardcoded JWT Secret",
+        summary="Secret stored in plaintext source code.",
+        impact="Compromises all user sessions.",
+        recommendation="Use environment variables or vault.",
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.HIGH,
+    )
+    theme = ReviewTheme(
+        title="Security Hardening",
+        summary="Theme summary.",
+        finding_ids=["sec:1"],
+    )
+    report = FinalReviewReport(
+        repository="test-auth-service",
+        themes=[theme],
+        findings=[finding],
+        statistics=ReviewStatistics(
+            agents_executed=5,
+            raw_findings=2,
+            consolidated_findings=1,
+            themes=1,
+        ),
+    )
+    formatter = ReportFormatter()
+
+    # JSON serialization check
+    json_str = formatter.format_json(report)
+    data = json.loads(json_str)
+    assert len(data["findings"]) == 1
+    f_json = data["findings"][0]
+    assert f_json["id"] == "sec:1"
+    assert f_json["corroboration_count"] == 2
+    assert f_json["source_agents"] == ["architecture", "security"]
+    assert f_json["matched_themes"] == ["Security Hardening"]
+
+    # Terminal output check
+    term_str = formatter.format_terminal(report)
+    assert "ID:          sec:1" in term_str
+    assert "Consensus:   2 agents (architecture, security)" in term_str
+    assert "Themes:      Security Hardening" in term_str
+
