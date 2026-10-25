@@ -464,6 +464,15 @@ def persist_html_dashboard(
             report_payload["raw_findings"] = [
                 rf.model_dump(mode="json") for rf in report.raw_findings
             ]
+        if getattr(report, "agent_executions", None):
+            report_payload["agent_executions"] = [
+                ae.model_dump(mode="json") for ae in report.agent_executions
+            ]
+        if getattr(report, "repository_overview", None) is not None:
+            report_payload["repository_overview"] = report.repository_overview.model_dump(
+                mode="json"
+            )
+
 
         # Write current report JSON
         serialized_json = json.dumps(report_payload, indent=2) + "\n"

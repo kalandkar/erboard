@@ -138,6 +138,34 @@
   const themesGrid = document.getElementById("themes-grid");
   const themesSection = document.getElementById("themes-section");
 
+  const repoFingerprintBar = document.getElementById("repo-fingerprint-bar");
+  const fingerprintGitBranchCommit = document.getElementById("fingerprint-git-branch-commit");
+  const fingerprintGitDirty = document.getElementById("fingerprint-git-dirty");
+  const fingerprintGitClean = document.getElementById("fingerprint-git-clean");
+  const fingerprintTechStack = document.getElementById("fingerprint-tech-stack");
+  const fingerprintLockfileBadge = document.getElementById("fingerprint-lockfile-badge");
+  const fingerprintFilesStat = document.getElementById("fingerprint-files-stat");
+  const fingerprintLinesStat = document.getElementById("fingerprint-lines-stat");
+  const fingerprintTestsStat = document.getElementById("fingerprint-tests-stat");
+  const fingerprintCiStat = document.getElementById("fingerprint-ci-stat");
+
+  const disciplineScorecardSection = document.getElementById("discipline-scorecard-section");
+  const scorecardTotalBadge = document.getElementById("scorecard-total-badge");
+  const scorecardCountAll = document.getElementById("scorecard-count-all");
+  const scorecardCountClean = document.getElementById("scorecard-count-clean");
+  const scorecardCountFindings = document.getElementById("scorecard-count-findings");
+  const scorecardCountSkipped = document.getElementById("scorecard-count-skipped");
+  const disciplineGrid = document.getElementById("discipline-grid");
+
+  const telemetryPanelSection = document.getElementById("telemetry-panel-section");
+  const toggleTelemetryBtn = document.getElementById("toggle-telemetry-btn");
+  const telemetryTableWrapper = document.getElementById("telemetry-table-wrapper");
+  const telemetryTableBody = document.getElementById("telemetry-table-body");
+  const telemetryTableFoot = document.getElementById("telemetry-table-foot");
+
+  let activeScorecardFilter = "ALL";
+
+
   const searchInput = document.getElementById("search-input");
   const severityFilter = document.getElementById("severity-filter");
   const priorityFilter = document.getElementById("priority-filter");
@@ -481,6 +509,15 @@
     // Cross-Cutting Themes
     renderThemes(data.themes || []);
 
+    // System & Git Fingerprint
+    renderRepositoryOverview(data.repository_overview);
+
+    // Engineering Discipline Coverage Scorecard
+    renderDisciplineScorecard(data.agent_executions);
+
+    // Agent Execution & Token Telemetry Table
+    renderTelemetryTable(data.agent_executions, data.total_usage, data.duration_seconds, data.synthesis_usage);
+
     // Findings Filter Setup & Render
     populateCategories();
     applyFindingsFilter();
@@ -493,6 +530,403 @@
       footerReportInfo.textContent = `File: ${filename} | Generated: ${genAt} | Engine: ${provider} (${model})`;
     }
   }
+
+  const DISCIPLINE_TITLES = {
+    "repository-analyst": "Repository Intelligence",
+    "architecture": "System Architecture",
+    "api-design": "API Design & Contracts",
+    "code-quality": "Code Quality & Cleanliness",
+    "maintainability": "Maintainability & Modularity",
+    "performance": "Runtime Performance",
+    "scalability": "Scalability & Concurrency",
+    "reliability": "Fault Tolerance & Reliability",
+    "distributed-systems": "Distributed Systems",
+    "event-driven-systems": "Event-Driven & Messaging",
+    "data-architecture": "Data Architecture & Models",
+    "caching": "Caching Strategy & Invalidation",
+    "security": "Application Security",
+    "dependency-security": "Dependency Vulnerabilities",
+    "testing": "Testing & Coverage Quality",
+    "observability": "Telemetry & Observability",
+    "devops": "DevOps & Build Pipelines",
+    "production-readiness": "Production Readiness",
+    "infrastructure-cost": "Infrastructure & Cloud Cost",
+    "documentation": "Technical Documentation",
+    "developer-experience": "Developer Experience",
+    "product-engineering": "Product & Domain Alignment",
+    "frontend-engineering": "Frontend & UI Engineering",
+    "ai-llm-engineering": "AI & LLM Integration",
+    "portfolio-hiring": "Engineering Practices",
+  };
+
+  function formatAgentTitle(name) {
+    if (!name) return "Specialist Agent";
+    if (DISCIPLINE_TITLES[name]) return DISCIPLINE_TITLES[name];
+    return name
+      .replace(/[_-]/g, " ")
+      .replace(/\b\w/g, c => c.toUpperCase());
+  }
+
+  // 1. Render Repository & Git Fingerprint
+  function renderRepositoryOverview(overview) {
+    if (!repoFingerprintBar) return;
+    if (!overview) {
+      repoFingerprintBar.classList.add("hidden");
+      return;
+    }
+
+    repoFingerprintBar.classList.remove("hidden");
+
+    // Git State: branch + short SHA + dirty status
+    if (fingerprintGitBranchCommit) {
+      const branch = overview.git_branch || "main";
+      const commit = overview.git_commit ? overview.git_commit.substring(0, 7) : "";
+      fingerprintGitBranchCommit.textContent = commit ? `${branch} @ ${commit}` : branch;
+    }
+    if (fingerprintGitDirty && fingerprintGitClean) {
+      if (overview.git_is_dirty === true) {
+        fingerprintGitDirty.classList.remove("hidden");
+        fingerprintGitClean.classList.add("hidden");
+      } else if (overview.git_is_dirty === false) {
+        fingerprintGitClean.classList.remove("hidden");
+        fingerprintGitDirty.classList.add("hidden");
+      } else {
+        fingerprintGitDirty.classList.add("hidden");
+        fingerprintGitClean.classList.add("hidden");
+      }
+    }
+
+    // Tech Stack Pills: Languages & Frameworks
+    if (fingerprintTechStack) {
+      fingerprintTechStack.innerHTML = "";
+      const langs = overview.languages || [];
+      const frameworks = overview.frameworks || [];
+      const stackItems = [...langs, ...frameworks];
+
+      if (stackItems.length === 0) {
+        stackItems.push("Polyglot / Generic");
+      }
+
+      stackItems.forEach(item => {
+        const pill = document.createElement("span");
+        pill.className = "px-2 py-0.5 rounded text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800";
+        pill.textContent = item;
+        fingerprintTechStack.appendChild(pill);
+      });
+    }
+
+    // Supply Chain Posture: Package Manager & Lockfile
+    if (fingerprintLockfileBadge) {
+      const lockfiles = overview.lockfiles || [];
+      const hasLock = overview.has_lockfile || lockfiles.length > 0;
+      const primaryLock = lockfiles.length > 0 ? lockfiles[0].split("/").pop() : "";
+
+      if (hasLock) {
+        fingerprintLockfileBadge.className = "flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-800 text-xs";
+        fingerprintLockfileBadge.innerHTML = `<span class="font-bold">&check;</span> Verified <span class="font-mono text-[11px] opacity-90">(${escapeHtml(primaryLock || "lockfile")})</span>`;
+      } else {
+        const pkgMgrs = (overview.package_managers || []).join(", ") || "package";
+        fingerprintLockfileBadge.className = "flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded border border-amber-300 dark:border-amber-800 text-xs";
+        fingerprintLockfileBadge.innerHTML = `<span class="font-bold">&excl;</span> No Lockfile <span class="font-mono text-[11px] opacity-90">(${escapeHtml(pkgMgrs)})</span>`;
+      }
+    }
+
+    // Static Analysis Counts
+    if (fingerprintFilesStat) {
+      fingerprintFilesStat.textContent = `${(overview.total_files || 0).toLocaleString()} files`;
+    }
+    if (fingerprintLinesStat) {
+      fingerprintLinesStat.textContent = (overview.total_lines || 0).toLocaleString();
+    }
+    if (fingerprintTestsStat) {
+      fingerprintTestsStat.textContent = (overview.test_files_count || 0).toLocaleString();
+    }
+    if (fingerprintCiStat) {
+      const ciCount = (overview.ci_files_count || 0) + (overview.infrastructure_files_count || 0);
+      fingerprintCiStat.textContent = ciCount.toLocaleString();
+    }
+  }
+
+  // 2. Render 25-Discipline Coverage & Health Scorecard
+  function renderDisciplineScorecard(agentExecutions) {
+    if (!disciplineGrid || !disciplineScorecardSection) return;
+    const executions = agentExecutions || [];
+    if (executions.length === 0) {
+      disciplineScorecardSection.classList.add("hidden");
+      return;
+    }
+    disciplineScorecardSection.classList.remove("hidden");
+
+    let cleanCount = 0;
+    let findingsCount = 0;
+    let skippedCount = 0;
+
+    executions.forEach(ae => {
+      const st = (ae.status || "").toLowerCase();
+      if (st === "clean") cleanCount++;
+      else if (st === "findings") findingsCount++;
+      else if (st === "skipped") skippedCount++;
+    });
+
+    if (scorecardCountAll) scorecardCountAll.textContent = executions.length;
+    if (scorecardCountClean) scorecardCountClean.textContent = cleanCount;
+    if (scorecardCountFindings) scorecardCountFindings.textContent = findingsCount;
+    if (scorecardCountSkipped) scorecardCountSkipped.textContent = skippedCount;
+    if (scorecardTotalBadge) scorecardTotalBadge.textContent = `${executions.length} Disciplines`;
+
+    disciplineGrid.innerHTML = "";
+
+    executions.forEach(ae => {
+      const st = (ae.status || "").toLowerCase();
+
+      // Active tab filter check
+      if (activeScorecardFilter === "CLEAN" && st !== "clean") return;
+      if (activeScorecardFilter === "FINDINGS" && st !== "findings") return;
+      if (activeScorecardFilter === "SKIPPED" && st !== "skipped") return;
+
+      const card = document.createElement("div");
+      const title = formatAgentTitle(ae.name);
+      const durationStr = ae.duration_seconds !== null && ae.duration_seconds !== undefined
+        ? `${ae.duration_seconds}s`
+        : "";
+
+      let statusBadgeHtml = "";
+      let statusIconHtml = "";
+      let cardClass = "discipline-card card p-3.5 rounded-xl border flex flex-col justify-between gap-2.5 ";
+
+      if (st === "clean") {
+        cardClass += "discipline-card-clean border-emerald-500/50";
+        statusIconHtml = `<span class="w-5 h-5 rounded-full flex items-center justify-center bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 text-xs font-bold shrink-0">&check;</span>`;
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">Clean</span>`;
+      } else if (st === "findings") {
+        cardClass += "discipline-card-findings border-amber-500/60";
+        statusIconHtml = `<span class="w-5 h-5 rounded-full flex items-center justify-center bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400 text-xs font-bold shrink-0">&excl;</span>`;
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">${ae.findings_count} ${ae.findings_count === 1 ? "Issue" : "Issues"}</span>`;
+      } else if (st === "failed") {
+        cardClass += "discipline-card-failed border-rose-500/50";
+        statusIconHtml = `<span class="w-5 h-5 rounded-full flex items-center justify-center bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 text-xs font-bold shrink-0">&times;</span>`;
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300">Failed</span>`;
+      } else {
+        cardClass += "discipline-card-skipped border-slate-300 dark:border-slate-700";
+        statusIconHtml = `<span class="w-5 h-5 rounded-full flex items-center justify-center bg-slate-200 dark:bg-slate-800 text-slate-500 text-xs font-bold shrink-0">&mdash;</span>`;
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">Skipped</span>`;
+      }
+
+      card.className = cardClass;
+      card.setAttribute("data-agent-name", ae.name);
+      card.setAttribute("data-agent-status", st);
+
+      const topRow = `
+        <div class="flex items-start justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            ${statusIconHtml}
+            <div class="min-w-0">
+              <h4 class="text-xs font-bold text-slate-900 dark:text-slate-100 truncate" title="${escapeHtml(title)}">${escapeHtml(title)}</h4>
+              <span class="text-[10px] font-mono text-slate-500 dark:text-slate-400 block truncate">${escapeHtml(ae.name)}</span>
+            </div>
+          </div>
+          ${statusBadgeHtml}
+        </div>
+      `;
+
+      let bottomRow = `<div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1.5 border-t border-slate-100 dark:border-slate-800/80">`;
+      if (durationStr) {
+        bottomRow += `<span class="font-mono text-slate-700 dark:text-slate-300">${durationStr}</span>`;
+      } else {
+        bottomRow += `<span>Not executed</span>`;
+      }
+
+      if (st === "findings") {
+        bottomRow += `<span class="font-semibold text-amber-600 dark:text-amber-400 hover:underline">View Findings &rarr;</span>`;
+      } else if (st === "clean") {
+        bottomRow += `<span class="text-emerald-600 dark:text-emerald-400 font-medium">Passed &check;</span>`;
+      } else {
+        bottomRow += `<span class="opacity-75">Out of scope</span>`;
+      }
+      bottomRow += `</div>`;
+
+      card.innerHTML = topRow + bottomRow;
+
+      // Click handler: if findings, filter the Findings Explorer to this category/agent!
+      if (st === "findings") {
+        card.setAttribute("role", "button");
+        card.setAttribute("tabindex", "0");
+        card.title = `Click to filter Findings Explorer for ${title}`;
+        card.addEventListener("click", () => {
+          filterFindingsByAgent(ae.name, ae.group);
+        });
+        card.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            filterFindingsByAgent(ae.name, ae.group);
+          }
+        });
+      }
+
+      disciplineGrid.appendChild(card);
+    });
+  }
+
+  function filterFindingsByAgent(agentName, agentGroup) {
+    if (!categoryFilter) return;
+
+    // 1. Try matching category dropdown
+    let matchedCat = null;
+    const catOptions = Array.from(categoryFilter.options).map(o => o.value);
+    const candidates = [
+      agentName,
+      agentName.replace(/-/g, "_"),
+      agentName.replace(/_/g, "-"),
+      agentGroup,
+      (agentGroup || "").replace(/-/g, "_"),
+    ].filter(Boolean);
+
+    for (const c of candidates) {
+      const match = catOptions.find(opt => opt.toLowerCase() === c.toLowerCase());
+      if (match) {
+        matchedCat = match;
+        break;
+      }
+    }
+
+    if (matchedCat) {
+      categoryFilter.value = matchedCat;
+      if (searchInput) searchInput.value = "";
+    } else {
+      categoryFilter.value = "ALL";
+      if (searchInput) searchInput.value = agentName;
+    }
+
+    activeThemeFilter = null;
+    applyFindingsFilter();
+
+    const findingsEl = document.getElementById("findings-container");
+    if (findingsEl) {
+      findingsEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  // 3. Render Agent Execution & Cost Telemetry Table
+  function renderTelemetryTable(agentExecutions, totalUsage, durationSeconds, synthesisUsage) {
+    if (!telemetryTableBody || !telemetryPanelSection) return;
+    const executions = (agentExecutions || []).filter(
+      ae => (ae.status || "").toLowerCase() !== "skipped" || ae.duration_seconds !== null || ae.total_tokens > 0
+    );
+
+    if (executions.length === 0) {
+      telemetryPanelSection.classList.add("hidden");
+      return;
+    }
+    telemetryPanelSection.classList.remove("hidden");
+
+    const maxDuration = Math.max(...executions.map(e => e.duration_seconds || 0), 0.1);
+
+    telemetryTableBody.innerHTML = "";
+
+    let totalDurationSum = 0;
+    let totalInSum = 0;
+    let totalOutSum = 0;
+    let totalTokSum = 0;
+
+    executions.forEach(ae => {
+      const tr = document.createElement("tr");
+      tr.className = "telemetry-row transition-colors";
+
+      const st = (ae.status || "").toLowerCase();
+      const title = formatAgentTitle(ae.name);
+      const dur = ae.duration_seconds !== null && ae.duration_seconds !== undefined ? ae.duration_seconds : 0;
+      totalDurationSum += dur;
+      totalInSum += ae.input_tokens || 0;
+      totalOutSum += ae.output_tokens || 0;
+      totalTokSum += ae.total_tokens || 0;
+
+      const barPct = Math.max(3, Math.min(100, Math.round((dur / maxDuration) * 100)));
+      const isOutlier = dur >= 20.0;
+      const barColorClass = isOutlier ? "duration-bar-outlier" : "duration-bar-normal";
+
+      let statusBadge = "";
+      if (st === "clean") {
+        statusBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">Clean</span>`;
+      } else if (st === "findings") {
+        statusBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">Findings</span>`;
+      } else if (st === "failed") {
+        statusBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300">Failed</span>`;
+      } else {
+        statusBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500">Skipped</span>`;
+      }
+
+      tr.innerHTML = `
+        <td class="py-2.5 px-3">
+          <div class="font-sans font-semibold text-slate-900 dark:text-slate-100">${escapeHtml(title)}</div>
+          <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400">${escapeHtml(ae.name)}</div>
+        </td>
+        <td class="py-2.5 px-3">${statusBadge}</td>
+        <td class="py-2.5 px-3 text-center">
+          <span class="px-2 py-0.5 rounded-full ${ae.findings_count > 0 ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold' : 'text-slate-400'}">
+            ${ae.findings_count}
+          </span>
+        </td>
+        <td class="py-2.5 px-3">
+          <div class="flex items-center gap-2">
+            <span class="w-12 text-slate-700 dark:text-slate-300 text-right shrink-0">${dur.toFixed(2)}s</span>
+            <div class="flex-1 h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden max-w-[120px]">
+              <div class="h-full rounded-full transition-all duration-300 ${barColorClass}" style="width: ${barPct}%"></div>
+            </div>
+            ${isOutlier ? '<span class="text-[10px] px-1.5 py-0.2 rounded font-bold uppercase bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 shrink-0" title="High latency outlier (e.g. rate limit backoff)">outlier</span>' : ''}
+          </div>
+        </td>
+        <td class="py-2.5 px-3 text-right text-slate-600 dark:text-slate-400">${(ae.input_tokens || 0).toLocaleString()}</td>
+        <td class="py-2.5 px-3 text-right text-slate-600 dark:text-slate-400">${(ae.output_tokens || 0).toLocaleString()}</td>
+        <td class="py-2.5 px-3 text-right font-bold text-slate-800 dark:text-slate-200">${(ae.total_tokens || 0).toLocaleString()}</td>
+      `;
+
+      telemetryTableBody.appendChild(tr);
+    });
+
+    // Synthesis row if available
+    if (synthesisUsage && synthesisUsage.total_tokens > 0) {
+      const synTr = document.createElement("tr");
+      synTr.className = "telemetry-row transition-colors bg-indigo-50/40 dark:bg-indigo-950/20";
+      synTr.innerHTML = `
+        <td class="py-2.5 px-3">
+          <div class="font-sans font-semibold text-indigo-900 dark:text-indigo-200">Consolidation &amp; Synthesis</div>
+          <div class="text-[11px] font-mono text-indigo-500 dark:text-indigo-400">synthesis-deduplication</div>
+        </td>
+        <td class="py-2.5 px-3">
+          <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">Synthesized</span>
+        </td>
+        <td class="py-2.5 px-3 text-center">&mdash;</td>
+        <td class="py-2.5 px-3 text-slate-500 dark:text-slate-400">&mdash;</td>
+        <td class="py-2.5 px-3 text-right text-slate-600 dark:text-slate-400">${(synthesisUsage.input_tokens || 0).toLocaleString()}</td>
+        <td class="py-2.5 px-3 text-right text-slate-600 dark:text-slate-400">${(synthesisUsage.output_tokens || 0).toLocaleString()}</td>
+        <td class="py-2.5 px-3 text-right font-bold text-indigo-700 dark:text-indigo-300">${(synthesisUsage.total_tokens || 0).toLocaleString()}</td>
+      `;
+      telemetryTableBody.appendChild(synTr);
+
+      totalInSum += synthesisUsage.input_tokens || 0;
+      totalOutSum += synthesisUsage.output_tokens || 0;
+      totalTokSum += synthesisUsage.total_tokens || 0;
+    }
+
+    // Render footer totals
+    if (telemetryTableFoot) {
+      const finalDuration = durationSeconds !== null && durationSeconds !== undefined ? durationSeconds : totalDurationSum;
+      const finalTokIn = (totalUsage && totalUsage.input_tokens) ? totalUsage.input_tokens : totalInSum;
+      const finalTokOut = (totalUsage && totalUsage.output_tokens) ? totalUsage.output_tokens : totalOutSum;
+      const finalTokTot = (totalUsage && totalUsage.total_tokens) ? totalUsage.total_tokens : totalTokSum;
+
+      telemetryTableFoot.innerHTML = `
+        <tr>
+          <td class="py-3 px-3 font-sans" colspan="3">Aggregate Telemetry &amp; Resource Consumption</td>
+          <td class="py-3 px-3 font-bold text-slate-900 dark:text-slate-100">${finalDuration.toFixed(2)}s wall-clock</td>
+          <td class="py-3 px-3 text-right">${finalTokIn.toLocaleString()}</td>
+          <td class="py-3 px-3 text-right">${finalTokOut.toLocaleString()}</td>
+          <td class="py-3 px-3 text-right text-indigo-600 dark:text-indigo-400 font-bold">${finalTokTot.toLocaleString()}</td>
+        </tr>
+      `;
+    }
+  }
+
 
   // Bidirectional Finding Resolution for Themes
   function findFindingsForTheme(theme, findings) {
@@ -1417,9 +1851,30 @@
         }
       }
     });
+  // Click-to-filter on Scorecard Tabs
+  document.querySelectorAll(".scorecard-tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".scorecard-tab").forEach(t => {
+        t.classList.remove("active", "bg-white", "dark:bg-slate-800", "shadow-sm");
+      });
+      tab.classList.add("active", "bg-white", "dark:bg-slate-800", "shadow-sm");
+      activeScorecardFilter = tab.getAttribute("data-scorecard-filter") || "ALL";
+      if (currentReportData) {
+        renderDisciplineScorecard(currentReportData.agent_executions);
+      }
+    });
   });
+
+  // Toggle Telemetry Panel Collapse
+  if (toggleTelemetryBtn && telemetryTableWrapper) {
+    toggleTelemetryBtn.addEventListener("click", () => {
+      const isCollapsed = telemetryTableWrapper.classList.toggle("hidden");
+      toggleTelemetryBtn.textContent = isCollapsed ? "Expand" : "Collapse";
+    });
+  }
 
   // Initialize
   initTheme();
   loadManifest();
+
 })();

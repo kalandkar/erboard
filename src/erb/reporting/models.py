@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from enum import StrEnum
+from pathlib import Path
 from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -12,12 +13,14 @@ from erb.evidence.source_roles import SourceRole, classify_source_file
 from erb.llm.models import LLMUsage
 from erb.policy.models import PolicyResult
 from erb.reporting.formatter import _finding_sort_key
+from erb.repository.intelligence import RepositoryIntelligence
 from erb.review.execution import AgentExecutionStatus
 from erb.review.state import ReviewState
 from erb.synthesis.models import ReviewTheme, SourceFinding, SynthesizedFinding
 
 ReportFinding = SynthesizedFinding
 ReportEvidenceDetail = ResolvedEvidence
+
 
 CATEGORY_PREFIXES: dict[str, str] = {
     "architecture": "arch",
@@ -169,6 +172,303 @@ class ReviewStatistics(BaseModel):
     completion_tokens: int | None = None
 
 
+DEFAULT_AGENT_GROUPS: dict[str, str] = {
+    "repository-analyst": "foundation",
+    "architecture": "architecture",
+    "api-design": "architecture",
+    "code-quality": "quality",
+    "maintainability": "quality",
+    "performance": "performance",
+    "scalability": "performance",
+    "reliability": "reliability",
+    "distributed-systems": "reliability",
+    "event-driven-systems": "reliability",
+    "data-architecture": "data-architecture",
+    "caching": "caching",
+    "security": "security",
+    "dependency-security": "dependency-security",
+    "testing": "testing",
+    "observability": "observability",
+    "devops": "devops",
+    "production-readiness": "production-readiness",
+    "infrastructure-cost": "infrastructure-cost",
+    "documentation": "documentation",
+    "developer-experience": "developer-experience",
+    "product-engineering": "product-engineering",
+    "frontend-engineering": "frontend-engineering",
+    "ai-llm-engineering": "ai-llm-engineering",
+    "portfolio-hiring": "portfolio-hiring",
+}
+
+DEFAULT_AGENT_NAMES: list[str] = list(DEFAULT_AGENT_GROUPS.keys())
+
+KNOWN_LOCKFILE_NAMES: set[str] = {
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lock",
+    "bun.lockb",
+    "uv.lock",
+    "poetry.lock",
+    "Pipfile.lock",
+    "Cargo.lock",
+    "Gemfile.lock",
+    "composer.lock",
+    "go.sum",
+}
+
+
+class AgentExecutionReport(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    group: str | None = None
+    status: str  # "clean" (ran, 0 findings), "findings" (ran, >0 findings), "skipped", "failed"
+    findings_count: int = 0
+    duration_seconds: float | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+    summary: str | None = None  # Agent's executive summary if it ran
+
+
+class ReportRepositoryOverview(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    total_files: int = 0
+    total_lines: int = 0
+    languages: list[str] = Field(default_factory=list)
+    frameworks: list[str] = Field(default_factory=list)
+    package_managers: list[str] = Field(default_factory=list)
+    has_lockfile: bool = False
+    lockfiles: list[str] = Field(default_factory=list)
+    test_files_count: int = 0
+    ci_files_count: int = 0
+    infrastructure_files_count: int = 0
+    git_branch: str | None = None
+    git_commit: str | None = None
+    git_is_dirty: bool | None = None
+
+
+def extract_repository_overview(
+    repository: RepositoryIntelligence | None,
+) -> ReportRepositoryOverview | None:
+    """Extract structured repository fingerprint overview from RepositoryIntelligence."""
+    if repository is None:
+        return None
+
+    stats = getattr(repository, "statistics", None)
+    files = list(getattr(repository, "files", []))
+    total_files = getattr(stats, "total_files", 0) or len(files)
+    total_lines = getattr(stats, "total_lines", 0)
+
+    languages = list(getattr(repository, "languages", []))
+    frameworks = list(getattr(repository, "frameworks", []))
+    package_managers = list(getattr(repository, "package_managers", []))
+
+    manifests = list(getattr(repository, "dependency_manifests", []))
+    candidate_files = manifests if manifests else files
+    lockfiles: list[str] = []
+    for f in candidate_files:
+        basename = Path(f).name
+        if (
+            basename in KNOWN_LOCKFILE_NAMES
+            or basename.endswith(".lock")
+            or basename.endswith(".lockb")
+            or basename.endswith("-lock.yaml")
+        ):
+            if f not in lockfiles:
+                lockfiles.append(f)
+
+    if not lockfiles and files:
+        for f in files:
+            basename = Path(f).name
+            if (
+                basename in KNOWN_LOCKFILE_NAMES
+                or basename.endswith(".lock")
+                or basename.endswith(".lockb")
+                or basename.endswith("-lock.yaml")
+            ):
+                if f not in lockfiles:
+                    lockfiles.append(f)
+
+    lockfiles.sort()
+    has_lockfile = len(lockfiles) > 0
+
+    test_files_count = len(getattr(repository, "test_files", []))
+    ci_files_count = len(getattr(repository, "ci_files", []))
+    infrastructure_files_count = len(getattr(repository, "infrastructure_files", []))
+
+    git_info = getattr(repository, "git", {}) or {}
+    git_branch = str(git_info.get("branch")) if git_info.get("branch") else None
+    git_commit = str(git_info.get("commit")) if git_info.get("commit") else None
+    git_is_dirty = (
+        bool(git_info.get("is_dirty"))
+        if "is_dirty" in git_info and git_info.get("is_dirty") is not None
+        else None
+    )
+
+    return ReportRepositoryOverview(
+        total_files=total_files,
+        total_lines=total_lines,
+        languages=languages,
+        frameworks=frameworks,
+        package_managers=package_managers,
+        has_lockfile=has_lockfile,
+        lockfiles=lockfiles,
+        test_files_count=test_files_count,
+        ci_files_count=ci_files_count,
+        infrastructure_files_count=infrastructure_files_count,
+        git_branch=git_branch,
+        git_commit=git_commit,
+        git_is_dirty=git_is_dirty,
+    )
+
+
+def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionReport]:
+    """Build deterministic telemetry and coverage report across all disciplines."""
+    reports_by_name: dict[str, AgentExecutionReport] = {}
+    ordered_names: list[str] = []
+
+    # 1. Inspect state.execution if available
+    if state.execution is not None and state.execution.agents:
+        for a in state.execution.agents:
+            name = a.agent_name
+            group = DEFAULT_AGENT_GROUPS.get(name)
+
+            findings_count = a.finding_count
+            if findings_count == 0 and a.result and a.result.findings:
+                findings_count = len(a.result.findings)
+            elif (
+                findings_count == 0
+                and name in state.agent_results
+                and state.agent_results[name].findings
+            ):
+                findings_count = len(state.agent_results[name].findings)
+
+            status_enum = a.status
+            status_val = (
+                status_enum.value
+                if hasattr(status_enum, "value")
+                else str(status_enum).lower()
+            )
+            if status_val == "failed":
+                status = "failed"
+            elif status_val == "skipped":
+                status = "skipped"
+            elif status_val == "completed":
+                status = "findings" if findings_count > 0 else "clean"
+            else:
+                if name in state.skipped_agents:
+                    status = "skipped"
+                elif findings_count > 0:
+                    status = "findings"
+                else:
+                    status = "clean"
+
+            duration_s = (
+                round(a.duration_ms / 1000.0, 3)
+                if a.duration_ms is not None
+                else None
+            )
+
+            usage = a.usage or (a.result.usage if a.result else None) or (
+                state.agent_results[name].usage if name in state.agent_results else None
+            )
+            input_tokens = getattr(usage, "input_tokens", 0) or 0
+            output_tokens = getattr(usage, "output_tokens", 0) or 0
+            total_tokens = getattr(usage, "total_tokens", 0) or 0
+
+            summary = (
+                a.result.summary
+                if a.result and getattr(a.result, "summary", None)
+                else (
+                    state.agent_results[name].summary
+                    if name in state.agent_results
+                    and getattr(state.agent_results[name], "summary", None)
+                    else None
+                )
+            )
+
+            report_entry = AgentExecutionReport(
+                name=name,
+                group=group,
+                status=status,
+                findings_count=findings_count,
+                duration_seconds=duration_s,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                total_tokens=total_tokens,
+                summary=summary,
+            )
+            reports_by_name[name] = report_entry
+            if name not in ordered_names:
+                ordered_names.append(name)
+
+    # 2. Add agents from state.agent_results not yet captured
+    if state.agent_results:
+        for name, res in state.agent_results.items():
+            if name in reports_by_name:
+                continue
+            group = DEFAULT_AGENT_GROUPS.get(name)
+            findings_count = len(res.findings) if res.findings else 0
+            status = "findings" if findings_count > 0 else "clean"
+            usage = getattr(res, "usage", None)
+            input_tokens = getattr(usage, "input_tokens", 0) or 0
+            output_tokens = getattr(usage, "output_tokens", 0) or 0
+            total_tokens = getattr(usage, "total_tokens", 0) or 0
+
+            report_entry = AgentExecutionReport(
+                name=name,
+                group=group,
+                status=status,
+                findings_count=findings_count,
+                duration_seconds=None,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                total_tokens=total_tokens,
+                summary=res.summary,
+            )
+            reports_by_name[name] = report_entry
+            if name not in ordered_names:
+                ordered_names.append(name)
+
+    # 3. Explicitly skipped agents
+    for name in state.skipped_agents:
+        if name not in reports_by_name:
+            reports_by_name[name] = AgentExecutionReport(
+                name=name,
+                group=DEFAULT_AGENT_GROUPS.get(name),
+                status="skipped",
+                findings_count=0,
+                duration_seconds=None,
+                input_tokens=0,
+                output_tokens=0,
+                total_tokens=0,
+                summary=None,
+            )
+            if name not in ordered_names:
+                ordered_names.append(name)
+
+    # 4. Fill in all remaining default 25 disciplines
+    for default_name in DEFAULT_AGENT_NAMES:
+        if default_name not in reports_by_name:
+            reports_by_name[default_name] = AgentExecutionReport(
+                name=default_name,
+                group=DEFAULT_AGENT_GROUPS.get(default_name),
+                status="skipped",
+                findings_count=0,
+                duration_seconds=None,
+                input_tokens=0,
+                output_tokens=0,
+                total_tokens=0,
+                summary=None,
+            )
+            ordered_names.append(default_name)
+
+    return [reports_by_name[name] for name in ordered_names]
+
+
 class FinalReviewReport(BaseModel):
     """Final consolidated review report suitable for terminal or machine output."""
 
@@ -185,6 +485,10 @@ class FinalReviewReport(BaseModel):
     raw_findings: list[SourceFinding] = Field(default_factory=list)
     policy: PolicyResult | None = None
     total_usage: LLMUsage | None = None
+    synthesis_usage: LLMUsage | None = None
+    agent_executions: list[AgentExecutionReport] = Field(default_factory=list)
+    repository_overview: ReportRepositoryOverview | None = None
+
 
     @model_validator(mode="before")
     @classmethod
@@ -213,7 +517,11 @@ class FinalReviewReport(BaseModel):
 
     @classmethod
     def from_review_state(cls, state: ReviewState) -> FinalReviewReport:
-        repo_name = state.repository.repository_name
+        repo_name = (
+            state.repository.repository_name
+            if hasattr(state, "repository") and state.repository is not None
+            else "unknown"
+        )
         duration_s: float | None = None
         agents_executed: int = 0
 
@@ -302,8 +610,10 @@ class FinalReviewReport(BaseModel):
             )
 
         total_usage: LLMUsage | None = None
+        synthesis_usage: LLMUsage | None = None
         if state.execution is not None:
             total_usage = state.execution.total_usage
+            synthesis_usage = state.execution.synthesis_usage
 
         stats = ReviewStatistics(
             agents_executed=agents_executed,
@@ -327,6 +637,13 @@ class FinalReviewReport(BaseModel):
                 elif types is not None and isinstance(types, (list, tuple, set)):
                     project_types = ["unknown"]
 
+        agent_executions = build_agent_execution_reports(state)
+        repo_overview = (
+            extract_repository_overview(state.repository)
+            if hasattr(state, "repository") and state.repository is not None
+            else None
+        )
+
         return cls(
             repository=repo_name,
             project_types=project_types,
@@ -338,6 +655,9 @@ class FinalReviewReport(BaseModel):
             duration_seconds=duration_s,
             raw_findings=enriched_raw_findings,
             total_usage=total_usage,
+            synthesis_usage=synthesis_usage,
+            agent_executions=agent_executions,
+            repository_overview=repo_overview,
         )
 
 

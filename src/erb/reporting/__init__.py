@@ -8,10 +8,12 @@ from erb.reporting.html_dashboard import (
     scan_reports_dir,
 )
 from erb.reporting.models import (
+    AgentExecutionReport,
     FinalReviewReport,
     OutputFormat,
     ReportEvidenceDetail,
     ReportFinding,
+    ReportRepositoryOverview,
     ResolvedEvidence,
     ReviewReport,
     ReviewStatistics,
@@ -19,6 +21,7 @@ from erb.reporting.models import (
 from erb.reporting.server import run_dashboard_server
 
 __all__ = [
+    "AgentExecutionReport",
     "ArchetypeProfile",
     "DIVIDER",
     "FinalReviewReport",
@@ -26,6 +29,7 @@ __all__ = [
     "ReportEvidenceDetail",
     "ReportFinding",
     "ReportFormatter",
+    "ReportRepositoryOverview",
     "ResolvedEvidence",
     "ReviewReport",
     "ReviewStatistics",
@@ -34,4 +38,5 @@ __all__ = [
     "run_dashboard_server",
     "scan_reports_dir",
 ]
+
 

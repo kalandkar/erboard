@@ -632,3 +632,194 @@ def test_html_dashboard_templates_contain_phase2_developer_utilities(tmp_path: P
     assert "@media print" in css_content
     assert ".finding-action-btn" in css_content
 
+
+def test_persist_html_dashboard_includes_telemetry_and_repository_overview(
+    tmp_path: Path,
+) -> None:
+    """Verify persist_html_dashboard includes agent_executions and repository_overview in JSON."""
+    from datetime import UTC, datetime
+
+    from erb.core.agent import AgentResult
+    from erb.core.findings import Finding, FindingCategory, FindingSeverity
+    from erb.llm.models import LLMUsage
+    from erb.repository.intelligence import FileStatistics, RepositoryIntelligence
+    from erb.review.execution import AgentExecution, AgentExecutionStatus, ReviewExecution
+    from erb.review.state import ReviewState
+
+    now = datetime.now(UTC)
+    base_reports_dir = tmp_path / "reports"
+
+    intel = RepositoryIntelligence(
+        repository_path=str(tmp_path),
+        repository_name="telemetry-dashboard-app",
+        files=["src/main.py", "uv.lock", "pyproject.toml"],
+        languages=["Python"],
+        frameworks=["FastAPI"],
+        package_managers=["uv"],
+        dependency_manifests=["pyproject.toml", "uv.lock"],
+        test_files=["tests/test_main.py"],
+        ci_files=[".github/workflows/ci.yml"],
+        infrastructure_files=["Dockerfile"],
+        statistics=FileStatistics(total_files=3, total_lines=450),
+        git={"branch": "main", "commit": "abcdef123456", "is_dirty": False},
+    )
+    state = ReviewState(repository=intel)
+
+    sec_finding = Finding(
+        category=FindingCategory.SECURITY,
+        severity=FindingSeverity.HIGH,
+        title="Unsanitized Input in Shell Command",
+        description="Shell execution without sanitization.",
+        impact="Arbitrary command execution.",
+        recommendation="Use shlex.quote or avoid shell=True.",
+        confidence=0.98,
+        evidence_ids=["ev-cmd1234567890ab"],
+    )
+    sec_result = AgentResult(
+        agent_name="security",
+        findings=[sec_finding],
+        summary="Security flagged 1 command injection vulnerability.",
+        usage=LLMUsage(input_tokens=1100, output_tokens=220, total_tokens=1320),
+    )
+    rel_result = AgentResult(
+        agent_name="reliability",
+        findings=[],
+        summary="Reliability checked clean.",
+        usage=LLMUsage(input_tokens=850, output_tokens=90, total_tokens=940),
+    )
+    state.add_result(sec_result)
+    state.add_result(rel_result)
+
+    state.execution = ReviewExecution(
+        repository_name="telemetry-dashboard-app",
+        repository_path=str(tmp_path),
+        provider="gemini",
+        model="gemini-2.5-flash",
+        started_at=now,
+        completed_at=now,
+        duration_ms=3200.0,
+        status=AgentExecutionStatus.COMPLETED,
+        total_usage=LLMUsage(input_tokens=1950, output_tokens=310, total_tokens=2260),
+        agents=[
+            AgentExecution(
+                agent_name="security",
+                status=AgentExecutionStatus.COMPLETED,
+                finding_count=1,
+                duration_ms=1800.0,
+                usage=LLMUsage(input_tokens=1100, output_tokens=220, total_tokens=1320),
+                result=sec_result,
+            ),
+            AgentExecution(
+                agent_name="reliability",
+                status=AgentExecutionStatus.COMPLETED,
+                finding_count=0,
+                duration_ms=1400.0,
+                usage=LLMUsage(input_tokens=850, output_tokens=90, total_tokens=940),
+                result=rel_result,
+            ),
+            AgentExecution(
+                agent_name="frontend-engineering",
+                status=AgentExecutionStatus.SKIPPED,
+                finding_count=0,
+            ),
+        ],
+    )
+
+    report = FinalReviewReport.from_review_state(state)
+    review_cfg = resolve_review_config(repository=tmp_path)
+
+    target_dir, json_file = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+    )
+
+    assert target_dir is not None
+    assert json_file is not None and json_file.exists()
+
+    payload = json.loads(json_file.read_text(encoding="utf-8"))
+
+    # 1. Repository Overview verification
+    assert "repository_overview" in payload
+    repo_ov = payload["repository_overview"]
+    assert repo_ov["languages"] == ["Python"]
+    assert repo_ov["frameworks"] == ["FastAPI"]
+    assert repo_ov["has_lockfile"] is True
+    assert "uv.lock" in repo_ov["lockfiles"]
+    assert repo_ov["git_branch"] == "main"
+    assert repo_ov["git_is_dirty"] is False
+    assert repo_ov["test_files_count"] == 1
+
+    # 2. Agent Execution Telemetry verification
+    assert "agent_executions" in payload
+    agent_execs = payload["agent_executions"]
+    assert len(agent_execs) >= 25
+
+    sec_entry = next(ae for ae in agent_execs if ae["name"] == "security")
+    assert sec_entry["status"] == "findings"
+    assert sec_entry["findings_count"] == 1
+    assert sec_entry["duration_seconds"] == 1.8
+    assert sec_entry["total_tokens"] == 1320
+
+    rel_entry = next(ae for ae in agent_execs if ae["name"] == "reliability")
+    assert rel_entry["status"] == "clean"
+    assert rel_entry["findings_count"] == 0
+    assert rel_entry["duration_seconds"] == 1.4
+
+    fe_entry = next(ae for ae in agent_execs if ae["name"] == "frontend-engineering")
+    assert fe_entry["status"] == "skipped"
+
+
+def test_html_dashboard_templates_contain_phase3_telemetry_and_scorecard(
+    tmp_path: Path,
+) -> None:
+    """Verify HTML, JS, and CSS templates contain Phase 3 UI features."""
+    base_reports_dir = tmp_path / "reports"
+    report = _create_sample_report(repo_name="telemetry-ui-app")
+    review_cfg = resolve_review_config(repository=tmp_path)
+
+    target_dir, _ = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        refresh_ui=True,
+    )
+
+    assert target_dir is not None
+    html_content = (target_dir / "report.html").read_text(encoding="utf-8")
+    js_content = (target_dir / "main.js").read_text(encoding="utf-8")
+    css_content = (target_dir / "style.css").read_text(encoding="utf-8")
+
+    # 1. report.html controls
+    assert 'id="repo-fingerprint-bar"' in html_content
+    assert 'id="fingerprint-git-branch-commit"' in html_content
+    assert 'id="fingerprint-lockfile-badge"' in html_content
+    assert 'id="discipline-scorecard-section"' in html_content
+    assert 'id="scorecard-counter-pills"' in html_content
+    assert 'id="discipline-grid"' in html_content
+    assert 'id="telemetry-panel-section"' in html_content
+    assert 'id="telemetry-table-wrapper"' in html_content
+    assert 'id="telemetry-table-body"' in html_content
+
+    # 2. main.js helpers and logic
+    assert "renderRepositoryOverview" in js_content
+    assert "renderDisciplineScorecard" in js_content
+    assert "filterFindingsByAgent" in js_content
+    assert "renderTelemetryTable" in js_content
+    assert "discipline-card-clean" in js_content
+    assert "discipline-card-findings" in js_content
+    assert "duration-bar-outlier" in js_content
+    assert "scorecard-tab" in js_content
+
+    # 3. style.css rules
+    assert ".repo-fingerprint-card" in css_content
+    assert ".discipline-card" in css_content
+    assert ".discipline-card-clean" in css_content
+    assert ".discipline-card-findings" in css_content
+    assert ".discipline-card-skipped" in css_content
+    assert ".duration-bar-outlier" in css_content
+    assert "#repo-fingerprint-bar" in css_content
+    assert "#discipline-scorecard-section" in css_content
+    assert "#telemetry-panel-section" in css_content
+
+

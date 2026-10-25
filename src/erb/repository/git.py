@@ -25,16 +25,29 @@ def _run_git(
 def collect_git_metadata(
     repository_path: Path,
 ) -> dict[str, object]:
+    is_git = (repository_path / ".git").exists()
+    status_output = _run_git(repository_path, "status", "--porcelain") if is_git else None
+    is_dirty = bool(status_output.strip()) if status_output is not None else None
     return {
-        "is_git_repository": (repository_path / ".git").exists(),
-        "branch": _run_git(
-            repository_path,
-            "branch",
-            "--show-current",
+        "is_git_repository": is_git,
+        "branch": (
+            _run_git(
+                repository_path,
+                "branch",
+                "--show-current",
+            )
+            if is_git
+            else None
         ),
-        "commit": _run_git(
-            repository_path,
-            "rev-parse",
-            "HEAD",
+        "commit": (
+            _run_git(
+                repository_path,
+                "rev-parse",
+                "HEAD",
+            )
+            if is_git
+            else None
         ),
+        "is_dirty": is_dirty,
     }
+

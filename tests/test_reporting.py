@@ -7,12 +7,15 @@ from pathlib import Path
 
 from erb.core.agent import AgentResult
 from erb.core.findings import Finding, FindingCategory, FindingSeverity
+from erb.llm.models import LLMUsage
 from erb.policy.models import FailureThreshold, PolicyResult
 from erb.reporting import (
     DIVIDER,
+    AgentExecutionReport,
     FinalReviewReport,
     OutputFormat,
     ReportFormatter,
+    ReportRepositoryOverview,
     ReviewStatistics,
 )
 from erb.repository.intelligence import RepositoryIntelligence
@@ -1398,4 +1401,228 @@ def test_json_and_terminal_serialization_includes_phase2_metadata() -> None:
     assert "ID:          sec:1" in term_str
     assert "Consensus:   2 agents (architecture, security)" in term_str
     assert "Themes:      Security Hardening" in term_str
+
+
+def test_from_review_state_populates_agent_executions_telemetry() -> None:
+    """Verify from_review_state captures per-agent status, findings, timing, and token usage."""
+    now = datetime.now(UTC)
+    intel = RepositoryIntelligence(
+        repository_path="/tmp/test-service",
+        repository_name="test-service",
+    )
+    state = ReviewState(repository=intel)
+
+    f1 = Finding(
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+        title="Connection Leak in Pool",
+        description="Pool connection is not returned on error.",
+        impact="Exhausts available DB connections.",
+        recommendation="Use try/finally to release connection.",
+        confidence=0.95,
+        evidence_ids=["ev-leak1234567890ab"],
+    )
+    f2 = Finding(
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.MEDIUM,
+        title="Missing Read Timeout",
+        description="Socket read call lacks timeout.",
+        impact="Thread blocks indefinitely.",
+        recommendation="Configure socket timeout.",
+        confidence=0.9,
+        evidence_ids=["ev-timeout12345678"],
+    )
+    rel_result = AgentResult(
+        agent_name="reliability",
+        summary="Reliability analysis identified 2 connection issues.",
+        findings=[f1, f2],
+        usage=LLMUsage(input_tokens=1500, output_tokens=350, total_tokens=1850),
+    )
+    sec_result = AgentResult(
+        agent_name="security",
+        summary="Security verified clean: 0 vulnerabilities found.",
+        findings=[],
+        usage=LLMUsage(input_tokens=900, output_tokens=120, total_tokens=1020),
+    )
+    state.add_result(rel_result)
+    state.add_result(sec_result)
+
+    state.execution = ReviewExecution(
+        repository_name="test-service",
+        repository_path="/tmp/test-service",
+        provider="gemini",
+        model="gemini-2.5-flash",
+        started_at=now,
+        completed_at=now,
+        duration_ms=4500.0,
+        status=AgentExecutionStatus.COMPLETED,
+        total_usage=LLMUsage(input_tokens=2400, output_tokens=470, total_tokens=2870),
+        agents=[
+            AgentExecution(
+                agent_name="reliability",
+                status=AgentExecutionStatus.COMPLETED,
+                finding_count=2,
+                duration_ms=2100.0,
+                usage=LLMUsage(input_tokens=1500, output_tokens=350, total_tokens=1850),
+                result=rel_result,
+            ),
+            AgentExecution(
+                agent_name="security",
+                status=AgentExecutionStatus.COMPLETED,
+                finding_count=0,
+                duration_ms=1450.0,
+                usage=LLMUsage(input_tokens=900, output_tokens=120, total_tokens=1020),
+                result=sec_result,
+            ),
+            AgentExecution(
+                agent_name="frontend-engineering",
+                status=AgentExecutionStatus.SKIPPED,
+                finding_count=0,
+            ),
+        ],
+    )
+
+    report = FinalReviewReport.from_review_state(state)
+
+    # 1. Total disciplines covered
+    assert len(report.agent_executions) >= 25
+
+    # 2. Executed with findings
+    rel_exec = next(ae for ae in report.agent_executions if ae.name == "reliability")
+    assert rel_exec.status == "findings"
+    assert rel_exec.findings_count == 2
+    assert rel_exec.duration_seconds == 2.1
+    assert rel_exec.input_tokens == 1500
+    assert rel_exec.output_tokens == 350
+    assert rel_exec.total_tokens == 1850
+    assert rel_exec.summary == "Reliability analysis identified 2 connection issues."
+    assert rel_exec.group == "reliability"
+
+    # 3. Verified clean (0 findings)
+    sec_exec = next(ae for ae in report.agent_executions if ae.name == "security")
+    assert sec_exec.status == "clean"
+    assert sec_exec.findings_count == 0
+    assert sec_exec.duration_seconds == 1.45
+    assert sec_exec.input_tokens == 900
+    assert sec_exec.output_tokens == 120
+    assert sec_exec.total_tokens == 1020
+    assert sec_exec.summary == "Security verified clean: 0 vulnerabilities found."
+    assert sec_exec.group == "security"
+
+    # 4. Explicitly skipped
+    fe_exec = next(ae for ae in report.agent_executions if ae.name == "frontend-engineering")
+    assert fe_exec.status == "skipped"
+    assert fe_exec.findings_count == 0
+
+    # 5. Out of scope / unselected default discipline
+    devops_exec = next(ae for ae in report.agent_executions if ae.name == "devops")
+    assert devops_exec.status == "skipped"
+    assert devops_exec.group == "devops"
+
+
+def test_from_review_state_populates_repository_overview() -> None:
+    """Verify from_review_state populates repository and git intelligence overview."""
+    from erb.repository.intelligence import FileStatistics
+
+    intel = RepositoryIntelligence(
+        repository_path="/tmp/my-polyglot-repo",
+        repository_name="my-polyglot-repo",
+        files=["src/main.py", "frontend/app.ts", "uv.lock", "pyproject.toml"],
+        languages=["Python", "TypeScript"],
+        frameworks=["FastAPI", "React"],
+        package_managers=["uv", "npm"],
+        dependency_manifests=["pyproject.toml", "uv.lock"],
+        test_files=["tests/test_main.py", "tests/test_api.py"],
+        ci_files=[".github/workflows/ci.yml"],
+        infrastructure_files=["Dockerfile", "docker-compose.yml"],
+        statistics=FileStatistics(
+            total_files=28,
+            total_lines=4200,
+        ),
+        git={
+            "branch": "feature/review-board",
+            "commit": "a1b2c3d4e5f67890",
+            "is_dirty": False,
+        },
+    )
+    state = ReviewState(repository=intel)
+
+    report = FinalReviewReport.from_review_state(state)
+
+    overview = report.repository_overview
+    assert overview is not None
+    assert overview.total_files == 28
+    assert overview.total_lines == 4200
+    assert overview.languages == ["Python", "TypeScript"]
+    assert overview.frameworks == ["FastAPI", "React"]
+    assert overview.package_managers == ["uv", "npm"]
+    assert overview.has_lockfile is True
+    assert "uv.lock" in overview.lockfiles
+    assert overview.test_files_count == 2
+    assert overview.ci_files_count == 1
+    assert overview.infrastructure_files_count == 2
+    assert overview.git_branch == "feature/review-board"
+    assert overview.git_commit == "a1b2c3d4e5f67890"
+    assert overview.git_is_dirty is False
+
+
+def test_from_review_state_graceful_degradation_without_repository() -> None:
+    """Verify from_review_state leaves repository_overview as None when repository is absent."""
+    state = ReviewState(repository=None)
+
+    report = FinalReviewReport.from_review_state(state)
+    assert report.repository == "unknown"
+    assert report.repository_overview is None
+    assert len(report.agent_executions) >= 25
+
+
+def test_format_json_includes_agent_executions_and_repository_overview() -> None:
+    """Verify ReportFormatter.format_json() serializes telemetry and overview fields."""
+    overview = ReportRepositoryOverview(
+        total_files=15,
+        total_lines=1200,
+        languages=["Python"],
+        frameworks=["FastAPI"],
+        package_managers=["uv"],
+        has_lockfile=True,
+        lockfiles=["uv.lock"],
+        test_files_count=3,
+        ci_files_count=1,
+        infrastructure_files_count=1,
+        git_branch="main",
+        git_commit="fedcba9876543210",
+        git_is_dirty=True,
+    )
+    agent_exec = AgentExecutionReport(
+        name="security",
+        group="security",
+        status="clean",
+        findings_count=0,
+        duration_seconds=1.2,
+        input_tokens=500,
+        output_tokens=50,
+        total_tokens=550,
+        summary="Security clean",
+    )
+    report = FinalReviewReport(
+        repository="test-telemetry-app",
+        findings=[],
+        statistics=ReviewStatistics(agents_executed=1),
+        agent_executions=[agent_exec],
+        repository_overview=overview,
+    )
+
+    formatter = ReportFormatter()
+    payload = json.loads(formatter.format_json(report))
+
+    assert "agent_executions" in payload
+    assert len(payload["agent_executions"]) == 1
+    assert payload["agent_executions"][0]["name"] == "security"
+    assert payload["agent_executions"][0]["status"] == "clean"
+
+    assert "repository_overview" in payload
+    assert payload["repository_overview"]["has_lockfile"] is True
+    assert payload["repository_overview"]["git_is_dirty"] is True
+    assert payload["repository_overview"]["total_lines"] == 1200
+
 

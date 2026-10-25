@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{PROJECT_NAME}} - {{ARCHETYPE_TITLE}}</title>
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 
 <body class="min-h-screen flex flex-col font-sans antialiased">
@@ -94,6 +94,49 @@
 
   <!-- Main Body Content -->
   <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 flex-1 w-full">
+
+    <!-- System & Git Fingerprint Bar -->
+    <section id="repo-fingerprint-bar" class="hidden repo-fingerprint-card p-3 sm:p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 shadow-sm backdrop-blur">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs sm:text-sm">
+        
+        <!-- Left: Git state + Tech stack -->
+        <div class="flex items-center gap-3 flex-wrap">
+          <div class="flex items-center gap-1.5 font-mono text-xs px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200" id="fingerprint-git-state">
+            <svg class="w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+            </svg>
+            <span id="fingerprint-git-branch-commit">main @ 0000000</span>
+            <span id="fingerprint-git-dirty" class="hidden ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">dirty</span>
+            <span id="fingerprint-git-clean" class="hidden ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">clean</span>
+          </div>
+
+          <div class="flex items-center gap-1.5 flex-wrap" id="fingerprint-tech-stack">
+            <!-- Detected Languages & Frameworks pills rendered dynamically -->
+          </div>
+        </div>
+
+        <!-- Right: Supply chain / lockfile + test/ci counts -->
+        <div class="flex items-center gap-3 flex-wrap text-slate-600 dark:text-slate-400">
+          <div id="fingerprint-lockfile-badge" class="flex items-center gap-1 font-medium">
+            <!-- Lockfile badge rendered dynamically -->
+          </div>
+          <span class="text-slate-300 dark:text-slate-700">&bull;</span>
+          <div class="flex items-center gap-1.5">
+            <span class="font-semibold text-slate-700 dark:text-slate-300" id="fingerprint-files-stat">0 files</span>
+            <span class="text-slate-400 dark:text-slate-500">(<span id="fingerprint-lines-stat">0</span> LOC)</span>
+          </div>
+          <span class="text-slate-300 dark:text-slate-700">&bull;</span>
+          <div class="flex items-center gap-1.5">
+            <span class="font-semibold text-slate-700 dark:text-slate-300" id="fingerprint-tests-stat">0</span> tests
+          </div>
+          <span class="text-slate-300 dark:text-slate-700">&bull;</span>
+          <div class="flex items-center gap-1.5">
+            <span class="font-semibold text-slate-700 dark:text-slate-300" id="fingerprint-ci-stat">0</span> CI/Infra
+          </div>
+        </div>
+
+      </div>
+    </section>
 
     <!-- KPI & Telemetry Strip -->
     <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -355,6 +398,79 @@
       </p>
     </section>
 
+    <!-- Engineering Discipline Coverage & Health Scorecard -->
+    <section id="discipline-scorecard-section" class="space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-lg font-bold text-slate-900 dark:text-slate-100">Engineering Discipline Coverage Scorecard</h2>
+            <span id="scorecard-total-badge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">25 Disciplines</span>
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Full audit status matrix: domains actively verified clean vs. issues identified vs. out-of-scope/skipped
+          </p>
+        </div>
+
+        <!-- Summary Counter Pills & Filter Tabs -->
+        <div class="flex items-center gap-2 flex-wrap" id="scorecard-counter-pills">
+          <button type="button" data-scorecard-filter="ALL" class="scorecard-tab active px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-sm">
+            All (<span id="scorecard-count-all">25</span>)
+          </button>
+          <button type="button" data-scorecard-filter="CLEAN" class="scorecard-tab px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800">
+            <span id="scorecard-count-clean">0</span> Verified Clean &check;
+          </button>
+          <button type="button" data-scorecard-filter="FINDINGS" class="scorecard-tab px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800">
+            <span id="scorecard-count-findings">0</span> With Findings !
+          </button>
+          <button type="button" data-scorecard-filter="SKIPPED" class="scorecard-tab px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/60 border-slate-300 dark:border-slate-700">
+            <span id="scorecard-count-skipped">0</span> Skipped / Out of Scope &mdash;
+          </button>
+        </div>
+      </div>
+
+      <!-- Responsive Grid of Discipline Cards -->
+      <div id="discipline-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+        <!-- Rendered dynamically -->
+      </div>
+    </section>
+
+    <!-- Agent Execution & Cost Telemetry Panel -->
+    <section id="telemetry-panel-section" class="card rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">Agent Execution &amp; Token Telemetry</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">
+            Per-agent latency, rate-limit backoff distribution, and input/output token allocation
+          </p>
+        </div>
+        <button id="toggle-telemetry-btn" type="button" class="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition no-print cursor-pointer">
+          Collapse
+        </button>
+      </div>
+
+      <div id="telemetry-table-wrapper" class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead>
+            <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase tracking-wider font-semibold">
+              <th class="py-2.5 px-3">Agent / Discipline</th>
+              <th class="py-2.5 px-3">Status</th>
+              <th class="py-2.5 px-3 text-center">Findings</th>
+              <th class="py-2.5 px-3 min-w-[200px]">Duration</th>
+              <th class="py-2.5 px-3 text-right">Input Tokens</th>
+              <th class="py-2.5 px-3 text-right">Output Tokens</th>
+              <th class="py-2.5 px-3 text-right">Total Tokens</th>
+            </tr>
+          </thead>
+          <tbody id="telemetry-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
+            <!-- Rendered dynamically -->
+          </tbody>
+          <tfoot id="telemetry-table-foot" class="border-t-2 border-slate-200 dark:border-slate-800 font-semibold font-mono text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-900/40">
+            <!-- Rendered dynamically with totals -->
+          </tfoot>
+        </table>
+      </div>
+    </section>
+
     <!-- Cross-Cutting Architectural Themes -->
     <section id="themes-section" class="space-y-4">
       <div class="flex items-center justify-between">
@@ -453,7 +569,7 @@
     <div id="footer-report-info" class="font-mono text-slate-400 dark:text-slate-500"></div>
   </footer>
 
-  <script src="main.js?v=8"></script>
+  <script src="main.js?v=9"></script>
 </body>
 
 </html>

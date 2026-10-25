@@ -324,6 +324,14 @@ class ReportFormatter:
         if report.duration_seconds is not None:
             payload["duration_seconds"] = report.duration_seconds
 
+        if getattr(report, "agent_executions", None):
+            payload["agent_executions"] = [
+                ae.model_dump(mode="json") for ae in report.agent_executions
+            ]
+
+        if getattr(report, "repository_overview", None) is not None:
+            payload["repository_overview"] = report.repository_overview.model_dump(mode="json")
+
         return json.dumps(payload, indent=2, sort_keys=True)
 
     def format(

@@ -15,7 +15,7 @@ from erb.synthesis.models import ReviewSynthesis, SourceFinding
 class ReviewState(BaseModel):
     """Mutable state shared across a repository review."""
 
-    repository: RepositoryIntelligence
+    repository: RepositoryIntelligence | None = None
 
     agent_results: dict[str, AgentResult] = Field(
         default_factory=dict,
