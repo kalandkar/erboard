@@ -212,6 +212,9 @@ REPORT_FILENAME_REGEX = re.compile(
 )
 
 
+DASHBOARD_UI_VERSION = "2.0"
+
+
 def scan_reports_dir(
     directory: Path,
     project_name: str | None = None,
@@ -299,12 +302,60 @@ def scan_reports_dir(
     }
 
     return {
+        "ui_version": DASHBOARD_UI_VERSION,
         "project_name": name,
         "project_types": types,
         "archetype": archetype_data,
         "latest": latest,
         "reports": cleaned_reports,
     }
+
+
+def refresh_dashboard_ui(
+    directory: Path,
+    project_name: str | None = None,
+    project_types: list[str] | None = None,
+) -> tuple[Path, Path, Path, Path]:
+    """Regenerate report.html, style.css, main.js, and manifest.json in the target directory."""
+    resolved_dir = Path(directory)
+    resolved_dir.mkdir(parents=True, exist_ok=True)
+    manifest_data = scan_reports_dir(
+        resolved_dir,
+        project_name=project_name,
+        project_types=project_types,
+    )
+    pname = manifest_data["project_name"]
+    ptypes = manifest_data["project_types"]
+    primary_type = resolve_primary_project_type(ptypes)
+    archetype = get_archetype_profile(primary_type)
+
+    initial_json: str | None = None
+    latest_file = manifest_data.get("latest")
+    if latest_file and (resolved_dir / latest_file).is_file():
+        try:
+            initial_json = (resolved_dir / latest_file).read_text(encoding="utf-8")
+        except Exception:
+            initial_json = None
+
+    html_path = resolved_dir / "report.html"
+    css_path = resolved_dir / "style.css"
+    js_path = resolved_dir / "main.js"
+    manifest_path = resolved_dir / "manifest.json"
+
+    html_path.write_text(
+        generate_report_html(
+            project_name=pname,
+            archetype=archetype,
+            initial_report_json=initial_json,
+        ),
+        encoding="utf-8",
+    )
+    css_path.write_text(generate_style_css(archetype), encoding="utf-8")
+    js_path.write_text(generate_main_js(), encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+
+    return html_path, css_path, js_path, manifest_path
+
 
 
 def update_manifest(

@@ -1250,3 +1250,80 @@ def test_cli_debug_mode_json_stdout_purity(tmp_path: Path) -> None:
         # Ensure no thinking or debug banner leaked into stdout
         assert "--- Ollama thinking ---" not in result.stdout
         assert "[ollama]" not in result.stdout
+
+
+def test_cli_dashboard_no_reports_exits_2(tmp_path: Path) -> None:
+    empty_dir = tmp_path / "empty_repo"
+    empty_dir.mkdir()
+    result = runner.invoke(app, ["dashboard", str(empty_dir), "--no-serve"])
+
+    assert result.exit_code == 2
+    assert "No ERB reports found" in result.output
+
+
+def test_cli_dashboard_refresh_ui_without_serving(tmp_path: Path) -> None:
+    reports_dir = tmp_path / "reports_dir"
+    reports_dir.mkdir()
+    report_file = reports_dir / "myproject_report_25102026_120000.json"
+    report_file.write_text(
+        json.dumps({
+            "repository": "myproject",
+            "project_types": ["service"],
+            "findings": [],
+            "themes": [],
+            "statistics": {
+                "agents_executed": 1,
+                "raw_findings": 0,
+                "consolidated_findings": 0,
+                "themes": 0,
+                "total_tokens": 100,
+                "prompt_tokens": 50,
+                "completion_tokens": 50,
+            },
+            "duration_seconds": 1.2,
+        }),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(
+        app,
+        ["dashboard", str(reports_dir), "--refresh-ui", "--no-serve"],
+    )
+
+    assert result.exit_code == 0
+    assert "Refreshed dashboard UI assets" in result.stdout
+    assert (reports_dir / "report.html").exists()
+    assert (reports_dir / "main.js").exists()
+    assert (reports_dir / "style.css").exists()
+    assert (reports_dir / "manifest.json").exists()
+
+
+def test_cli_reports_alias(tmp_path: Path) -> None:
+    empty_dir = tmp_path / "empty_repo"
+    empty_dir.mkdir()
+    result = runner.invoke(app, ["reports", str(empty_dir), "--no-serve"])
+
+    assert result.exit_code == 2
+    assert "No ERB reports found" in result.output
+
+
+def test_cli_dashboard_serve_invokes_server(tmp_path: Path) -> None:
+    reports_dir = tmp_path / "reports_dir"
+    reports_dir.mkdir()
+    manifest_file = reports_dir / "manifest.json"
+    manifest_file.write_text(json.dumps({"reports": []}), encoding="utf-8")
+
+    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+        result = runner.invoke(
+            app,
+            ["dashboard", str(reports_dir), "--serve", "--port", "9876", "--no-open"],
+        )
+
+        assert result.exit_code == 0
+        mock_server.assert_called_once_with(
+            reports_dir,
+            port=9876,
+            open_browser=False,
+            block=True,
+        )
+

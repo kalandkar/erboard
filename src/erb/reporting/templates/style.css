@@ -1990,6 +1990,131 @@ html.dark .telemetry-row:hover {
   background-color: rgba(99, 102, 241, 0.08);
 }
 
+/* Phase 4: Run-over-Run Delta Comparator, Developer Triage & View Switcher */
+.run-comparison-card {
+  position: relative;
+  transition: all 0.2s ease-in-out;
+}
+
+.delta-pill {
+  color: var(--text-muted);
+  background-color: var(--bg-card);
+  border-color: var(--border-color);
+  transition: all 0.15s ease-in-out;
+}
+
+.delta-pill:hover {
+  background-color: var(--bg-subtle);
+  color: var(--text-main);
+}
+
+.delta-pill.active {
+  background-color: var(--text-main) !important;
+  color: var(--bg-card) !important;
+  border-color: var(--text-main) !important;
+  box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1);
+}
+
+.delta-pill-new {
+  color: #e11d48;
+  border-color: rgba(244, 63, 94, 0.4);
+  background-color: rgba(244, 63, 94, 0.05);
+}
+
+.delta-pill-new.active {
+  background-color: #e11d48 !important;
+  color: #ffffff !important;
+  border-color: #be123c !important;
+}
+
+.delta-pill-unchanged {
+  color: #64748b;
+  border-color: #cbd5e1;
+  background-color: rgba(100, 116, 139, 0.05);
+}
+
+html.dark .delta-pill-unchanged {
+  border-color: #334155;
+}
+
+.delta-pill-unchanged.active {
+  background-color: #475569 !important;
+  color: #ffffff !important;
+  border-color: #334155 !important;
+}
+
+.delta-pill-resolved {
+  color: #059669;
+  border-color: rgba(16, 185, 129, 0.4);
+  background-color: rgba(16, 185, 129, 0.05);
+}
+
+.delta-pill-resolved.active {
+  background-color: #059669 !important;
+  color: #ffffff !important;
+  border-color: #047857 !important;
+}
+
+.delta-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.delta-badge-new {
+  box-shadow: 0 1px 2px 0 rgb(244 63 94 / 0.15);
+}
+
+.delta-badge-resolved {
+  box-shadow: 0 1px 2px 0 rgb(16 185 129 / 0.15);
+}
+
+.view-mode-btn {
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+}
+
+.view-mode-btn:hover {
+  color: var(--text-main);
+}
+
+.view-mode-btn.active {
+  background-color: var(--bg-card);
+  color: var(--text-main);
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.08);
+}
+
+html.dark .view-mode-btn.active {
+  background-color: var(--bg-subtle);
+  color: var(--text-main);
+}
+
+.file-group-card {
+  transition: all 0.2s ease-in-out;
+}
+
+.file-group-header {
+  transition: background-color 0.15s ease-in-out;
+}
+
+.triage-status-select {
+  border-color: var(--border-color);
+  background-color: var(--bg-card);
+  color: var(--text-main);
+  transition: all 0.15s ease-in-out;
+}
+
+.triage-status-select:focus {
+  outline: none;
+  border-color: var(--archetype-primary);
+}
+
+.findings-compact-table th,
+.findings-compact-table td {
+  vertical-align: middle;
+}
+
 /* Native Print Stylesheet (Requirement 4) */
 @media print {
   @page {
@@ -2024,6 +2149,10 @@ html.dark .telemetry-row:hover {
   .kpi-block,
   .discipline-card,
   .repo-fingerprint-card,
+  .run-comparison-card,
+  .file-group-card,
+  .findings-compact-table,
+  #run-comparison-banner,
   #repo-fingerprint-bar,
   #discipline-scorecard-section,
   #telemetry-panel-section {

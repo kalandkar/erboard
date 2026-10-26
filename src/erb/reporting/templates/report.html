@@ -59,15 +59,28 @@
         <div id="project-types-container" class="inline-flex items-center gap-1.5 flex-wrap"></div>
       </div>
 
-      <!-- 4. Historical Report Selector -->
-      <div class="header-item-select flex items-center gap-2 justify-end no-print shrink-0">
-        <label for="report-select"
-          class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider hidden sm:inline">
-          Report:
-        </label>
-        <select id="report-select" class="filter-select text-xs sm:text-sm h-8 sm:h-9 max-w-[170px] sm:max-w-none">
-          <option value="">Loading reports...</option>
-        </select>
+      <!-- 4. Historical Report Selector & Compare Baseline Selector -->
+      <div class="header-item-select flex items-center gap-2 sm:gap-3 justify-end no-print shrink-0 flex-wrap">
+        <div class="flex items-center gap-1.5">
+          <label for="report-selector"
+            class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider hidden sm:inline">
+            Report:
+          </label>
+          <select id="report-selector" name="report-select" class="filter-select text-xs sm:text-sm h-8 sm:h-9 max-w-[160px] sm:max-w-none">
+            <option value="">Loading reports...</option>
+          </select>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <label for="compare-report-selector"
+            class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider hidden sm:inline">
+            Compare with:
+          </label>
+          <select id="compare-report-selector" class="filter-select text-xs sm:text-sm h-8 sm:h-9 max-w-[170px] sm:max-w-none">
+            <option value="">None (Single Run View)</option>
+            <option value="__PREVIOUS__">Previous Run (Auto)</option>
+          </select>
+        </div>
       </div>
 
     </div>
@@ -481,15 +494,88 @@
       </div>
     </section>
 
+    <!-- Run Comparison Delta Banner -->
+    <section id="run-comparison-banner" class="hidden run-comparison-card p-4 sm:p-5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-gradient-to-r from-indigo-50/80 via-white to-purple-50/80 dark:from-indigo-950/40 dark:via-slate-900 dark:to-purple-950/30 shadow-sm backdrop-blur space-y-3">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider bg-indigo-600 text-white shadow-xs">Run Comparison</span>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+              Run-over-Run Delta Analysis
+            </h2>
+          </div>
+          <div class="text-xs text-slate-600 dark:text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
+            <span>Comparing:</span>
+            <span id="delta-baseline-label" class="font-semibold text-slate-800 dark:text-slate-200">Baseline</span>
+            <span class="text-slate-400 dark:text-slate-500">&rarr;</span>
+            <span id="delta-active-label" class="font-semibold text-slate-800 dark:text-slate-200">Active Run</span>
+            <span id="delta-git-info" class="text-slate-500 font-mono text-[11px]"></span>
+          </div>
+        </div>
+
+        <!-- Delta KPI Badges -->
+        <div class="flex items-center gap-2 flex-wrap" id="delta-kpis">
+          <div class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Findings</span>
+            <span id="delta-kpi-total" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
+          </div>
+          <div class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Crit / High</span>
+            <span id="delta-kpi-crithigh" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
+          </div>
+          <div class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Duration</span>
+            <span id="delta-kpi-duration" class="font-mono font-bold text-slate-800 dark:text-slate-200">0.0s</span>
+          </div>
+          <div class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Tokens</span>
+            <span id="delta-kpi-tokens" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Delta Filter Pills -->
+      <div class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-200 dark:border-slate-800 text-xs" id="delta-filter-pills">
+        <span class="font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px]">Filter Delta:</span>
+        <button type="button" data-delta-filter="ALL_ACTIVE" class="delta-pill active px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+          All Active (<span id="delta-count-active">0</span>)
+        </button>
+        <button type="button" data-delta-filter="NEW" class="delta-pill delta-pill-new px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+          + New Issues (<span id="delta-count-new">0</span>)
+        </button>
+        <button type="button" data-delta-filter="UNCHANGED" class="delta-pill delta-pill-unchanged px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+          = Unchanged (<span id="delta-count-unchanged">0</span>)
+        </button>
+        <button type="button" data-delta-filter="RESOLVED" class="delta-pill delta-pill-resolved px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+          &check; Resolved Since Baseline (<span id="delta-count-resolved">0</span>)
+        </button>
+      </div>
+    </section>
+
     <!-- Interactive Findings Explorer -->
     <section class="space-y-4">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h2 class="text-lg font-bold text-slate-900 dark:text-slate-100">Interactive Findings Explorer</h2>
-          <p class="text-xs text-slate-500 dark:text-slate-400">
-            Showing <span id="filtered-count" class="font-bold text-slate-700 dark:text-slate-300">0</span> of <span
-              id="total-count" class="font-bold text-slate-700 dark:text-slate-300">0</span> consolidated findings
-          </p>
+        <div class="flex items-center gap-3 flex-wrap">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900 dark:text-slate-100">Interactive Findings Explorer</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              Showing <span id="filtered-count" class="font-bold text-slate-700 dark:text-slate-300">0</span> of <span
+                id="total-count" class="font-bold text-slate-700 dark:text-slate-300">0</span> consolidated findings
+            </p>
+          </div>
+
+          <!-- View Mode Switcher -->
+          <div id="view-mode-switcher" class="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-xs no-print">
+            <button type="button" data-view-mode="card" class="view-mode-btn active px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer" title="Detailed Cards View">
+              Cards
+            </button>
+            <button type="button" data-view-mode="file" class="view-mode-btn px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer" title="Group Findings by File">
+              By File
+            </button>
+            <button type="button" data-view-mode="table" class="view-mode-btn px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer" title="Compact Table View">
+              Table
+            </button>
+          </div>
         </div>
 
         <!-- Filter Bar -->
@@ -525,6 +611,16 @@
           <!-- Category dropdown -->
           <select id="category-filter" class="filter-select">
             <option value="ALL">All Categories</option>
+          </select>
+
+          <!-- Triage filter dropdown -->
+          <select id="triage-filter" class="filter-select">
+            <option value="ALL">All Statuses</option>
+            <option value="ACTIVE_ONLY">Active Only (Open + In Progress)</option>
+            <option value="OPEN">Open</option>
+            <option value="IN_PROGRESS">In Progress</option>
+            <option value="ACKNOWLEDGED">Acknowledged</option>
+            <option value="FALSE_POSITIVE">False Positive</option>
           </select>
 
           <!-- Sort dropdown -->

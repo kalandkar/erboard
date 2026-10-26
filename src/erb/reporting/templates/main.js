@@ -92,7 +92,8 @@
   // DOM Elements
   const themeToggle = document.getElementById("theme-toggle");
   const exportPdfBtn = document.getElementById("export-pdf-btn");
-  const reportSelect = document.getElementById("report-select");
+  const reportSelect = document.getElementById("report-selector") || document.getElementById("report-select");
+  const compareReportSelect = document.getElementById("compare-report-selector") || document.getElementById("compare-report-select");
   const qualityGateBadge = document.getElementById("quality-gate-badge");
   const projectNameEl = document.getElementById("project-name");
   const projectTypesContainer = document.getElementById("project-types-container");
@@ -165,6 +166,28 @@
 
   let activeScorecardFilter = "ALL";
 
+  // Phase 4: Run-over-Run Delta & Developer Triage DOM Elements
+  const runComparisonBanner = document.getElementById("run-comparison-banner");
+  const deltaBaselineLabel = document.getElementById("delta-baseline-label");
+  const deltaActiveLabel = document.getElementById("delta-active-label");
+  const deltaGitInfo = document.getElementById("delta-git-info");
+  const deltaKpiTotal = document.getElementById("delta-kpi-total");
+  const deltaKpiCritHigh = document.getElementById("delta-kpi-crithigh");
+  const deltaKpiDuration = document.getElementById("delta-kpi-duration");
+  const deltaKpiTokens = document.getElementById("delta-kpi-tokens");
+  const deltaCountActive = document.getElementById("delta-count-active");
+  const deltaCountNew = document.getElementById("delta-count-new");
+  const deltaCountUnchanged = document.getElementById("delta-count-unchanged");
+  const deltaCountResolved = document.getElementById("delta-count-resolved");
+
+  const viewModeSwitcher = document.getElementById("view-mode-switcher");
+  const triageFilter = document.getElementById("triage-filter");
+
+  let baselineReportData = null;
+  let baselineReportFilename = "";
+  let activeDeltaFilter = "ALL_ACTIVE";
+  let activeViewMode = "card";
+  let resolvedFindings = [];
 
   const searchInput = document.getElementById("search-input");
   const severityFilter = document.getElementById("severity-filter");
@@ -183,6 +206,7 @@
   const clearThemeFilterBtn = document.getElementById("clear-theme-filter-btn");
 
   let activeThemeFilter = null;
+
   let allThemes = [];
 
   // Theme Management
@@ -222,9 +246,259 @@
     setTimeout(() => {
       document.title = previousTitle;
     }, 1000);
+  // Deterministic Client-Side Finding Fingerprinting (Phase 4)
+  function computeFindingFingerprint(finding) {
+    if (!finding) return "";
+    const cat = (finding.category || "general").toLowerCase().trim();
+    const title = (finding.title || "")
+      .toLowerCase()
+      .replace(/[^\w\s]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    let primaryPath = "";
+    if (finding.evidence_details && finding.evidence_details.length > 0) {
+      primaryPath = (finding.evidence_details[0].path || finding.evidence_details[0].location || "").trim();
+    } else if (finding.evidence && finding.evidence.length > 0) {
+      primaryPath = String(finding.evidence[0]).trim();
+    }
+    primaryPath = primaryPath.toLowerCase().replace(/\\/g, "/").split(":")[0];
+    return `${cat}::${title}::${primaryPath}`;
+  }
+  window.computeFindingFingerprint = computeFindingFingerprint;
+
+  // Local Developer Triage Storage (Phase 4)
+  function getTriageStorageKey() {
+    const proj = currentReportData?.repository || cachedManifest?.project_name || "engineering-review-board";
+    return `erb_triage_${proj.replace(/[^\w\-_.]/g, "_")}`;
+  }
+
+  function getFindingTriageStatus(finding) {
+    const fp = typeof finding === "string" ? finding : computeFindingFingerprint(finding);
+    if (!fp) return "OPEN";
+    try {
+      const key = getTriageStorageKey();
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const map = JSON.parse(raw);
+        if (map[fp]) return map[fp];
+      }
+    } catch (_) {}
+    return "OPEN";
+  }
+
+  function setFindingTriageStatus(finding, status) {
+    const fp = typeof finding === "string" ? finding : computeFindingFingerprint(finding);
+    if (!fp) return;
+    try {
+      const key = getTriageStorageKey();
+      const raw = localStorage.getItem(key);
+      const map = raw ? JSON.parse(raw) : {};
+      map[fp] = status;
+      localStorage.setItem(key, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  // Populate "Compare With" Baseline Selector (Phase 4)
+  function populateCompareSelector() {
+    if (!compareReportSelect) return;
+    const previousVal = compareReportSelect.value;
+    compareReportSelect.innerHTML = "";
+
+    const optNone = document.createElement("option");
+    optNone.value = "";
+    optNone.textContent = "None (Single Run View)";
+    compareReportSelect.appendChild(optNone);
+
+    const reports = (cachedManifest && cachedManifest.reports) || [];
+    if (reports.length >= 2) {
+      const optAuto = document.createElement("option");
+      optAuto.value = "__PREVIOUS__";
+      optAuto.textContent = "Previous Run (Auto)";
+      compareReportSelect.appendChild(optAuto);
+    }
+
+    reports.forEach(r => {
+      const opt = document.createElement("option");
+      opt.value = r.filename;
+      opt.textContent = `${r.label}`;
+      if (r.filename === currentReportFilename) {
+        opt.textContent += " (Active Run)";
+      }
+      compareReportSelect.appendChild(opt);
+    });
+
+    if (previousVal && Array.from(compareReportSelect.options).some(o => o.value === previousVal)) {
+      compareReportSelect.value = previousVal;
+    } else {
+      compareReportSelect.value = "";
+    }
+  }
+
+  // Deterministic Run-over-Run Delta Diff Engine (Phase 4)
+  function computeRunComparison(activeData, baselineData) {
+    if (!activeData || !baselineData) return;
+
+    const baselineFindings = baselineData.findings || [];
+    const activeFindings = activeData.findings || [];
+
+    const baselineFpMap = new Map();
+    baselineFindings.forEach(bf => {
+      const fp = computeFindingFingerprint(bf);
+      baselineFpMap.set(fp, bf);
+    });
+
+    let countNew = 0;
+    let countUnchanged = 0;
+
+    const activeFpSet = new Set();
+    activeFindings.forEach(af => {
+      const fp = computeFindingFingerprint(af);
+      activeFpSet.add(fp);
+      if (baselineFpMap.has(fp)) {
+        af._deltaStatus = "UNCHANGED";
+        countUnchanged++;
+      } else {
+        af._deltaStatus = "NEW";
+        countNew++;
+      }
+    });
+
+    resolvedFindings = [];
+    baselineFindings.forEach(bf => {
+      const fp = computeFindingFingerprint(bf);
+      if (!activeFpSet.has(fp)) {
+        const cloned = JSON.parse(JSON.stringify(bf));
+        cloned._deltaStatus = "RESOLVED";
+        cloned._isResolved = true;
+        resolvedFindings.push(cloned);
+      }
+    });
+
+    const countResolved = resolvedFindings.length;
+    const countActive = activeFindings.length;
+
+    // Delta KPIs
+    const totalDelta = countActive - baselineFindings.length;
+    const signTotal = totalDelta > 0 ? `+${totalDelta}` : `${totalDelta}`;
+
+    const activeCritHigh = activeFindings.filter(f => ["CRITICAL", "HIGH"].includes((f.severity || "").toUpperCase())).length;
+    const baselineCritHigh = baselineFindings.filter(f => ["CRITICAL", "HIGH"].includes((f.severity || "").toUpperCase())).length;
+    const critHighDelta = activeCritHigh - baselineCritHigh;
+    const signCritHigh = critHighDelta > 0 ? `+${critHighDelta}` : `${critHighDelta}`;
+
+    const activeDuration = Number(activeData.duration_seconds || 0);
+    const baselineDuration = Number(baselineData.duration_seconds || 0);
+    const durationDelta = activeDuration - baselineDuration;
+    const signDuration = (durationDelta >= 0 ? "+" : "") + durationDelta.toFixed(2) + "s";
+
+    const activeTokens = Number(activeData.total_usage?.total_tokens || activeData.statistics?.total_tokens || 0);
+    const baselineTokens = Number(baselineData.total_usage?.total_tokens || baselineData.statistics?.total_tokens || 0);
+    const tokensDelta = activeTokens - baselineTokens;
+    const signTokens = (tokensDelta >= 0 ? "+" : "") + tokensDelta.toLocaleString();
+
+    if (runComparisonBanner) {
+      runComparisonBanner.classList.remove("hidden");
+    }
+
+    if (deltaBaselineLabel) {
+      const bEntry = cachedManifest?.reports?.find(r => r.filename === baselineReportFilename);
+      deltaBaselineLabel.textContent = bEntry?.label || baselineReportFilename;
+    }
+    if (deltaActiveLabel) {
+      const aEntry = cachedManifest?.reports?.find(r => r.filename === currentReportFilename);
+      deltaActiveLabel.textContent = aEntry?.label || currentReportFilename;
+    }
+    if (deltaGitInfo) {
+      const bCommit = baselineData.repository_overview?.git_commit?.substring(0, 7);
+      const aCommit = activeData.repository_overview?.git_commit?.substring(0, 7);
+      if (bCommit && aCommit) {
+        deltaGitInfo.textContent = `(${bCommit} → ${aCommit})`;
+      } else {
+        deltaGitInfo.textContent = "";
+      }
+    }
+
+    if (deltaKpiTotal) {
+      deltaKpiTotal.textContent = signTotal;
+      deltaKpiTotal.className = `font-mono font-bold ${totalDelta > 0 ? "text-amber-600 dark:text-amber-400" : (totalDelta < 0 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-700 dark:text-slate-300")}`;
+    }
+    if (deltaKpiCritHigh) {
+      deltaKpiCritHigh.textContent = signCritHigh;
+      deltaKpiCritHigh.className = `font-mono font-bold ${critHighDelta > 0 ? "text-rose-600 dark:text-rose-400" : (critHighDelta < 0 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-700 dark:text-slate-300")}`;
+    }
+    if (deltaKpiDuration) deltaKpiDuration.textContent = signDuration;
+    if (deltaKpiTokens) deltaKpiTokens.textContent = signTokens;
+
+    if (deltaCountActive) deltaCountActive.textContent = countActive;
+    if (deltaCountNew) deltaCountNew.textContent = countNew;
+    if (deltaCountUnchanged) deltaCountUnchanged.textContent = countUnchanged;
+    if (deltaCountResolved) deltaCountResolved.textContent = countResolved;
+  }
+
+  async function loadComparisonReport(filename) {
+    if (!filename) {
+      baselineReportData = null;
+      baselineReportFilename = "";
+      resolvedFindings = [];
+      allFindings.forEach(f => {
+        delete f._deltaStatus;
+        delete f._isResolved;
+      });
+      if (runComparisonBanner) runComparisonBanner.classList.add("hidden");
+      applyFindingsFilter();
+      return;
+    }
+
+    let actualFilename = filename;
+    if (filename === "__PREVIOUS__") {
+      const reports = (cachedManifest && cachedManifest.reports) || [];
+      const idx = reports.findIndex(r => r.filename === currentReportFilename);
+      if (idx !== -1 && idx + 1 < reports.length) {
+        actualFilename = reports[idx + 1].filename;
+      } else if (reports.length > 1) {
+        actualFilename = reports[1].filename;
+      } else {
+        actualFilename = "";
+      }
+    }
+
+    if (!actualFilename || actualFilename === currentReportFilename) {
+      baselineReportData = null;
+      baselineReportFilename = "";
+      resolvedFindings = [];
+      allFindings.forEach(f => {
+        delete f._deltaStatus;
+        delete f._isResolved;
+      });
+      if (runComparisonBanner) runComparisonBanner.classList.add("hidden");
+      applyFindingsFilter();
+      return;
+    }
+
+    try {
+      const resp = await fetch(actualFilename);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const baselineData = await resp.json();
+      baselineReportData = baselineData;
+      baselineReportFilename = actualFilename;
+      computeRunComparison(currentReportData, baselineReportData);
+    } catch (err) {
+      console.warn("Could not load baseline comparison report:", err);
+      baselineReportData = null;
+      baselineReportFilename = "";
+      resolvedFindings = [];
+      allFindings.forEach(f => {
+        delete f._deltaStatus;
+        delete f._isResolved;
+      });
+      if (runComparisonBanner) runComparisonBanner.classList.add("hidden");
+    }
+    applyFindingsFilter();
   }
 
   // Load Manifest & Report Data
+
   async function loadManifest() {
     let manifest = null;
     try {
@@ -520,7 +794,13 @@
 
     // Findings Filter Setup & Render
     populateCategories();
-    applyFindingsFilter();
+    populateCompareSelector();
+    if (compareReportSelect && compareReportSelect.value) {
+      loadComparisonReport(compareReportSelect.value);
+    } else {
+      loadComparisonReport("");
+    }
+
 
     // Footer info
     if (footerReportInfo) {
@@ -1219,15 +1499,14 @@
     if (categories.has(previous)) {
       categoryFilter.value = previous;
     }
-  }
-
-  // Interactive Findings Filter
+   // Interactive Findings Filter
   function applyFindingsFilter() {
     if (!findingsContainer) return;
     const query = (searchInput?.value || "").toLowerCase().trim();
     const selectedSev = (severityFilter?.value || "ALL").toUpperCase();
     const selectedPrio = (priorityFilter?.value || "ALL").toUpperCase();
     const selectedCat = categoryFilter?.value || "ALL";
+    const selectedTriage = (triageFilter?.value || "ALL").toUpperCase();
     const selectedSort = sortFilter?.value || "PRIORITY";
 
     // Active Theme Banner Handling
@@ -1238,12 +1517,27 @@
       if (activeThemeBanner) activeThemeBanner.classList.add("hidden");
     }
 
-    const isFiltered = query !== "" || selectedSev !== "ALL" || selectedPrio !== "ALL" || selectedCat !== "ALL" || activeThemeFilter !== null;
+    const isFiltered = query !== "" || selectedSev !== "ALL" || selectedPrio !== "ALL" || selectedCat !== "ALL" || selectedTriage !== "ALL" || activeThemeFilter !== null || activeDeltaFilter !== "ALL_ACTIVE";
     if (resetFiltersBtn) {
       resetFiltersBtn.classList.toggle("hidden", !isFiltered);
     }
 
-    const filtered = allFindings.filter(f => {
+    // Determine candidate findings pool based on comparison delta filter
+    let candidatePool = allFindings;
+    if (baselineReportData) {
+      if (activeDeltaFilter === "NEW") {
+        candidatePool = allFindings.filter(f => f._deltaStatus === "NEW");
+      } else if (activeDeltaFilter === "UNCHANGED") {
+        candidatePool = allFindings.filter(f => f._deltaStatus === "UNCHANGED");
+      } else if (activeDeltaFilter === "RESOLVED") {
+        candidatePool = resolvedFindings;
+      } else {
+        // "ALL_ACTIVE"
+        candidatePool = allFindings;
+      }
+    }
+
+    const filtered = candidatePool.filter(f => {
       // Active theme check
       if (activeThemeFilter) {
         const currentThemeObj = (allThemes || []).find(t => t.title === activeThemeFilter);
@@ -1262,6 +1556,15 @@
       // Category check
       if (selectedCat !== "ALL" && String(f.category) !== selectedCat) {
         return false;
+      }
+      // Triage status check
+      if (selectedTriage !== "ALL") {
+        const fStatus = getFindingTriageStatus(f);
+        if (selectedTriage === "ACTIVE_ONLY") {
+          if (fStatus !== "OPEN" && fStatus !== "IN_PROGRESS") return false;
+        } else if (fStatus !== selectedTriage) {
+          return false;
+        }
       }
       // Live search check
       if (query !== "") {
@@ -1346,12 +1649,485 @@
     });
 
     if (filteredCountEl) filteredCountEl.textContent = filtered.length;
-    if (totalCountEl) totalCountEl.textContent = allFindings.length;
+    if (totalCountEl) totalCountEl.textContent = (baselineReportData && activeDeltaFilter === "RESOLVED") ? resolvedFindings.length : allFindings.length;
 
-    renderFindingsCards(filtered);
+    // Dispatch to active view mode
+    if (activeViewMode === "file") {
+      renderFileGroupView(filtered);
+    } else if (activeViewMode === "table") {
+      renderCompactTableView(filtered);
+    } else {
+      renderFindingsCards(filtered);
+    }
   }
 
-  // Render Finding Cards with Left Border & Badges
+  function getFindingPrimaryPath(finding) {
+    if (finding.evidence_details && finding.evidence_details.length > 0) {
+      const p = finding.evidence_details[0].path || finding.evidence_details[0].location;
+      if (p) return p.split(":")[0];
+    }
+    if (finding.evidence && finding.evidence.length > 0) {
+      return String(finding.evidence[0]).split(":")[0];
+    }
+    return "Repository / General";
+  }
+
+  // Create Single Finding Card DOM Element (Reusable across Card View and File Group View)
+  function createFindingCard(finding, idx) {
+    const card = document.createElement("div");
+    const sev = (finding.severity || "info").toLowerCase();
+    const prio = (finding.priority || "p2").toUpperCase();
+    const fids = finding.finding_ids || [];
+    const primaryId = finding.id || fids[0] || `finding-${idx}`;
+
+    card.id = `finding-${primaryId}`;
+    card.setAttribute("data-finding-id", [finding.id, ...fids].filter(Boolean).join(" "));
+
+    // Severity border class
+    let borderClass = "border-l-slate-400";
+    let sevBadgeClass = "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
+    if (finding._isResolved) {
+      borderClass = "border-l-emerald-500";
+      sevBadgeClass = "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300";
+    } else if (sev === "critical") {
+      borderClass = "border-l-red-500";
+      sevBadgeClass = "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300";
+    } else if (sev === "high") {
+      borderClass = "border-l-orange-500";
+      sevBadgeClass = "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300";
+    } else if (sev === "medium") {
+      borderClass = "border-l-amber-500";
+      sevBadgeClass = "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300";
+    } else if (sev === "low") {
+      borderClass = "border-l-blue-500";
+      sevBadgeClass = "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300";
+    }
+
+    let prioBadgeClass = "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
+    if (prio === "P0") prioBadgeClass = "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300";
+    else if (prio === "P1") prioBadgeClass = "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300";
+    else if (prio === "P2") prioBadgeClass = "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300";
+
+    card.className = `finding-card card p-5 rounded-xl border border-slate-200 dark:border-slate-800 border-l-4 ${borderClass} space-y-3`;
+
+    // Header row: Badges + Action Buttons
+    const headerRow = document.createElement("div");
+    headerRow.className = "flex items-center justify-between gap-2 flex-wrap";
+
+    const badgesLeft = document.createElement("div");
+    badgesLeft.className = "flex items-center gap-2 flex-wrap";
+
+    // Run-over-Run Delta Badge
+    if (finding._deltaStatus) {
+      const deltaBadge = document.createElement("span");
+      if (finding._deltaStatus === "NEW") {
+        deltaBadge.className = "delta-badge delta-badge-new px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 border border-rose-300 dark:border-rose-800 shadow-xs";
+        deltaBadge.textContent = "+ NEW IN THIS RUN";
+      } else if (finding._deltaStatus === "UNCHANGED") {
+        deltaBadge.className = "delta-badge delta-badge-unchanged px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border border-slate-300 dark:border-slate-700";
+        deltaBadge.textContent = "= UNCHANGED";
+      } else if (finding._deltaStatus === "RESOLVED") {
+        deltaBadge.className = "delta-badge delta-badge-resolved px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 shadow-xs";
+        deltaBadge.textContent = "✓ RESOLVED";
+      }
+      badgesLeft.appendChild(deltaBadge);
+    }
+
+    // Consolidated Finding ID Badge
+    if (finding.id) {
+      const idBadge = document.createElement("span");
+      idBadge.className = "finding-id-badge px-2 py-0.5 rounded text-xs bg-slate-900 text-slate-100 dark:bg-slate-100 dark:text-slate-900 shadow-xs";
+      idBadge.textContent = finding.id;
+      idBadge.title = `Canonical Consolidated Finding ID: ${finding.id}`;
+      badgesLeft.appendChild(idBadge);
+    }
+
+    const sevBadge = document.createElement("span");
+    sevBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider ${sevBadgeClass}`;
+    sevBadge.textContent = sev;
+    badgesLeft.appendChild(sevBadge);
+
+    const prioBadge = document.createElement("span");
+    prioBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-bold ${prioBadgeClass}`;
+    prioBadge.textContent = prio;
+    badgesLeft.appendChild(prioBadge);
+
+    if (finding.category) {
+      const catBadge = document.createElement("span");
+      catBadge.className = "px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400";
+      catBadge.textContent = String(finding.category);
+      badgesLeft.appendChild(catBadge);
+    }
+
+    if (finding.confidence !== undefined && finding.confidence !== null) {
+      const confBadge = document.createElement("span");
+      confBadge.className = "px-2 py-0.5 rounded-full text-xs text-slate-400 font-mono";
+      confBadge.textContent = `conf: ${finding.confidence}`;
+      badgesLeft.appendChild(confBadge);
+    }
+
+    // Consensus Badge
+    const agentCount = finding.corroboration_count || (finding.source_agents ? finding.source_agents.length : 1);
+    if (agentCount > 1) {
+      const consensusBadge = document.createElement("span");
+      const agentsList = finding.source_agents || [];
+      const agentsTitle = agentsList.length > 0 ? `Corroborated by: ${agentsList.join(", ")}` : `${agentCount} agents corroborated`;
+
+      if (agentCount >= 3) {
+        consensusBadge.className = "consensus-badge px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-100 text-purple-800 dark:bg-purple-950/80 dark:text-purple-300 border border-purple-300 dark:border-purple-800 shadow-xs cursor-default";
+        consensusBadge.innerHTML = `<span class="text-purple-500">★</span><span>High Consensus · ${agentCount} Agents</span>`;
+      } else {
+        consensusBadge.className = "consensus-badge px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-800 dark:bg-sky-950/80 dark:text-sky-300 border border-sky-300 dark:border-sky-800 shadow-xs cursor-default";
+        consensusBadge.innerHTML = `<span class="text-sky-500">◆</span><span>Corroborated · 2 Agents</span>`;
+      }
+      consensusBadge.title = agentsTitle;
+      badgesLeft.appendChild(consensusBadge);
+    }
+
+    headerRow.appendChild(badgesLeft);
+
+    // Triage Actions Right
+    const actionsRight = document.createElement("div");
+    actionsRight.className = "finding-actions flex items-center gap-2 no-print";
+
+    // Local Developer Triage Selector Pill
+    const triageSelect = document.createElement("select");
+    triageSelect.className = "triage-status-select filter-select text-xs py-0.5 px-2 h-7 rounded-md font-semibold cursor-pointer shadow-xs";
+    triageSelect.title = "Update local triage status for this finding";
+    const currTriage = getFindingTriageStatus(finding);
+    [
+      { val: "OPEN", label: "Open" },
+      { val: "IN_PROGRESS", label: "In Progress" },
+      { val: "ACKNOWLEDGED", label: "Acknowledged" },
+      { val: "FALSE_POSITIVE", label: "False Positive" },
+    ].forEach(opt => {
+      const o = document.createElement("option");
+      o.value = opt.val;
+      o.textContent = opt.label;
+      if (opt.val === currTriage) o.selected = true;
+      triageSelect.appendChild(o);
+    });
+    triageSelect.addEventListener("change", (e) => {
+      e.stopPropagation();
+      setFindingTriageStatus(finding, e.target.value);
+      if (triageFilter && triageFilter.value !== "ALL") {
+        applyFindingsFilter();
+      }
+    });
+    actionsRight.appendChild(triageSelect);
+
+    const copyIssueBtn = document.createElement("button");
+    copyIssueBtn.type = "button";
+    copyIssueBtn.className = "finding-action-btn";
+    copyIssueBtn.innerHTML = `
+      <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
+      <span class="action-btn-label">Copy as Issue</span>
+    `;
+    copyIssueBtn.title = "Copy finding formatted as Markdown issue";
+    copyIssueBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      try {
+        const md = generateIssueMarkdown(finding);
+        await navigator.clipboard.writeText(md);
+        const label = copyIssueBtn.querySelector(".action-btn-label");
+        copyIssueBtn.classList.add("btn-copied");
+        if (label) label.textContent = "Copied Issue!";
+        setTimeout(() => {
+          copyIssueBtn.classList.remove("btn-copied");
+          if (label) label.textContent = "Copy as Issue";
+        }, 1500);
+      } catch (err) {
+        console.error("Failed to copy issue", err);
+      }
+    });
+    actionsRight.appendChild(copyIssueBtn);
+
+    const copyAiBtn = document.createElement("button");
+    copyAiBtn.type = "button";
+    copyAiBtn.className = "finding-action-btn";
+    copyAiBtn.innerHTML = `
+      <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+      <span class="action-btn-label">Copy AI Fix Prompt</span>
+    `;
+    copyAiBtn.title = "Copy self-contained prompt with code excerpts for AI coding assistants";
+    copyAiBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      try {
+        const promptText = generateAiFixPrompt(finding);
+        await navigator.clipboard.writeText(promptText);
+        const label = copyAiBtn.querySelector(".action-btn-label");
+        copyAiBtn.classList.add("btn-copied");
+        if (label) label.textContent = "Copied AI Prompt!";
+        setTimeout(() => {
+          copyAiBtn.classList.remove("btn-copied");
+          if (label) label.textContent = "Copy AI Fix Prompt";
+        }, 1500);
+      } catch (err) {
+        console.error("Failed to copy AI prompt", err);
+      }
+    });
+    actionsRight.appendChild(copyAiBtn);
+
+    headerRow.appendChild(actionsRight);
+    card.appendChild(headerRow);
+
+    // Title
+    const title = document.createElement("h3");
+    title.className = "text-base font-bold text-slate-900 dark:text-slate-100";
+    title.textContent = finding.title || "Untitled Finding";
+    card.appendChild(title);
+
+    // Theme Pill(s)
+    const matchedThemeTitles = (finding.matched_themes && finding.matched_themes.length > 0)
+      ? finding.matched_themes
+      : (allThemes || []).filter(t => findFindingsForTheme(t, [finding]).length > 0).map(t => t.title);
+
+    if (matchedThemeTitles.length > 0) {
+      const themeRow = document.createElement("div");
+      themeRow.className = "flex items-center gap-1.5 flex-wrap";
+      matchedThemeTitles.forEach(tTitle => {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "theme-link-pill inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition cursor-pointer";
+        pill.innerHTML = `<span class="text-indigo-400 font-bold text-[10px]">#</span><span>Theme: ${escapeHtml(tTitle)}</span>`;
+        pill.title = `Click to filter findings by theme: ${tTitle}`;
+        pill.addEventListener("click", () => {
+          activeThemeFilter = tTitle;
+          applyFindingsFilter();
+          renderThemes(allThemes);
+          if (activeThemeBanner) {
+            activeThemeBanner.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        });
+        themeRow.appendChild(pill);
+      });
+      card.appendChild(themeRow);
+    }
+
+    // Details wrapper
+    const details = document.createElement("div");
+    details.className = "finding-card-details space-y-3 text-sm";
+
+    // Summary / Description
+    const descText = finding.description || finding.summary || "";
+    if (descText) {
+      const desc = document.createElement("p");
+      desc.className = "text-slate-600 dark:text-slate-300 leading-relaxed";
+      desc.textContent = descText;
+      details.appendChild(desc);
+    }
+
+    // Impact Block
+    if (finding.impact) {
+      const impactBox = document.createElement("div");
+      impactBox.className = "p-3 rounded-lg impact-box text-xs leading-relaxed space-y-1";
+      impactBox.innerHTML = `<span class="font-bold impact-header uppercase tracking-wider block">Impact:</span><span class="impact-text">${escapeHtml(finding.impact)}</span>`;
+      details.appendChild(impactBox);
+    }
+
+    // Recommendation Block
+    if (finding.recommendation) {
+      const recBox = document.createElement("div");
+      recBox.className = "p-3 rounded-lg recommendation-box text-xs leading-relaxed space-y-1";
+      recBox.innerHTML = `<span class="font-bold recommendation-header uppercase tracking-wider block">Actionable Recommendation:</span><span class="recommendation-text">${escapeHtml(finding.recommendation)}</span>`;
+      details.appendChild(recBox);
+    }
+
+    // Evidence & Provenance Section
+    const evidenceDetails = finding.evidence_details || [];
+    const hasEvidenceDetails = evidenceDetails.length > 0;
+
+    if (hasEvidenceDetails) {
+      const evidenceSection = document.createElement("div");
+      evidenceSection.className = "evidence-section space-y-2 pt-1";
+
+      const evHeading = document.createElement("div");
+      evHeading.className = "text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400";
+      evHeading.textContent = "Evidence & File Locations:";
+      evidenceSection.appendChild(evHeading);
+
+      evidenceDetails.forEach((ed) => {
+        const itemBox = document.createElement("div");
+        itemBox.className = "evidence-item-card rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-2.5 space-y-2";
+
+        // Badge Row
+        const badgeRow = document.createElement("div");
+        badgeRow.className = "flex items-center gap-2 flex-wrap text-xs";
+
+        // File icon + formatted location in monospace
+        const locBadge = document.createElement("span");
+        locBadge.className = "evidence-location-badge inline-flex items-center gap-1.5 px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-slate-800 dark:text-slate-200 font-semibold shadow-xs";
+        locBadge.innerHTML = `
+          <svg class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+          <span>${escapeHtml(ed.location || ed.path || ed.evidence_id)}</span>
+        `;
+        badgeRow.appendChild(locBadge);
+
+        // Optional Role pill
+        if (ed.role) {
+          const roleBadge = document.createElement("span");
+          roleBadge.className = "px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800";
+          roleBadge.textContent = ed.role;
+          badgeRow.appendChild(roleBadge);
+        }
+
+        // Subtle hash badge for audit traceability
+        const hashBadge = document.createElement("span");
+        hashBadge.className = "px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800";
+        hashBadge.title = "Cryptographic Evidence ID";
+        hashBadge.textContent = ed.evidence_id;
+        badgeRow.appendChild(hashBadge);
+
+        // Copy Path button
+        const copyLoc = ed.location || ed.path || "";
+        if (copyLoc) {
+          const copyBtn = document.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.className = "copy-path-btn inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition cursor-pointer";
+          copyBtn.setAttribute("data-path", copyLoc);
+          copyBtn.title = "Copy location to clipboard";
+          copyBtn.innerHTML = `
+            <svg class="w-3 h-3 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+            <span class="copy-btn-label">Copy Path</span>
+          `;
+          badgeRow.appendChild(copyBtn);
+        }
+
+        itemBox.appendChild(badgeRow);
+
+        // Collapsible Inline Code Excerpt Viewer
+        if (ed.excerpt && ed.excerpt.trim()) {
+          const detailsEl = document.createElement("details");
+          detailsEl.className = "evidence-excerpt-details rounded-md border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100 overflow-hidden text-xs";
+
+          const summaryEl = document.createElement("summary");
+          summaryEl.className = "cursor-pointer px-3 py-1.5 font-medium bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700/80 select-none flex items-center justify-between";
+
+          let rangeLabel = "";
+          if (ed.line_start !== null && ed.line_start !== undefined) {
+            if (ed.line_end !== null && ed.line_end !== undefined && ed.line_end !== ed.line_start) {
+              rangeLabel = `(lines ${ed.line_start}–${ed.line_end})`;
+            } else {
+              rangeLabel = `(line ${ed.line_start})`;
+            }
+          }
+
+          summaryEl.innerHTML = `
+            <span class="inline-flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg>
+              <span>View Code Evidence ${rangeLabel}</span>
+            </span>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">${ed.is_excerpt ? "Excerpt" : "Full File"}</span>
+          `;
+          detailsEl.appendChild(summaryEl);
+
+          // Excerpt Header Bar
+          const headerBar = document.createElement("div");
+          headerBar.className = "px-3 py-1.5 border-t border-b border-slate-800 bg-slate-900 text-[11px] font-mono text-slate-400 flex items-center justify-between flex-wrap gap-2";
+          headerBar.innerHTML = `
+            <span class="text-slate-200 font-semibold">${escapeHtml(ed.location || ed.path || "")}</span>
+            <span>${escapeHtml(ed.evidence_id)}</span>
+          `;
+          detailsEl.appendChild(headerBar);
+
+          // Line numbered code block
+          const codeBlock = document.createElement("div");
+          codeBlock.className = "evidence-code-block p-2.5 overflow-x-auto font-mono text-xs leading-relaxed bg-slate-950 text-slate-200";
+
+          const startLine = ed.line_start || 1;
+          const lines = ed.excerpt.split("\n");
+          const renderedLines = lines.map((lineText, idxLine) => {
+            const lineNum = startLine + idxLine;
+            return `<div class="code-line flex"><span class="line-number w-10 text-right pr-3 select-none text-slate-500 shrink-0">${lineNum}</span><span class="line-content whitespace-pre overflow-x-auto">${escapeHtml(lineText)}</span></div>`;
+          }).join("");
+
+          codeBlock.innerHTML = renderedLines;
+          detailsEl.appendChild(codeBlock);
+
+          itemBox.appendChild(detailsEl);
+        }
+
+        evidenceSection.appendChild(itemBox);
+      });
+
+      details.appendChild(evidenceSection);
+    } else {
+      // Fallback for older JSON reports without evidence_details
+      const evList = finding.evidence || finding.evidence_ids || [];
+      if (evList.length > 0) {
+        const fallbackSection = document.createElement("div");
+        fallbackSection.className = "pt-1 flex items-center gap-2 flex-wrap text-xs";
+        fallbackSection.innerHTML = '<span class="font-semibold text-slate-400">Evidence:</span>';
+        evList.forEach((ev) => {
+          const evPill = document.createElement("span");
+          evPill.className = "px-2 py-0.5 rounded text-xs font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700";
+          evPill.textContent = ev;
+          fallbackSection.appendChild(evPill);
+        });
+        details.appendChild(fallbackSection);
+      }
+    }
+
+    // Provenance Footer
+    const provFooter = document.createElement("div");
+    provFooter.className = "pt-2 flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 flex-wrap";
+
+    // Corroborating specialist agent names
+    if (finding.source_agents && finding.source_agents.length > 0) {
+      const agentsSpan = document.createElement("div");
+      agentsSpan.className = "flex items-center gap-1 flex-wrap";
+      agentsSpan.innerHTML = '<span class="font-semibold text-slate-400">Corroborated by:</span>';
+      finding.source_agents.forEach(agent => {
+        const aPill = document.createElement("span");
+        aPill.className = "px-1.5 py-0.5 rounded text-xs font-medium bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800";
+        aPill.textContent = agent;
+        agentsSpan.appendChild(aPill);
+      });
+      provFooter.appendChild(agentsSpan);
+    }
+
+    if (fids.length > 0) {
+      const fidsSpan = document.createElement("div");
+      fidsSpan.className = "flex items-center gap-1 flex-wrap";
+      fidsSpan.innerHTML = '<span class="font-semibold text-slate-400">Specialist IDs:</span>';
+      fids.forEach(fid => {
+        const fidPill = document.createElement("span");
+        fidPill.className = "px-1.5 py-0.5 rounded text-xs font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400";
+        fidPill.textContent = fid;
+        fidsSpan.appendChild(fidPill);
+      });
+      provFooter.appendChild(fidsSpan);
+    }
+
+    details.appendChild(provFooter);
+    card.appendChild(details);
+
+    // Attach click handlers to copy path buttons
+    card.querySelectorAll(".copy-path-btn").forEach(btn => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const p = btn.getAttribute("data-path");
+        if (!p) return;
+        try {
+          await navigator.clipboard.writeText(p);
+          const label = btn.querySelector(".copy-btn-label");
+          if (label) {
+            const prev = label.textContent;
+            label.textContent = "Copied!";
+            setTimeout(() => {
+              label.textContent = prev;
+            }, 1500);
+          }
+        } catch (err) {
+          console.error("Clipboard copy failed", err);
+        }
+      });
+    });
+
+    return card;
+  }
+
+  // Render Finding Cards (Card View)
   function renderFindingsCards(findings) {
     findingsContainer.innerHTML = "";
     if (findings.length === 0) {
@@ -1369,422 +2145,286 @@
     }
 
     findings.forEach((finding, idx) => {
-      const card = document.createElement("div");
+      findingsContainer.appendChild(createFindingCard(finding, idx));
+    });
+  }
+
+  // Render Group by File View (Phase 4)
+  function renderFileGroupView(findings) {
+    findingsContainer.innerHTML = "";
+    if (findings.length === 0) {
+      findingsContainer.innerHTML = `
+        <div class="card p-8 text-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700">
+          <p class="text-slate-500 dark:text-slate-400 font-medium">No findings match the selected filters.</p>
+          <button type="button" id="clear-filters-link" class="mt-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">
+            Reset filters
+          </button>
+        </div>
+      `;
+      const link = document.getElementById("clear-filters-link");
+      if (link) link.addEventListener("click", resetAllFilters);
+      return;
+    }
+
+    const groups = new Map();
+    findings.forEach(f => {
+      const p = getFindingPrimaryPath(f);
+      if (!groups.has(p)) {
+        groups.set(p, []);
+      }
+      groups.get(p).push(f);
+    });
+
+    const SEVERITY_RANKS = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
+
+    const sortedGroups = Array.from(groups.entries()).sort((a, b) => {
+      const maxSevA = Math.max(...a[1].map(f => SEVERITY_RANKS[(f.severity || "info").toLowerCase()] || 0));
+      const maxSevB = Math.max(...b[1].map(f => SEVERITY_RANKS[(f.severity || "info").toLowerCase()] || 0));
+      if (maxSevB !== maxSevA) return maxSevB - maxSevA;
+      if (b[1].length !== a[1].length) return b[1].length - a[1].length;
+      return a[0].localeCompare(b[0]);
+    });
+
+    sortedGroups.forEach(([filePath, groupFindings], groupIdx) => {
+      const groupCard = document.createElement("div");
+      groupCard.className = "file-group-card card rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden space-y-0";
+
+      const header = document.createElement("div");
+      header.className = "file-group-header p-3.5 sm:p-4 bg-slate-50/80 dark:bg-slate-900/60 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 flex items-center justify-between gap-3 cursor-pointer select-none transition border-b border-slate-200 dark:border-slate-800";
+
+      const leftDiv = document.createElement("div");
+      leftDiv.className = "flex items-center gap-2.5 flex-wrap min-w-0";
+
+      const fileIcon = document.createElement("span");
+      fileIcon.className = "text-slate-400";
+      fileIcon.innerHTML = `
+        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+      `;
+      leftDiv.appendChild(fileIcon);
+
+      const pathSpan = document.createElement("span");
+      pathSpan.className = "font-mono font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate";
+      pathSpan.textContent = filePath;
+      leftDiv.appendChild(pathSpan);
+
+      const roles = new Set();
+      groupFindings.forEach(f => {
+        (f.evidence_details || []).forEach(ed => {
+          if (ed.role) roles.add(ed.role);
+        });
+      });
+      roles.forEach(role => {
+        const rolePill = document.createElement("span");
+        rolePill.className = "px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800";
+        rolePill.textContent = role;
+        leftDiv.appendChild(rolePill);
+      });
+
+      header.appendChild(leftDiv);
+
+      const rightDiv = document.createElement("div");
+      rightDiv.className = "flex items-center gap-2.5 flex-wrap shrink-0";
+
+      const countBadge = document.createElement("span");
+      countBadge.className = "px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200";
+      countBadge.textContent = `${groupFindings.length} issue${groupFindings.length === 1 ? "" : "s"}`;
+      rightDiv.appendChild(countBadge);
+
+      const sevCounts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+      groupFindings.forEach(f => {
+        const s = (f.severity || "info").toLowerCase();
+        if (sevCounts[s] !== undefined) sevCounts[s]++;
+      });
+
+      if (sevCounts.critical > 0) {
+        const b = document.createElement("span");
+        b.className = "px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300";
+        b.textContent = `${sevCounts.critical} Crit`;
+        rightDiv.appendChild(b);
+      }
+      if (sevCounts.high > 0) {
+        const b = document.createElement("span");
+        b.className = "px-1.5 py-0.5 rounded text-[10px] font-bold bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300";
+        b.textContent = `${sevCounts.high} High`;
+        rightDiv.appendChild(b);
+      }
+      if (sevCounts.medium > 0) {
+        const b = document.createElement("span");
+        b.className = "px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300";
+        b.textContent = `${sevCounts.medium} Med`;
+        rightDiv.appendChild(b);
+      }
+
+      const chevron = document.createElement("span");
+      chevron.className = "file-group-chevron text-slate-400 transition-transform duration-200";
+      chevron.innerHTML = `
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+      `;
+      rightDiv.appendChild(chevron);
+
+      header.appendChild(rightDiv);
+      groupCard.appendChild(header);
+
+      const body = document.createElement("div");
+      body.className = "file-group-body p-4 space-y-4 bg-white/40 dark:bg-slate-900/40";
+      groupFindings.forEach((finding, idx) => {
+        body.appendChild(createFindingCard(finding, `${groupIdx}-${idx}`));
+      });
+      groupCard.appendChild(body);
+
+      header.addEventListener("click", () => {
+        const isCollapsed = body.classList.toggle("hidden");
+        chevron.style.transform = isCollapsed ? "rotate(-90deg)" : "rotate(0deg)";
+      });
+
+      findingsContainer.appendChild(groupCard);
+    });
+  }
+
+  // Render Compact Table View (Phase 4)
+  function renderCompactTableView(findings) {
+    findingsContainer.innerHTML = "";
+    if (findings.length === 0) {
+      findingsContainer.innerHTML = `
+        <div class="card p-8 text-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700">
+          <p class="text-slate-500 dark:text-slate-400 font-medium">No findings match the selected filters.</p>
+          <button type="button" id="clear-filters-link" class="mt-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">
+            Reset filters
+          </button>
+        </div>
+      `;
+      const link = document.getElementById("clear-filters-link");
+      if (link) link.addEventListener("click", resetAllFilters);
+      return;
+    }
+
+    const tableWrapper = document.createElement("div");
+    tableWrapper.className = "card rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto shadow-sm";
+
+    const table = document.createElement("table");
+    table.className = "findings-compact-table w-full text-left text-xs";
+
+    const thead = document.createElement("thead");
+    thead.innerHTML = `
+      <tr class="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 uppercase tracking-wider font-semibold">
+        <th class="py-2.5 px-3">ID</th>
+        <th class="py-2.5 px-3">Priority</th>
+        <th class="py-2.5 px-3">Severity</th>
+        <th class="py-2.5 px-3">Category</th>
+        <th class="py-2.5 px-3">Title</th>
+        <th class="py-2.5 px-3">Primary Location</th>
+        <th class="py-2.5 px-3 text-center">Consensus</th>
+        ${baselineReportData ? '<th class="py-2.5 px-3 text-center">Delta</th>' : ''}
+        <th class="py-2.5 px-3 text-right">Triage Status</th>
+      </tr>
+    `;
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    tbody.className = "divide-y divide-slate-100 dark:divide-slate-800";
+
+    findings.forEach((finding, idx) => {
       const sev = (finding.severity || "info").toLowerCase();
       const prio = (finding.priority || "p2").toUpperCase();
-      const fids = finding.finding_ids || [];
-      const primaryId = finding.id || fids[0] || `finding-${idx}`;
+      const id = finding.id || (finding.finding_ids && finding.finding_ids[0]) || `F-${idx+1}`;
+      const cat = finding.category || "General";
+      const primaryLoc = getFindingPrimaryPath(finding);
+      const agentCount = finding.corroboration_count || (finding.source_agents ? finding.source_agents.length : 1);
 
-      card.id = `finding-${primaryId}`;
-      card.setAttribute("data-finding-id", [finding.id, ...fids].filter(Boolean).join(" "));
-
-      // Severity border class
-      let borderClass = "border-l-slate-400";
       let sevBadgeClass = "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
-      if (sev === "critical") {
-        borderClass = "border-l-red-500";
-        sevBadgeClass = "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300";
-      } else if (sev === "high") {
-        borderClass = "border-l-orange-500";
-        sevBadgeClass = "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300";
-      } else if (sev === "medium") {
-        borderClass = "border-l-amber-500";
-        sevBadgeClass = "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300";
-      } else if (sev === "low") {
-        borderClass = "border-l-blue-500";
-        sevBadgeClass = "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300";
-      }
+      if (sev === "critical") sevBadgeClass = "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300";
+      else if (sev === "high") sevBadgeClass = "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300";
+      else if (sev === "medium") sevBadgeClass = "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300";
+      else if (sev === "low") sevBadgeClass = "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300";
 
       let prioBadgeClass = "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
-      if (prio === "P0") prioBadgeClass = "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300";
-      else if (prio === "P1") prioBadgeClass = "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300";
-      else if (prio === "P2") prioBadgeClass = "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300";
+      if (prio === "P0") prioBadgeClass = "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300 font-bold";
+      else if (prio === "P1") prioBadgeClass = "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300 font-bold";
+      else if (prio === "P2") prioBadgeClass = "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 font-semibold";
 
-      card.className = `finding-card card p-5 rounded-xl border border-slate-200 dark:border-slate-800 border-l-4 ${borderClass} space-y-3`;
+      const tr = document.createElement("tr");
+      tr.className = "table-row-item hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition";
 
-      // Header row: Badges + Action Buttons
-      const headerRow = document.createElement("div");
-      headerRow.className = "flex items-center justify-between gap-2 flex-wrap";
-
-      const badgesLeft = document.createElement("div");
-      badgesLeft.className = "flex items-center gap-2 flex-wrap";
-
-      // Consolidated Finding ID Badge
-      if (finding.id) {
-        const idBadge = document.createElement("span");
-        idBadge.className = "finding-id-badge px-2 py-0.5 rounded text-xs bg-slate-900 text-slate-100 dark:bg-slate-100 dark:text-slate-900 shadow-xs";
-        idBadge.textContent = finding.id;
-        idBadge.title = `Canonical Consolidated Finding ID: ${finding.id}`;
-        badgesLeft.appendChild(idBadge);
-      }
-
-      const sevBadge = document.createElement("span");
-      sevBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider ${sevBadgeClass}`;
-      sevBadge.textContent = sev;
-      badgesLeft.appendChild(sevBadge);
-
-      const prioBadge = document.createElement("span");
-      prioBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-bold ${prioBadgeClass}`;
-      prioBadge.textContent = prio;
-      badgesLeft.appendChild(prioBadge);
-
-      if (finding.category) {
-        const catBadge = document.createElement("span");
-        catBadge.className = "px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400";
-        catBadge.textContent = String(finding.category);
-        badgesLeft.appendChild(catBadge);
-      }
-
-      if (finding.confidence !== undefined && finding.confidence !== null) {
-        const confBadge = document.createElement("span");
-        confBadge.className = "px-2 py-0.5 rounded-full text-xs text-slate-400 font-mono";
-        confBadge.textContent = `conf: ${finding.confidence}`;
-        badgesLeft.appendChild(confBadge);
-      }
-
-      // Consensus Badge
-      const agentCount = finding.corroboration_count || (finding.source_agents ? finding.source_agents.length : 1);
-      if (agentCount > 1) {
-        const consensusBadge = document.createElement("span");
-        const agentsList = finding.source_agents || [];
-        const agentsTitle = agentsList.length > 0 ? `Corroborated by: ${agentsList.join(", ")}` : `${agentCount} agents corroborated`;
-
-        if (agentCount >= 3) {
-          consensusBadge.className = "consensus-badge px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-100 text-purple-800 dark:bg-purple-950/80 dark:text-purple-300 border border-purple-300 dark:border-purple-800 shadow-xs cursor-default";
-          consensusBadge.innerHTML = `<span class="text-purple-500">★</span><span>High Consensus · ${agentCount} Agents</span>`;
+      let deltaCellHtml = "";
+      if (baselineReportData) {
+        if (finding._deltaStatus === "NEW") {
+          deltaCellHtml = '<td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">+ New</span></td>';
+        } else if (finding._deltaStatus === "RESOLVED") {
+          deltaCellHtml = '<td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">&check; Resolved</span></td>';
         } else {
-          consensusBadge.className = "consensus-badge px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-800 dark:bg-sky-950/80 dark:text-sky-300 border border-sky-300 dark:border-sky-800 shadow-xs cursor-default";
-          consensusBadge.innerHTML = `<span class="text-sky-500">◆</span><span>Corroborated · 2 Agents</span>`;
+          deltaCellHtml = '<td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">= Unchanged</span></td>';
         }
-        consensusBadge.title = agentsTitle;
-        badgesLeft.appendChild(consensusBadge);
       }
 
-      headerRow.appendChild(badgesLeft);
-
-      // Triage Actions Right
-      const actionsRight = document.createElement("div");
-      actionsRight.className = "finding-actions no-print";
-
-      const copyIssueBtn = document.createElement("button");
-      copyIssueBtn.type = "button";
-      copyIssueBtn.className = "finding-action-btn";
-      copyIssueBtn.innerHTML = `
-        <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
-        <span class="action-btn-label">Copy as Issue</span>
+      tr.innerHTML = `
+        <td class="py-2.5 px-3 font-mono font-bold text-slate-900 dark:text-slate-100">${escapeHtml(id)}</td>
+        <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[11px] ${prioBadgeClass}">${prio}</span></td>
+        <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase ${sevBadgeClass}">${sev}</span></td>
+        <td class="py-2.5 px-3 text-slate-600 dark:text-slate-400">${escapeHtml(cat)}</td>
+        <td class="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100">${escapeHtml(finding.title || "Untitled")}</td>
+        <td class="py-2.5 px-3 font-mono text-[11px] text-slate-600 dark:text-slate-400 max-w-[200px] truncate" title="${escapeHtml(primaryLoc)}">${escapeHtml(primaryLoc)}</td>
+        <td class="py-2.5 px-3 text-center font-mono">${agentCount > 1 ? `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300">${agentCount} agents</span>` : '<span class="text-slate-400">1</span>'}</td>
+        ${deltaCellHtml}
+        <td class="py-2.5 px-3 text-right" onclick="event.stopPropagation()"></td>
       `;
-      copyIssueBtn.title = "Copy finding formatted as Markdown issue";
-      copyIssueBtn.addEventListener("click", async (e) => {
+
+      const triageCell = tr.lastElementChild;
+      const triageSelect = document.createElement("select");
+      triageSelect.className = "triage-status-select filter-select text-[11px] py-0.5 px-2 h-7 rounded-md font-semibold";
+      const currTriage = getFindingTriageStatus(finding);
+      [
+        { val: "OPEN", label: "Open" },
+        { val: "IN_PROGRESS", label: "In Progress" },
+        { val: "ACKNOWLEDGED", label: "Acknowledged" },
+        { val: "FALSE_POSITIVE", label: "False Positive" },
+      ].forEach(opt => {
+        const o = document.createElement("option");
+        o.value = opt.val;
+        o.textContent = opt.label;
+        if (opt.val === currTriage) o.selected = true;
+        triageSelect.appendChild(o);
+      });
+      triageSelect.addEventListener("change", (e) => {
         e.stopPropagation();
-        try {
-          const md = generateIssueMarkdown(finding);
-          await navigator.clipboard.writeText(md);
-          const label = copyIssueBtn.querySelector(".action-btn-label");
-          copyIssueBtn.classList.add("btn-copied");
-          if (label) label.textContent = "Copied Issue!";
-          setTimeout(() => {
-            copyIssueBtn.classList.remove("btn-copied");
-            if (label) label.textContent = "Copy as Issue";
-          }, 1500);
-        } catch (err) {
-          console.error("Failed to copy issue", err);
+        setFindingTriageStatus(finding, e.target.value);
+        if (triageFilter && triageFilter.value !== "ALL") {
+          applyFindingsFilter();
         }
       });
-      actionsRight.appendChild(copyIssueBtn);
+      triageCell.appendChild(triageSelect);
 
-      const copyAiBtn = document.createElement("button");
-      copyAiBtn.type = "button";
-      copyAiBtn.className = "finding-action-btn";
-      copyAiBtn.innerHTML = `
-        <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-        <span class="action-btn-label">Copy AI Fix Prompt</span>
-      `;
-      copyAiBtn.title = "Copy self-contained prompt with code excerpts for AI coding assistants";
-      copyAiBtn.addEventListener("click", async (e) => {
-        e.stopPropagation();
-        try {
-          const promptText = generateAiFixPrompt(finding);
-          await navigator.clipboard.writeText(promptText);
-          const label = copyAiBtn.querySelector(".action-btn-label");
-          copyAiBtn.classList.add("btn-copied");
-          if (label) label.textContent = "Copied AI Prompt!";
-          setTimeout(() => {
-            copyAiBtn.classList.remove("btn-copied");
-            if (label) label.textContent = "Copy AI Fix Prompt";
-          }, 1500);
-        } catch (err) {
-          console.error("Failed to copy AI prompt", err);
-        }
+      tbody.appendChild(tr);
+
+      const detailTr = document.createElement("tr");
+      detailTr.className = "hidden bg-slate-50/40 dark:bg-slate-900/40";
+      const detailTd = document.createElement("td");
+      detailTd.colSpan = baselineReportData ? 9 : 8;
+      detailTd.className = "p-4";
+      detailTd.appendChild(createFindingCard(finding, `table-${idx}`));
+      detailTr.appendChild(detailTd);
+      tbody.appendChild(detailTr);
+
+      tr.addEventListener("click", () => {
+        detailTr.classList.toggle("hidden");
       });
-      actionsRight.appendChild(copyAiBtn);
-
-      headerRow.appendChild(actionsRight);
-      card.appendChild(headerRow);
-
-      // Title
-      const title = document.createElement("h3");
-      title.className = "text-base font-bold text-slate-900 dark:text-slate-100";
-      title.textContent = finding.title || "Untitled Finding";
-      card.appendChild(title);
-
-      // Theme Pill(s)
-      const matchedThemeTitles = (finding.matched_themes && finding.matched_themes.length > 0)
-        ? finding.matched_themes
-        : (allThemes || []).filter(t => findFindingsForTheme(t, [finding]).length > 0).map(t => t.title);
-
-      if (matchedThemeTitles.length > 0) {
-        const themeRow = document.createElement("div");
-        themeRow.className = "flex items-center gap-1.5 flex-wrap";
-        matchedThemeTitles.forEach(tTitle => {
-          const pill = document.createElement("button");
-          pill.type = "button";
-          pill.className = "theme-link-pill inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition cursor-pointer";
-          pill.innerHTML = `<span class="text-indigo-400 font-bold text-[10px]">#</span><span>Theme: ${escapeHtml(tTitle)}</span>`;
-          pill.title = `Click to filter findings by theme: ${tTitle}`;
-          pill.addEventListener("click", () => {
-            activeThemeFilter = tTitle;
-            applyFindingsFilter();
-            renderThemes(allThemes);
-            if (activeThemeBanner) {
-              activeThemeBanner.scrollIntoView({ behavior: "smooth", block: "start" });
-            }
-          });
-          themeRow.appendChild(pill);
-        });
-        card.appendChild(themeRow);
-      }
-
-      // Details wrapper
-      const details = document.createElement("div");
-      details.className = "finding-card-details space-y-3 text-sm";
-
-      // Summary / Description
-      const descText = finding.description || finding.summary || "";
-      if (descText) {
-        const desc = document.createElement("p");
-        desc.className = "text-slate-600 dark:text-slate-300 leading-relaxed";
-        desc.textContent = descText;
-        details.appendChild(desc);
-      }
-
-      // Impact Block
-      if (finding.impact) {
-        const impactBox = document.createElement("div");
-        impactBox.className = "p-3 rounded-lg impact-box text-xs leading-relaxed space-y-1";
-        impactBox.innerHTML = `<span class="font-bold impact-header uppercase tracking-wider block">Impact:</span><span class="impact-text">${escapeHtml(finding.impact)}</span>`;
-        details.appendChild(impactBox);
-      }
-
-      // Recommendation Block
-      if (finding.recommendation) {
-        const recBox = document.createElement("div");
-        recBox.className = "p-3 rounded-lg recommendation-box text-xs leading-relaxed space-y-1";
-        recBox.innerHTML = `<span class="font-bold recommendation-header uppercase tracking-wider block">Actionable Recommendation:</span><span class="recommendation-text">${escapeHtml(finding.recommendation)}</span>`;
-        details.appendChild(recBox);
-      }
-
-
-      // Evidence & Provenance Section
-      const evidenceDetails = finding.evidence_details || [];
-      const hasEvidenceDetails = evidenceDetails.length > 0;
-
-      if (hasEvidenceDetails) {
-        const evidenceSection = document.createElement("div");
-        evidenceSection.className = "evidence-section space-y-2 pt-1";
-
-        const evHeading = document.createElement("div");
-        evHeading.className = "text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400";
-        evHeading.textContent = "Evidence & File Locations:";
-        evidenceSection.appendChild(evHeading);
-
-        evidenceDetails.forEach((ed) => {
-          const itemBox = document.createElement("div");
-          itemBox.className = "evidence-item-card rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-2.5 space-y-2";
-
-          // Badge Row
-          const badgeRow = document.createElement("div");
-          badgeRow.className = "flex items-center gap-2 flex-wrap text-xs";
-
-          // File icon + formatted location in monospace
-          const locBadge = document.createElement("span");
-          locBadge.className = "evidence-location-badge inline-flex items-center gap-1.5 px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-slate-800 dark:text-slate-200 font-semibold shadow-xs";
-          locBadge.innerHTML = `
-            <svg class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-            <span>${escapeHtml(ed.location || ed.path || ed.evidence_id)}</span>
-          `;
-          badgeRow.appendChild(locBadge);
-
-          // Optional Role pill
-          if (ed.role) {
-            const roleBadge = document.createElement("span");
-            roleBadge.className = "px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800";
-            roleBadge.textContent = ed.role;
-            badgeRow.appendChild(roleBadge);
-          }
-
-          // Subtle hash badge for audit traceability
-          const hashBadge = document.createElement("span");
-          hashBadge.className = "px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800";
-          hashBadge.title = "Cryptographic Evidence ID";
-          hashBadge.textContent = ed.evidence_id;
-          badgeRow.appendChild(hashBadge);
-
-          // Copy Path button
-          const copyLoc = ed.location || ed.path || "";
-          if (copyLoc) {
-            const copyBtn = document.createElement("button");
-            copyBtn.type = "button";
-            copyBtn.className = "copy-path-btn inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition cursor-pointer";
-            copyBtn.setAttribute("data-path", copyLoc);
-            copyBtn.title = "Copy location to clipboard";
-            copyBtn.innerHTML = `
-              <svg class="w-3 h-3 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
-              <span class="copy-btn-label">Copy Path</span>
-            `;
-            badgeRow.appendChild(copyBtn);
-          }
-
-          itemBox.appendChild(badgeRow);
-
-          // Collapsible Inline Code Excerpt Viewer
-          if (ed.excerpt && ed.excerpt.trim()) {
-            const detailsEl = document.createElement("details");
-            detailsEl.className = "evidence-excerpt-details rounded-md border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100 overflow-hidden text-xs";
-
-            const summaryEl = document.createElement("summary");
-            summaryEl.className = "cursor-pointer px-3 py-1.5 font-medium bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700/80 select-none flex items-center justify-between";
-
-            let rangeLabel = "";
-            if (ed.line_start !== null && ed.line_start !== undefined) {
-              if (ed.line_end !== null && ed.line_end !== undefined && ed.line_end !== ed.line_start) {
-                rangeLabel = `(lines ${ed.line_start}–${ed.line_end})`;
-              } else {
-                rangeLabel = `(line ${ed.line_start})`;
-              }
-            }
-
-            summaryEl.innerHTML = `
-              <span class="inline-flex items-center gap-1.5">
-                <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg>
-                <span>View Code Evidence ${rangeLabel}</span>
-              </span>
-              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">${ed.is_excerpt ? "Excerpt" : "Full File"}</span>
-            `;
-            detailsEl.appendChild(summaryEl);
-
-            // Excerpt Header Bar
-            const headerBar = document.createElement("div");
-            headerBar.className = "px-3 py-1.5 border-t border-b border-slate-800 bg-slate-900 text-[11px] font-mono text-slate-400 flex items-center justify-between flex-wrap gap-2";
-            headerBar.innerHTML = `
-              <span class="text-slate-200 font-semibold">${escapeHtml(ed.location || ed.path || "")}</span>
-              <span>${escapeHtml(ed.evidence_id)}</span>
-            `;
-            detailsEl.appendChild(headerBar);
-
-            // Line numbered code block
-            const codeBlock = document.createElement("div");
-            codeBlock.className = "evidence-code-block p-2.5 overflow-x-auto font-mono text-xs leading-relaxed bg-slate-950 text-slate-200";
-
-            const startLine = ed.line_start || 1;
-            const lines = ed.excerpt.split("\n");
-            const renderedLines = lines.map((lineText, idx) => {
-              const lineNum = startLine + idx;
-              return `<div class="code-line flex"><span class="line-number w-10 text-right pr-3 select-none text-slate-500 shrink-0">${lineNum}</span><span class="line-content whitespace-pre overflow-x-auto">${escapeHtml(lineText)}</span></div>`;
-            }).join("");
-
-            codeBlock.innerHTML = renderedLines;
-            detailsEl.appendChild(codeBlock);
-
-            itemBox.appendChild(detailsEl);
-          }
-
-          evidenceSection.appendChild(itemBox);
-        });
-
-        details.appendChild(evidenceSection);
-      } else {
-        // Fallback for older JSON reports without evidence_details
-        const evList = finding.evidence || finding.evidence_ids || [];
-        if (evList.length > 0) {
-          const fallbackSection = document.createElement("div");
-          fallbackSection.className = "pt-1 flex items-center gap-2 flex-wrap text-xs";
-          fallbackSection.innerHTML = '<span class="font-semibold text-slate-400">Evidence:</span>';
-          evList.forEach((ev) => {
-            const evPill = document.createElement("span");
-            evPill.className = "px-2 py-0.5 rounded text-xs font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700";
-            evPill.textContent = ev;
-            fallbackSection.appendChild(evPill);
-          });
-          details.appendChild(fallbackSection);
-        }
-      }
-
-      // Provenance Footer
-      const provFooter = document.createElement("div");
-      provFooter.className = "pt-2 flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 flex-wrap";
-
-      // Corroborating specialist agent names
-      if (finding.source_agents && finding.source_agents.length > 0) {
-        const agentsSpan = document.createElement("div");
-        agentsSpan.className = "flex items-center gap-1 flex-wrap";
-        agentsSpan.innerHTML = '<span class="font-semibold text-slate-400">Corroborated by:</span>';
-        finding.source_agents.forEach(agent => {
-          const aPill = document.createElement("span");
-          aPill.className = "px-1.5 py-0.5 rounded text-xs font-medium bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800";
-          aPill.textContent = agent;
-          agentsSpan.appendChild(aPill);
-        });
-        provFooter.appendChild(agentsSpan);
-      }
-
-      if (fids.length > 0) {
-        const fidsSpan = document.createElement("div");
-        fidsSpan.className = "flex items-center gap-1 flex-wrap";
-        fidsSpan.innerHTML = '<span class="font-semibold text-slate-400">Specialist IDs:</span>';
-        fids.forEach(fid => {
-          const fidPill = document.createElement("span");
-          fidPill.className = "px-1.5 py-0.5 rounded text-xs font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400";
-          fidPill.textContent = fid;
-          fidsSpan.appendChild(fidPill);
-        });
-        provFooter.appendChild(fidsSpan);
-      }
-
-      details.appendChild(provFooter);
-      card.appendChild(details);
-
-      // Attach click handlers to copy path buttons
-      card.querySelectorAll(".copy-path-btn").forEach(btn => {
-        btn.addEventListener("click", async (e) => {
-          e.stopPropagation();
-          const p = btn.getAttribute("data-path");
-          if (!p) return;
-          try {
-            await navigator.clipboard.writeText(p);
-            const label = btn.querySelector(".copy-btn-label");
-            if (label) {
-              const prev = label.textContent;
-              label.textContent = "Copied!";
-              setTimeout(() => {
-                label.textContent = prev;
-              }, 1500);
-            }
-          } catch (err) {
-            console.error("Clipboard copy failed", err);
-          }
-        });
-      });
-
-      findingsContainer.appendChild(card);
     });
+
+    table.appendChild(tbody);
+    tableWrapper.appendChild(table);
+    findingsContainer.appendChild(tableWrapper);
   }
 
   function resetAllFilters() {
     activeThemeFilter = null;
+    activeDeltaFilter = "ALL_ACTIVE";
+    document.querySelectorAll(".delta-pill").forEach(p => {
+      p.classList.toggle("active", p.getAttribute("data-delta-filter") === "ALL_ACTIVE");
+    });
     if (searchInput) searchInput.value = "";
     if (severityFilter) severityFilter.value = "ALL";
     if (priorityFilter) priorityFilter.value = "ALL";
     if (categoryFilter) categoryFilter.value = "ALL";
+    if (triageFilter) triageFilter.value = "ALL";
     if (sortFilter) sortFilter.value = "PRIORITY";
     applyFindingsFilter();
     renderThemes(allThemes);
@@ -1809,10 +2449,17 @@
     });
   }
 
+  if (compareReportSelect) {
+    compareReportSelect.addEventListener("change", (e) => {
+      loadComparisonReport(e.target.value);
+    });
+  }
+
   if (searchInput) searchInput.addEventListener("input", applyFindingsFilter);
   if (severityFilter) severityFilter.addEventListener("change", applyFindingsFilter);
   if (priorityFilter) priorityFilter.addEventListener("change", applyFindingsFilter);
   if (categoryFilter) categoryFilter.addEventListener("change", applyFindingsFilter);
+  if (triageFilter) triageFilter.addEventListener("change", applyFindingsFilter);
   if (sortFilter) sortFilter.addEventListener("change", applyFindingsFilter);
   if (resetFiltersBtn) resetFiltersBtn.addEventListener("click", resetAllFilters);
   if (clearThemeFilterBtn) {
@@ -1822,6 +2469,26 @@
       renderThemes(allThemes);
     });
   }
+
+  // Delta Filter Pills
+  document.querySelectorAll(".delta-pill").forEach(pill => {
+    pill.addEventListener("click", () => {
+      document.querySelectorAll(".delta-pill").forEach(p => p.classList.remove("active"));
+      pill.classList.add("active");
+      activeDeltaFilter = pill.getAttribute("data-delta-filter") || "ALL_ACTIVE";
+      applyFindingsFilter();
+    });
+  });
+
+  // View Mode Switcher
+  document.querySelectorAll(".view-mode-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".view-mode-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeViewMode = btn.getAttribute("data-view-mode") || "card";
+      applyFindingsFilter();
+    });
+  });
 
   // Click-to-filter on Severity Cards & Legend Items
   document.querySelectorAll(".sev-card, .sev-legend-item").forEach(btn => {
@@ -1851,6 +2518,8 @@
         }
       }
     });
+  });
+
   // Click-to-filter on Scorecard Tabs
   document.querySelectorAll(".scorecard-tab").forEach(tab => {
     tab.addEventListener("click", () => {

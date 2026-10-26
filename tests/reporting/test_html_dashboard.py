@@ -12,10 +12,12 @@ from erb.cli import app
 from erb.core.findings import FindingCategory, FindingSeverity
 from erb.policy.models import FailureThreshold, PolicyResult
 from erb.reporting import (
+    DASHBOARD_UI_VERSION,
     FinalReviewReport,
     ResolvedEvidence,
     ReviewStatistics,
     persist_html_dashboard,
+    refresh_dashboard_ui,
     run_dashboard_server,
     scan_reports_dir,
 )
@@ -821,5 +823,131 @@ def test_html_dashboard_templates_contain_phase3_telemetry_and_scorecard(
     assert "#repo-fingerprint-bar" in css_content
     assert "#discipline-scorecard-section" in css_content
     assert "#telemetry-panel-section" in css_content
+
+
+def test_manifest_contains_ui_version_and_indexes_multiple_reports(
+    tmp_path: Path,
+) -> None:
+    base_reports_dir = tmp_path / "reports"
+    report1 = _create_sample_report(repo_name="multi-run-project")
+    review_cfg = resolve_review_config(repository=tmp_path)
+
+    t1 = datetime(2026, 10, 25, 10, 0, 0)
+    target_dir, json1 = persist_html_dashboard(
+        report=report1,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        timestamp=t1,
+    )
+    assert target_dir is not None
+
+    t2 = datetime(2026, 10, 25, 11, 0, 0)
+    _, json2 = persist_html_dashboard(
+        report=report1,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        timestamp=t2,
+    )
+
+    manifest_file = target_dir / "manifest.json"
+    assert manifest_file.exists()
+    manifest_data = json.loads(manifest_file.read_text(encoding="utf-8"))
+
+    assert manifest_data.get("ui_version") == DASHBOARD_UI_VERSION
+    assert manifest_data["ui_version"] == "2.0"
+    assert manifest_data["project_name"] == "multi-run-project"
+    assert len(manifest_data["reports"]) == 2
+    report_files = [r["filename"] for r in manifest_data["reports"]]
+    assert json2.name == report_files[0]
+    assert json1.name == report_files[1]
+    assert manifest_data["latest"] == json2.name
+
+
+def test_refresh_dashboard_ui_overwrites_templates_and_manifest(
+    tmp_path: Path,
+) -> None:
+    base_reports_dir = tmp_path / "reports"
+    report = _create_sample_report(repo_name="refresh-ui-app")
+    review_cfg = resolve_review_config(repository=tmp_path)
+
+    target_dir, _ = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+    )
+    assert target_dir is not None
+
+    html_file = target_dir / "report.html"
+    html_file.write_text("OLD CORRUPTED HTML", encoding="utf-8")
+
+    out_html, out_css, out_js, out_manifest = refresh_dashboard_ui(target_dir)
+    assert out_html == html_file
+    refreshed_html = html_file.read_text(encoding="utf-8")
+    assert "OLD CORRUPTED HTML" not in refreshed_html
+    assert 'id="compare-report-selector"' in refreshed_html
+    assert 'id="view-mode-switcher"' in refreshed_html
+
+    manifest_data = json.loads(out_manifest.read_text(encoding="utf-8"))
+    assert manifest_data["ui_version"] == DASHBOARD_UI_VERSION
+
+
+def test_html_dashboard_templates_contain_phase4_delta_comparator_and_triage(
+    tmp_path: Path,
+) -> None:
+    base_reports_dir = tmp_path / "reports"
+    report = _create_sample_report(repo_name="phase4-dashboard")
+    review_cfg = resolve_review_config(repository=tmp_path)
+
+    target_dir, _ = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        refresh_ui=True,
+    )
+    assert target_dir is not None
+
+    html_content = (target_dir / "report.html").read_text(encoding="utf-8")
+    js_content = (target_dir / "main.js").read_text(encoding="utf-8")
+    css_content = (target_dir / "style.css").read_text(encoding="utf-8")
+
+    # 1. Delta Comparator controls in report.html
+    assert 'id="compare-report-selector"' in html_content
+    assert 'id="run-comparison-banner"' in html_content
+    assert 'id="delta-kpi-total"' in html_content
+    assert 'id="delta-kpi-crithigh"' in html_content
+    assert 'id="delta-kpi-duration"' in html_content
+    assert 'id="delta-kpi-tokens"' in html_content
+    assert 'id="delta-filter-pills"' in html_content
+
+    # 2. View Mode Switcher and Triage controls in report.html
+    assert 'id="view-mode-switcher"' in html_content
+    assert 'data-view-mode="card"' in html_content
+    assert 'data-view-mode="file"' in html_content
+    assert 'data-view-mode="table"' in html_content
+    assert 'id="triage-filter"' in html_content
+
+    # 3. main.js helpers and diff engine
+    assert "computeFindingFingerprint" in js_content
+    assert "computeRunComparison" in js_content
+    assert "populateCompareSelector" in js_content
+    assert "loadComparisonReport" in js_content
+    assert "getTriageStorageKey" in js_content
+    assert "getFindingTriageStatus" in js_content
+    assert "setFindingTriageStatus" in js_content
+    assert "renderFileGroupView" in js_content
+    assert "renderCompactTableView" in js_content
+    assert "erb_triage_" in js_content
+    assert "delta-badge" in js_content
+
+    # 4. style.css rules
+    assert ".run-comparison-card" in css_content
+    assert ".delta-pill" in css_content
+    assert ".delta-badge" in css_content
+    assert ".view-mode-btn" in css_content
+    assert ".file-group-card" in css_content
+    assert ".file-group-header" in css_content
+    assert ".triage-status-select" in css_content
+    assert ".findings-compact-table" in css_content
+
 
 

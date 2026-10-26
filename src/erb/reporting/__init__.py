@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from erb.reporting.formatter import DIVIDER, ReportFormatter
 from erb.reporting.html_dashboard import (
+    DASHBOARD_UI_VERSION,
     ArchetypeProfile,
     get_project_reports_dir,
     persist_html_dashboard,
+    refresh_dashboard_ui,
     scan_reports_dir,
 )
 from erb.reporting.models import (
@@ -21,6 +23,7 @@ from erb.reporting.models import (
 from erb.reporting.server import run_dashboard_server
 
 __all__ = [
+    "DASHBOARD_UI_VERSION",
     "AgentExecutionReport",
     "ArchetypeProfile",
     "DIVIDER",
@@ -35,8 +38,10 @@ __all__ = [
     "ReviewStatistics",
     "get_project_reports_dir",
     "persist_html_dashboard",
+    "refresh_dashboard_ui",
     "run_dashboard_server",
     "scan_reports_dir",
 ]
+
 
 

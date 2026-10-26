@@ -419,6 +419,133 @@ def review(
         raise typer.Exit(code=1)
 
 
+def _resolve_dashboard_target(repository_or_project: str) -> tuple[Path, str]:
+    from erb.reporting.html_dashboard import get_project_reports_dir, sanitize_project_name
+
+    candidate_path = Path(repository_or_project)
+
+    # 1. Direct directory with manifest or report files
+    if candidate_path.is_dir() and (
+        (candidate_path / "manifest.json").is_file()
+        or list(candidate_path.glob("*_report_*.json"))
+    ):
+        return candidate_path, sanitize_project_name(candidate_path.name)
+
+    # 2. Check if name matches project slug in ~/.erb/reports/<slug>/
+    raw_slug = candidate_path.name if candidate_path.name else repository_or_project
+    slug = sanitize_project_name(raw_slug)
+    reports_dir = get_project_reports_dir(slug)
+    if reports_dir.is_dir() and (
+        (reports_dir / "manifest.json").is_file()
+        or list(reports_dir.glob("*_report_*.json"))
+    ):
+        return reports_dir, slug
+
+    # 3. Check resolved directory name on disk
+    resolved_path = candidate_path.resolve()
+    repo_name = sanitize_project_name(resolved_path.name)
+    repo_reports_dir = get_project_reports_dir(repo_name)
+    if repo_reports_dir.is_dir() and (
+        (repo_reports_dir / "manifest.json").is_file()
+        or list(repo_reports_dir.glob("*_report_*.json"))
+    ):
+        return repo_reports_dir, repo_name
+
+    # Fallback to repo_reports_dir for clear error messaging
+    return repo_reports_dir, repo_name
+
+
+@app.command(name="dashboard")
+def dashboard(
+    repository_or_project: str = typer.Argument(
+        ".",
+        help="Repository directory or project name in ~/.erb/reports/.",
+    ),
+    refresh_ui: bool = typer.Option(
+        False,
+        "--refresh-ui",
+        help="Regenerate HTML dashboard templates without running LLM review.",
+    ),
+    port: int = typer.Option(
+        8765,
+        "--port",
+        help="Port for local report dashboard HTTP server.",
+    ),
+    open_browser: bool = typer.Option(
+        True,
+        "--open/--no-open",
+        help="Automatically open report dashboard in the default browser.",
+    ),
+    serve: bool = typer.Option(
+        True,
+        "--serve/--no-serve",
+        help="Run the dashboard HTTP server.",
+    ),
+) -> None:
+    """Open or refresh the engineering review report dashboard."""
+    target_dir, project_name = _resolve_dashboard_target(repository_or_project)
+
+    has_reports = target_dir.is_dir() and (
+        (target_dir / "manifest.json").is_file() or bool(list(target_dir.glob("*_report_*.json")))
+    )
+    if not has_reports:
+        err_console = Console(stderr=True)
+        err_console.print(
+            f"Error: No ERB reports found for project '{project_name}' in {target_dir}."
+        )
+        raise typer.Exit(code=2)
+
+    if refresh_ui:
+        from erb.reporting.html_dashboard import refresh_dashboard_ui
+
+        refresh_dashboard_ui(target_dir, project_name=project_name)
+        console.print(f"Refreshed dashboard UI assets for '{project_name}'.")
+
+    if serve:
+        from erb.reporting.server import run_dashboard_server
+
+        run_dashboard_server(target_dir, port=port, open_browser=open_browser, block=True)
+    else:
+        console.print(f"Dashboard ready at {target_dir}")
+
+
+@app.command(name="reports")
+def reports(
+    repository_or_project: str = typer.Argument(
+        ".",
+        help="Repository directory or project name in ~/.erb/reports/.",
+    ),
+    refresh_ui: bool = typer.Option(
+        False,
+        "--refresh-ui",
+        help="Regenerate HTML dashboard templates without running LLM review.",
+    ),
+    port: int = typer.Option(
+        8765,
+        "--port",
+        help="Port for local report dashboard HTTP server.",
+    ),
+    open_browser: bool = typer.Option(
+        True,
+        "--open/--no-open",
+        help="Automatically open report dashboard in the default browser.",
+    ),
+    serve: bool = typer.Option(
+        True,
+        "--serve/--no-serve",
+        help="Run the dashboard HTTP server.",
+    ),
+) -> None:
+    """View and compare historical engineering review reports."""
+    dashboard(
+        repository_or_project=repository_or_project,
+        refresh_ui=refresh_ui,
+        port=port,
+        open_browser=open_browser,
+        serve=serve,
+    )
+
 
 if __name__ == "__main__":
     app()
+
