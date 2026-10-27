@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -9,7 +10,11 @@ from erb.core.agent import (
     Agent,
     AgentResult,
 )
+from erb.core.agent_group import AgentGroup
+from erb.core.evidence_coercion import coerce_finding_evidence_ids
 from erb.core.finding_validator import FindingValidator
+from erb.core.findings import Finding, FindingCategory
+from erb.core.validation import FindingValidationError
 from erb.llm.models import LLMUsage
 from erb.llm.provider import LLMProvider
 from erb.progress import (
@@ -28,8 +33,16 @@ from erb.progress import (
     SynthesisCompleted,
     SynthesisStarted,
 )
+from erb.reporting.html_dashboard import sanitize_project_name
 from erb.repository.analyzer import RepositoryAnalyzer
 from erb.repository.intelligence import RepositoryIntelligence
+from erb.review.checkpoint import (
+    ReviewCheckpoint,
+    delete_checkpoint,
+    hydrate_state_from_checkpoint,
+    load_checkpoint,
+    record_agent_in_checkpoint,
+)
 from erb.review.dependencies import AgentDependencyResolver
 from erb.review.execution import (
     AgentExecution,
@@ -41,6 +54,53 @@ from erb.review.state import ReviewState
 from erb.review.timing import ReviewClock
 from erb.synthesis.agent import ReviewSynthesisAgent
 from erb.synthesis.validator import SynthesisValidator
+
+
+def _validate_findings_with_rescue(
+    validator: FindingValidator,
+    result: AgentResult,
+    *,
+    allowed_categories: frozenset[FindingCategory],
+    allowed_evidence_ids: set[str],
+) -> None:
+    """Validate findings in an agent result, rescuing valid findings when only a subset fail."""
+    if not result.findings:
+        validator.validate(
+            result,
+            allowed_categories=allowed_categories,
+            allowed_evidence_ids=allowed_evidence_ids,
+        )
+        return
+
+    valid_findings: list[Finding] = []
+    first_error: FindingValidationError | None = None
+    seen_titles: set[str] = set()
+
+    for idx, finding in enumerate(result.findings):
+        try:
+            validator._validate_finding(
+                finding,
+                index=idx,
+                allowed_categories=allowed_categories,
+                allowed_evidence_ids=allowed_evidence_ids,
+                seen_titles=seen_titles,
+            )
+            valid_findings.append(finding)
+        except FindingValidationError as exc:
+            if first_error is None:
+                first_error = exc
+
+    if valid_findings:
+        result.findings = valid_findings
+    else:
+        # All findings in non-empty result were invalid; raise the first validation error
+        if first_error is not None:
+            raise first_error
+        validator.validate(
+            result,
+            allowed_categories=allowed_categories,
+            allowed_evidence_ids=allowed_evidence_ids,
+        )
 
 
 class AgentRunner:
@@ -57,6 +117,7 @@ class AgentRunner:
         profile: str = "full",
         clock: ReviewClock | None = None,
         progress: ProgressReporter | None = None,
+        fail_fast: bool = True,
     ) -> None:
         if registry is not None:
             if isinstance(registry, AgentRegistry):
@@ -79,6 +140,7 @@ class AgentRunner:
         self.progress = progress
         self.state: ReviewState | None = None
         self.last_state: ReviewState | None = None
+        self.fail_fast = fail_fast
 
     def _create_review_state(
         self,
@@ -98,6 +160,8 @@ class AgentRunner:
         self,
         repository_path: str | Path,
         intelligence: RepositoryIntelligence | None = None,
+        checkpoint_dir: Path | None = None,
+        resume: bool = True,
     ) -> ReviewState:
         """Run all applicable agents and return the resulting ReviewState."""
 
@@ -105,12 +169,23 @@ class AgentRunner:
         review_started_monotonic = self.clock.monotonic()
 
         repo_name = Path(repository_path).resolve().name
+        project_name = sanitize_project_name(
+            intelligence.repository_name if intelligence else repo_name
+        )
 
         resolver = AgentDependencyResolver(
             self.registry.all(),
         )
         ordered_agents = resolver.resolve()
         total_agents = len(ordered_agents)
+
+        active_checkpoint: ReviewCheckpoint | None = None
+        if resume:
+            active_checkpoint = load_checkpoint(
+                project_name,
+                repository_path,
+                base_dir=checkpoint_dir,
+            )
 
         project_types: list[str] | None = None
         if intelligence is not None and getattr(intelligence, "application_context", None):
@@ -178,6 +253,9 @@ class AgentRunner:
                 started_at=review_started_at,
             )
 
+            if active_checkpoint is not None:
+                hydrate_state_from_checkpoint(state, active_checkpoint)
+
             validator = FindingValidator()
             specialist_started_monotonic = self.clock.monotonic()
             failed_agents = 0
@@ -188,6 +266,51 @@ class AgentRunner:
                     agent_name=agent.name,
                 )
                 state.execution.agents.append(execution)
+
+                if agent.name in state.agent_results:
+                    restored_res = state.agent_results[agent.name]
+                    chk_entry = (
+                        active_checkpoint.completed_agents.get(agent.name)
+                        if active_checkpoint
+                        else None
+                    )
+                    agent_duration = chk_entry.duration_seconds if chk_entry else 0.0
+                    agent_usage = (
+                        restored_res.usage
+                        if getattr(restored_res, "usage", None)
+                        else (
+                            LLMUsage.model_validate(chk_entry.usage)
+                            if chk_entry and chk_entry.usage
+                            else None
+                        )
+                    )
+                    execution.status = AgentExecutionStatus.COMPLETED
+                    execution.result = restored_res
+                    execution.finding_count = len(restored_res.findings)
+                    execution.duration_ms = agent_duration * 1000
+                    execution.usage = agent_usage
+                    execution.completed_at = self.clock.now()
+                    successful_agents += 1
+
+                    if agent_usage is not None:
+                        total_usage = (
+                            (total_usage + agent_usage)
+                            if total_usage is not None
+                            else agent_usage.model_copy()
+                        )
+
+                    if self.progress is not None:
+                        self.progress.on_event(
+                            AgentCompleted(
+                                agent_name=agent.name,
+                                index=idx,
+                                total=total_agents,
+                                duration=agent_duration,
+                                finding_count=len(restored_res.findings),
+                                usage=agent_usage,
+                            )
+                        )
+                    continue
 
                 if self.progress is not None:
                     self.progress.on_event(
@@ -251,10 +374,22 @@ class AgentRunner:
 
                 try:
                     result = agent.run(context)
-                    validator.validate(
+                    allowed_evidence_ids = state.evidence_ids_for(agent.name)
+                    supplied_items = [
+                        state.get_evidence_item(eid)
+                        for eid in allowed_evidence_ids
+                        if state.get_evidence_item(eid) is not None
+                    ]
+                    coerce_finding_evidence_ids(
+                        result.findings,
+                        supplied_items=supplied_items,
+                        allowed_evidence_ids=allowed_evidence_ids,
+                    )
+                    _validate_findings_with_rescue(
+                        validator,
                         result,
                         allowed_categories=agent.allowed_finding_categories,
-                        allowed_evidence_ids=state.evidence_ids_for(agent.name),
+                        allowed_evidence_ids=allowed_evidence_ids,
                     )
                 except Exception as exc:
                     agent_duration = self.clock.monotonic() - agent_started
@@ -275,12 +410,29 @@ class AgentRunner:
                             )
                         )
 
+                    is_foundation = (
+                        getattr(agent, "group", None) == AgentGroup.FOUNDATION
+                        or agent.name == "repository-analyst"
+                    )
+                    if not self.fail_fast and not is_foundation:
+                        current_agent_execution = None
+                        agent_started = None
+                        continue
+
                     review_completed_at = self.clock.now()
                     review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
                     state.execution.fail(
                         review_completed_at,
                         review_duration,
                     )
+                    if active_checkpoint and active_checkpoint.completed_agents:
+                        completed_count = len(active_checkpoint.completed_agents)
+                        sys.stderr.write(
+                            f"\nProgress saved ({completed_count}/{total_agents} agents "
+                            f"completed). Re-run 'erb review {repository_path}' "
+                            f"to resume from {agent.name}.\n\n"
+                        )
+                        sys.stderr.flush()
                     raise
 
                 successful_agents += 1
@@ -310,6 +462,25 @@ class AgentRunner:
                 execution.completed_at = self.clock.now()
                 execution.duration_ms = agent_duration * 1000
                 execution.status = AgentExecutionStatus.COMPLETED
+
+                if active_checkpoint is None:
+                    active_checkpoint = ReviewCheckpoint(
+                        project_name=project_name,
+                        repository_path=str(repository_path),
+                        agent_plan=[a.name for a in ordered_agents],
+                        provider=self.provider,
+                        model=self.model,
+                    )
+                record_agent_in_checkpoint(
+                    active_checkpoint,
+                    agent_name=agent.name,
+                    result=result,
+                    duration_seconds=agent_duration,
+                    usage=agent_usage,
+                    supplied_evidence_ids=allowed_evidence_ids,
+                    evidence_items=supplied_items,
+                    base_dir=checkpoint_dir,
+                )
 
                 if self.progress is not None:
                     self.progress.on_event(
@@ -394,6 +565,9 @@ class AgentRunner:
                 review_duration,
             )
 
+            # Review completed successfully - cleanup checkpoint
+            delete_checkpoint(project_name, base_dir=checkpoint_dir)
+
             if self.progress is not None:
                 self.progress.on_event(
                     ReviewCompleted(
@@ -434,6 +608,20 @@ class AgentRunner:
                     self.clock.now(),
                     total_duration_s * 1000,
                 )
+
+            if active_checkpoint and active_checkpoint.completed_agents:
+                completed_count = len(active_checkpoint.completed_agents)
+                current_name = (
+                    current_agent_execution.agent_name
+                    if current_agent_execution
+                    else "next agent"
+                )
+                sys.stderr.write(
+                    f"\nProgress saved ({completed_count}/{total_agents} agents "
+                    f"completed). Re-run 'erb review {repository_path}' "
+                    f"to resume from {current_name}.\n\n"
+                )
+                sys.stderr.flush()
 
             raise
 

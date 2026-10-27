@@ -984,8 +984,9 @@
         statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">${ae.findings_count} ${ae.findings_count === 1 ? "Issue" : "Issues"}</span>`;
       } else if (st === "failed") {
         cardClass += "discipline-card-failed border-rose-500/50";
-        statusIconHtml = `<span class="w-5 h-5 rounded-full flex items-center justify-center bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 text-xs font-bold shrink-0">&times;</span>`;
-        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300">Failed</span>`;
+        statusIconHtml = `<span class="w-5 h-5 rounded-full flex items-center justify-center bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 text-xs font-bold shrink-0" title="${escapeHtml(ae.error || 'Agent execution failed')}">&times;</span>`;
+        const errTitle = ae.error ? ` title="${escapeHtml(ae.error)}"` : "";
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 cursor-help"${errTitle}>Failed</span>`;
       } else {
         cardClass += "discipline-card-skipped border-slate-300 dark:border-slate-700";
         statusIconHtml = `<span class="w-5 h-5 rounded-full flex items-center justify-center bg-slate-200 dark:bg-slate-800 text-slate-500 text-xs font-bold shrink-0">&mdash;</span>`;
@@ -1020,6 +1021,9 @@
         bottomRow += `<span class="font-semibold text-amber-600 dark:text-amber-400 hover:underline">View Findings &rarr;</span>`;
       } else if (st === "clean") {
         bottomRow += `<span class="text-emerald-600 dark:text-emerald-400 font-medium">Passed &check;</span>`;
+      } else if (st === "failed") {
+        const errSnippet = ae.error ? (ae.error.split("\n")[0].substring(0, 32) + (ae.error.length > 32 ? "..." : "")) : "Error";
+        bottomRow += `<span class="text-rose-600 dark:text-rose-400 font-medium text-[10px] truncate max-w-[120px]" title="${escapeHtml(ae.error || 'Agent execution failed')}">${escapeHtml(errSnippet)}</span>`;
       } else {
         bottomRow += `<span class="opacity-75">Out of scope</span>`;
       }
@@ -1130,7 +1134,9 @@
       } else if (st === "findings") {
         statusBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">Findings</span>`;
       } else if (st === "failed") {
-        statusBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300">Failed</span>`;
+        const errTitle = ae.error ? ` title="${escapeHtml(ae.error)}"` : "";
+        const errSnippet = ae.error ? `<div class="text-[10px] text-rose-500 font-mono truncate max-w-[140px]" title="${escapeHtml(ae.error)}">${escapeHtml(ae.error.split("\n")[0])}</div>` : "";
+        statusBadge = `<div class="flex flex-col"><span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 cursor-help"${errTitle}>Failed</span>${errSnippet}</div>`;
       } else {
         statusBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500">Skipped</span>`;
       }

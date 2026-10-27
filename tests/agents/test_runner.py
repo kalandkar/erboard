@@ -20,6 +20,7 @@ from erb.core.findings import (
     FindingSeverity,
 )
 from erb.core.validation import FindingValidationError
+from erb.evidence.models import EvidenceItem, EvidenceType
 from erb.llm.mock import MockLLMProvider
 from erb.llm.service import LLMService
 from erb.progress import (
@@ -35,6 +36,8 @@ from erb.progress import (
     SynthesisCompleted,
     SynthesisStarted,
 )
+from erb.review.checkpoint import get_checkpoint_path
+from erb.review.execution import AgentExecutionStatus
 
 
 class FirstAgent(Agent):
@@ -381,3 +384,197 @@ def test_runner_cancellation_preserves_completed_work(tmp_path: Path) -> None:
     assert runner.state.get_result("agent-1") is not None
     assert runner.state.get_result("agent-2") is not None
     assert runner.state.get_result("agent-3") is None
+
+
+class PathEvidenceAgent(Agent):
+    name = "path-evidence-agent"
+    description = "Returns findings with raw file paths instead of ev-... hashes."
+
+    @property
+    def allowed_finding_categories(self) -> frozenset[FindingCategory]:
+        return frozenset({FindingCategory.ARCHITECTURE})
+
+    def should_run(self, context: AgentContext) -> bool:
+        return True
+
+    def run(self, context: AgentContext) -> AgentResult:
+        if context.review_state is not None:
+            item = EvidenceItem(
+                evidence_id="ev-0123456789abcdef",
+                evidence_type=EvidenceType.SOURCE,
+                path="app.py",
+                content="print('test')",
+                relevance=1.0,
+                reason="Main script",
+            )
+            context.review_state.register_evidence_items([item])
+            context.review_state.register_evidence(self.name, {item.evidence_id})
+
+        return AgentResult(
+            agent_name=self.name,
+            summary="Findings with raw file paths",
+            findings=[
+                Finding(
+                    category=FindingCategory.ARCHITECTURE,
+                    severity=FindingSeverity.HIGH,
+                    title="Path finding",
+                    description="Desc",
+                    impact="Impact",
+                    recommendation="Rec",
+                    confidence=0.9,
+                    evidence_ids=["app.py", "./app.py:10-20"],
+                )
+            ],
+        )
+
+
+class MixedFindingsAgent(Agent):
+    name = "mixed-findings-agent"
+    description = "Returns one valid finding and one invalid finding."
+
+    @property
+    def allowed_finding_categories(self) -> frozenset[FindingCategory]:
+        return frozenset({FindingCategory.ARCHITECTURE})
+
+    def should_run(self, context: AgentContext) -> bool:
+        return True
+
+    def run(self, context: AgentContext) -> AgentResult:
+        valid_eid = "ev-1111222233334444"
+        if context.review_state is not None:
+            item = EvidenceItem(
+                evidence_id=valid_eid,
+                evidence_type=EvidenceType.SOURCE,
+                path="app.py",
+                content="print('test')",
+                relevance=1.0,
+                reason="Main script",
+            )
+            context.review_state.register_evidence_items([item])
+            context.review_state.register_evidence(self.name, {valid_eid})
+
+        return AgentResult(
+            agent_name=self.name,
+            summary="Mixed findings",
+            findings=[
+                Finding(
+                    category=FindingCategory.ARCHITECTURE,
+                    severity=FindingSeverity.HIGH,
+                    title="Valid finding",
+                    description="Desc",
+                    impact="Impact",
+                    recommendation="Rec",
+                    confidence=0.9,
+                    evidence_ids=[valid_eid],
+                ),
+                Finding(
+                    category=FindingCategory.SECURITY,  # disallowed category!
+                    severity=FindingSeverity.CRITICAL,
+                    title="Invalid finding",
+                    description="Desc",
+                    impact="Impact",
+                    recommendation="Rec",
+                    confidence=0.9,
+                    evidence_ids=[valid_eid],
+                ),
+            ],
+        )
+
+
+class FailingSpecialistAgent(Agent):
+    name = "failing-specialist"
+    description = "Specialist that fails with an exception."
+
+    def should_run(self, context: AgentContext) -> bool:
+        return True
+
+    def run(self, context: AgentContext) -> AgentResult:
+        raise RuntimeError("Specialist execution failed unexpectedly")
+
+
+class CountedAgent(Agent):
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.description = f"Agent {name}"
+        self.call_count = 0
+
+    def should_run(self, context: AgentContext) -> bool:
+        return True
+
+    def run(self, context: AgentContext) -> AgentResult:
+        self.call_count += 1
+        return AgentResult(
+            agent_name=self.name,
+            summary=f"Result from {self.name}",
+            findings=[],
+        )
+
+
+def test_runner_coerces_path_evidence_ids_before_validation(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("print('test')", encoding="utf-8")
+    runner = AgentRunner(agents=[PathEvidenceAgent()])
+    state = runner.run_review(tmp_path)
+    res = state.get_result("path-evidence-agent")
+    assert res is not None
+    assert len(res.findings) == 1
+    finding = res.findings[0]
+    assert len(finding.evidence_ids) == 1
+    assert finding.evidence_ids[0].startswith("ev-")
+
+
+def test_runner_rescues_valid_findings_when_subset_fails(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("print('test')", encoding="utf-8")
+    runner = AgentRunner(agents=[MixedFindingsAgent()])
+    state = runner.run_review(tmp_path)
+    res = state.get_result("mixed-findings-agent")
+    assert res is not None
+    assert len(res.findings) == 1
+    assert res.findings[0].title == "Valid finding"
+
+
+def test_runner_non_foundation_error_isolation(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("print('test')", encoding="utf-8")
+    a1 = DummyAgent(name="agent-1")
+    a2 = FailingSpecialistAgent()
+    a3 = DummyAgent(name="agent-3")
+
+    runner = AgentRunner(
+        agents=[a1, a2, a3],
+        fail_fast=False,
+    )
+    state = runner.run_review(tmp_path)
+    assert state.execution.status == AgentExecutionStatus.COMPLETED
+    assert len(state.execution.agents) == 3
+    assert state.execution.agents[0].status == AgentExecutionStatus.COMPLETED
+    assert state.execution.agents[1].status == AgentExecutionStatus.FAILED
+    assert state.execution.agents[1].error == "Specialist execution failed unexpectedly"
+    assert state.execution.agents[2].status == AgentExecutionStatus.COMPLETED
+
+
+def test_runner_incremental_checkpoint_and_resume(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("print('test')", encoding="utf-8")
+    a1 = CountedAgent(name="counted-1")
+    a2 = DummyAgent(name="agent-2", should_interrupt=True)
+    chk_dir = tmp_path / "chk_reports"
+
+    runner1 = AgentRunner(agents=[a1, a2])
+    with pytest.raises(KeyboardInterrupt):
+        runner1.run_review(tmp_path, checkpoint_dir=chk_dir, resume=True)
+
+    assert a1.call_count == 1
+    chk_file = get_checkpoint_path(tmp_path.name, base_dir=chk_dir)
+    assert chk_file.is_file()
+
+    # Second run with resume=True and non-interrupting a2
+    a2_ok = DummyAgent(name="agent-2", should_interrupt=False)
+    runner2 = AgentRunner(agents=[a1, a2_ok])
+    state = runner2.run_review(tmp_path, checkpoint_dir=chk_dir, resume=True)
+
+    assert a1.call_count == 1  # Was restored from checkpoint, not run again!
+    assert state.execution.status == AgentExecutionStatus.COMPLETED
+    assert state.get_result("counted-1") is not None
+    assert state.get_result("agent-2") is not None
+
+    # Checkpoint should be deleted upon successful completion
+    assert not chk_file.is_file()
+

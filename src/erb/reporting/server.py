@@ -66,34 +66,43 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
 def create_dashboard_server(
     directory: Path,
     preferred_port: int = 8765,
+    host: str = "0.0.0.0",
 ) -> tuple[http.server.ThreadingHTTPServer, int]:
-    """Create a ThreadingHTTPServer bound to 127.0.0.1, trying preferred_port first then port 0."""
+    """Create a ThreadingHTTPServer bound to host (default 0.0.0.0).
+
+    Tries preferred_port first then port 0.
+    """
     handler_factory = functools.partial(DashboardRequestHandler, directory=str(directory))
     try:
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", preferred_port), handler_factory)
+        server = http.server.ThreadingHTTPServer((host, preferred_port), handler_factory)
         return server, server.server_address[1]
     except OSError:
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_factory)
+        server = http.server.ThreadingHTTPServer((host, 0), handler_factory)
         return server, server.server_address[1]
-
 
 
 def run_dashboard_server(
     directory: Path,
     port: int = 8765,
+    host: str = "0.0.0.0",
     open_browser: bool = True,
     block: bool = True,
 ) -> tuple[http.server.ThreadingHTTPServer, int]:
     """Run local HTTP server and optionally open the user's default browser."""
-    server, actual_port = create_dashboard_server(directory, preferred_port=port)
-    url = f"http://127.0.0.1:{actual_port}/report.html"
+    server, actual_port = create_dashboard_server(directory, preferred_port=port, host=host)
+    url = f"http://{host}:{actual_port}/report.html"
 
     sys.stderr.write(f"\nServing HTML dashboard at {url}\nPress Ctrl+C to stop.\n\n")
     sys.stderr.flush()
 
     if open_browser:
+        browser_url = (
+            f"http://127.0.0.1:{actual_port}/report.html"
+            if host == "0.0.0.0"
+            else url
+        )
         try:
-            webbrowser.open(url)
+            webbrowser.open(browser_url)
         except Exception:
             pass
 

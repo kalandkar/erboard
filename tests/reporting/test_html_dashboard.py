@@ -421,6 +421,7 @@ def test_dashboard_server_static_and_api(tmp_path: Path) -> None:
 
     # Start server in non-blocking daemon thread
     server, port = run_dashboard_server(project_dir, port=0, open_browser=False, block=False)
+    assert server.server_address[0] == "0.0.0.0"
     base_url = f"http://127.0.0.1:{port}"
 
     try:

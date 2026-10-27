@@ -223,5 +223,16 @@ class ReviewContextBuilder:
                         context.evidence,
                     ]
                 ),
+                "\n".join(
+                    [
+                        "Provenance Rule",
+                        "===============",
+                        'For every finding, "evidence_ids" MUST contain ONLY the exact '
+                        '"ev-..." Evidence IDs supplied in the evidence blocks above '
+                        '(for example, "ev-68f3b408be484263"). '
+                        'NEVER place raw file paths (such as "backend/app/main.py") '
+                        'inside "evidence_ids".',
+                    ]
+                ),
             ]
         )

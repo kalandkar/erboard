@@ -241,6 +241,21 @@ def review(
         "--refresh-ui",
         help="Force refresh of HTML dashboard UI assets (report.html, main.js, style.css).",
     ),
+    resume: bool | None = typer.Option(
+        None,
+        "--resume/--no-resume",
+        help="Resume review from previous checkpoint if available (enabled by default).",
+    ),
+    fresh: bool = typer.Option(
+        False,
+        "--fresh",
+        help="Discard existing checkpoint and start a completely fresh review.",
+    ),
+    fail_fast: bool = typer.Option(
+        False,
+        "--fail-fast",
+        help="Abort review immediately if any specialist agent fails.",
+    ),
 ) -> None:
     """Run an AI engineering review."""
 
@@ -322,6 +337,22 @@ def review(
             requested_agents,
         )
 
+        should_resume = True
+        if fresh or resume is False:
+            should_resume = False
+        elif resume is None and "PYTEST_CURRENT_TEST" in os.environ:
+            should_resume = False
+
+        repo_name = Path(review_config.repository).resolve().name
+        from erb.reporting.html_dashboard import sanitize_project_name
+        proj_name = sanitize_project_name(
+            intelligence.repository_name if intelligence else repo_name
+        )
+
+        if fresh:
+            from erb.review.checkpoint import delete_checkpoint
+            delete_checkpoint(proj_name)
+
         progress_reporter = CLIProgressReporter() if review_config.progress else None
 
         runner = AgentRunner(
@@ -331,11 +362,13 @@ def review(
             model=config.model,
             profile=review_config.profile_str,
             progress=progress_reporter,
+            fail_fast=fail_fast,
         )
 
         state = runner.run_review(
             review_config.repository,
             intelligence=intelligence,
+            resume=should_resume,
         )
     except KeyboardInterrupt:
         raise typer.Exit(code=130) from None
@@ -466,6 +499,11 @@ def dashboard(
         "--refresh-ui",
         help="Regenerate HTML dashboard templates without running LLM review.",
     ),
+    host: str = typer.Option(
+        "0.0.0.0",
+        "--host",
+        help="Host interface to bind HTTP server to (default: 0.0.0.0).",
+    ),
     port: int = typer.Option(
         8765,
         "--port",
@@ -504,7 +542,13 @@ def dashboard(
     if serve:
         from erb.reporting.server import run_dashboard_server
 
-        run_dashboard_server(target_dir, port=port, open_browser=open_browser, block=True)
+        run_dashboard_server(
+            target_dir,
+            host=host,
+            port=port,
+            open_browser=open_browser,
+            block=True,
+        )
     else:
         console.print(f"Dashboard ready at {target_dir}")
 
@@ -519,6 +563,11 @@ def reports(
         False,
         "--refresh-ui",
         help="Regenerate HTML dashboard templates without running LLM review.",
+    ),
+    host: str = typer.Option(
+        "0.0.0.0",
+        "--host",
+        help="Host interface to bind HTTP server to (default: 0.0.0.0).",
     ),
     port: int = typer.Option(
         8765,
@@ -540,6 +589,7 @@ def reports(
     dashboard(
         repository_or_project=repository_or_project,
         refresh_ui=refresh_ui,
+        host=host,
         port=port,
         open_browser=open_browser,
         serve=serve,

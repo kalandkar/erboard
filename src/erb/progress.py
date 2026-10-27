@@ -254,6 +254,9 @@ class CLIProgressReporter:
                 f"[dim]{event.duration:.2f}s[/dim]  [red]failed[/red]",
                 soft_wrap=True,
             )
+            if event.error:
+                first_line = str(event.error).strip().splitlines()[0]
+                self.console.print(f"      [dim red]Error: {first_line}[/dim red]")
 
         elif isinstance(event, AgentSkipped):
             self._stop_status()

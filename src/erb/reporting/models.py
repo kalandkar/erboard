@@ -230,6 +230,7 @@ class AgentExecutionReport(BaseModel):
     output_tokens: int = 0
     total_tokens: int = 0
     summary: str | None = None  # Agent's executive summary if it ran
+    error: str | None = None  # Error message if agent failed
 
 
 class ReportRepositoryOverview(BaseModel):
@@ -390,6 +391,8 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
                 )
             )
 
+            agent_err = getattr(a, "error", None)
+
             report_entry = AgentExecutionReport(
                 name=name,
                 group=group,
@@ -400,6 +403,7 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
                 output_tokens=output_tokens,
                 total_tokens=total_tokens,
                 summary=summary,
+                error=agent_err,
             )
             reports_by_name[name] = report_entry
             if name not in ordered_names:

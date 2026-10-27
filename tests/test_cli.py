@@ -1322,8 +1322,92 @@ def test_cli_dashboard_serve_invokes_server(tmp_path: Path) -> None:
         assert result.exit_code == 0
         mock_server.assert_called_once_with(
             reports_dir,
+            host="0.0.0.0",
             port=9876,
             open_browser=False,
             block=True,
         )
+
+    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+        result = runner.invoke(
+            app,
+            [
+                "dashboard",
+                str(reports_dir),
+                "--serve",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "9876",
+                "--no-open",
+            ],
+        )
+
+        assert result.exit_code == 0
+        mock_server.assert_called_once_with(
+            reports_dir,
+            host="127.0.0.1",
+            port=9876,
+            open_browser=False,
+            block=True,
+        )
+
+
+def test_cli_review_resume_and_fresh_flags(tmp_path: Path) -> None:
+    mock_state = _mock_review_state_with_findings(tmp_path, [])
+
+    # 1. Explicit --resume
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state) as mock_run_review,
+    ):
+        result = runner.invoke(app, ["review", str(tmp_path), "--resume"])
+        assert result.exit_code == 0
+        assert mock_run_review.call_args.kwargs["resume"] is True
+
+    # 2. Explicit --no-resume
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state) as mock_run_review,
+    ):
+        result = runner.invoke(app, ["review", str(tmp_path), "--no-resume"])
+        assert result.exit_code == 0
+        assert mock_run_review.call_args.kwargs["resume"] is False
+
+    # 3. Explicit --fresh deletes checkpoint and sets resume=False
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.review.checkpoint.delete_checkpoint") as mock_delete,
+        patch("erb.cli.AgentRunner.run_review", return_value=mock_state) as mock_run_review,
+    ):
+        result = runner.invoke(app, ["review", str(tmp_path), "--fresh"])
+        assert result.exit_code == 0
+        mock_delete.assert_called()
+        assert mock_run_review.call_args.kwargs["resume"] is False
+
+
+def test_cli_review_fail_fast_flag(tmp_path: Path) -> None:
+    mock_state = _mock_review_state_with_findings(tmp_path, [])
+
+    # Default is fail_fast=False in review CLI
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        result = runner.invoke(app, ["review", str(tmp_path)])
+        assert result.exit_code == 0
+        assert mock_runner_cls.call_args.kwargs["fail_fast"] is False
+
+    # Explicit --fail-fast
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        result = runner.invoke(app, ["review", str(tmp_path), "--fail-fast"])
+        assert result.exit_code == 0
+        assert mock_runner_cls.call_args.kwargs["fail_fast"] is True
+
+
 
