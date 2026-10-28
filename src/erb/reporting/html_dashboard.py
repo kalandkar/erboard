@@ -191,7 +191,11 @@ def sanitize_project_name(name: str | None) -> str:
     """Sanitize project name for directory and filename paths."""
     if not name:
         return "engineering-review-board"
-    basename = Path(name).name or name
+    candidate = Path(name)
+    if candidate.is_dir():
+        basename = candidate.resolve().name
+    else:
+        basename = candidate.name or name
     sanitized = re.sub(r"[^\w\-_.]", "_", basename).strip("._")
     return sanitized or "engineering-review-board"
 
@@ -355,7 +359,6 @@ def refresh_dashboard_ui(
     manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
 
     return html_path, css_path, js_path, manifest_path
-
 
 
 def update_manifest(
@@ -523,7 +526,6 @@ def persist_html_dashboard(
             report_payload["repository_overview"] = report.repository_overview.model_dump(
                 mode="json"
             )
-
 
         # Write current report JSON
         serialized_json = json.dumps(report_payload, indent=2) + "\n"

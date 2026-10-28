@@ -1355,6 +1355,50 @@ def test_cli_dashboard_serve_invokes_server(tmp_path: Path) -> None:
         )
 
 
+def test_cli_reports_dot_and_slug_resolution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    erb_reports = tmp_path / ".erb" / "reports"
+    erb_reports_dir = erb_reports / "engineering-review-board"
+    erb_reports_dir.mkdir(parents=True)
+    (erb_reports_dir / "manifest.json").write_text(json.dumps({"reports": []}), encoding="utf-8")
+
+    job_reports_dir = erb_reports / "ai-job-search-assistant"
+    job_reports_dir.mkdir(parents=True)
+    (job_reports_dir / "manifest.json").write_text(json.dumps({"reports": []}), encoding="utf-8")
+
+    job_repo_dir = tmp_path / "ai-job-search-assistant"
+    job_repo_dir.mkdir(parents=True)
+
+    monkeypatch.chdir(job_repo_dir)
+
+    # 1. 'erb reports .' from inside ai-job-search-assistant
+    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+        result = runner.invoke(app, ["reports", ".", "--serve", "--no-open"])
+        assert result.exit_code == 0
+        mock_server.assert_called_once_with(
+            job_reports_dir,
+            host="0.0.0.0",
+            port=8765,
+            open_browser=False,
+            block=True,
+        )
+
+    # 2. 'erb reports ai-job-search-assistant' by slug
+    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+        result = runner.invoke(app, ["reports", "ai-job-search-assistant", "--serve", "--no-open"])
+        assert result.exit_code == 0
+        mock_server.assert_called_once_with(
+            job_reports_dir,
+            host="0.0.0.0",
+            port=8765,
+            open_browser=False,
+            block=True,
+        )
+
+
 def test_cli_review_resume_and_fresh_flags(tmp_path: Path) -> None:
     mock_state = _mock_review_state_with_findings(tmp_path, [])
 

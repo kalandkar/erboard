@@ -118,11 +118,15 @@ def test_archetype_resolution_and_profiles() -> None:
     assert unknown_profile.project_type == "unknown"
 
 
-def test_sanitize_project_name() -> None:
+def test_sanitize_project_name(tmp_path: Path) -> None:
     assert sanitize_project_name("my-repo") == "my-repo"
     assert sanitize_project_name("/path/to/my-repo") == "my-repo"
     assert sanitize_project_name("repo with spaces") == "repo_with_spaces"
     assert sanitize_project_name(None) == "engineering-review-board"
+
+    sub_dir = tmp_path / "custom-project"
+    sub_dir.mkdir()
+    assert sanitize_project_name(str(sub_dir)) == "custom-project"
 
 
 def test_html_dashboard_persistence_creates_directory_and_files(tmp_path: Path) -> None:

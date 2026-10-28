@@ -650,29 +650,32 @@ def _resolve_dashboard_target(repository_or_project: str) -> tuple[Path, str]:
     if candidate_path.is_dir() and (
         (candidate_path / "manifest.json").is_file() or list(candidate_path.glob("*_report_*.json"))
     ):
-        return candidate_path, sanitize_project_name(candidate_path.name)
+        return candidate_path, sanitize_project_name(candidate_path.resolve().name)
 
-    # 2. Check if name matches project slug in ~/.erb/reports/<slug>/
-    raw_slug = candidate_path.name if candidate_path.name else repository_or_project
-    slug = sanitize_project_name(raw_slug)
+    # 2. If it is a local directory, resolve its project name and check ~/.erb/reports/<repo_name>/
+    if candidate_path.is_dir():
+        repo_name = sanitize_project_name(candidate_path.resolve().name)
+        repo_reports_dir = get_project_reports_dir(repo_name)
+        if repo_reports_dir.is_dir() and (
+            (repo_reports_dir / "manifest.json").is_file()
+            or list(repo_reports_dir.glob("*_report_*.json"))
+        ):
+            return repo_reports_dir, repo_name
+
+    # 3. Check if name matches project slug in ~/.erb/reports/<slug>/
+    slug = sanitize_project_name(repository_or_project)
     reports_dir = get_project_reports_dir(slug)
     if reports_dir.is_dir() and (
         (reports_dir / "manifest.json").is_file() or list(reports_dir.glob("*_report_*.json"))
     ):
         return reports_dir, slug
 
-    # 3. Check resolved directory name on disk
-    resolved_path = candidate_path.resolve()
-    repo_name = sanitize_project_name(resolved_path.name)
-    repo_reports_dir = get_project_reports_dir(repo_name)
-    if repo_reports_dir.is_dir() and (
-        (repo_reports_dir / "manifest.json").is_file()
-        or list(repo_reports_dir.glob("*_report_*.json"))
-    ):
-        return repo_reports_dir, repo_name
+    # 4. Fallback for clear error messaging
+    if candidate_path.is_dir():
+        repo_name = sanitize_project_name(candidate_path.resolve().name)
+        return get_project_reports_dir(repo_name), repo_name
 
-    # Fallback to repo_reports_dir for clear error messaging
-    return repo_reports_dir, repo_name
+    return reports_dir, slug
 
 
 @app.command(name="dashboard")
