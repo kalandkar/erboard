@@ -5,6 +5,8 @@ from erb.reporting.html_dashboard import (
     DASHBOARD_UI_VERSION,
     ArchetypeProfile,
     get_project_reports_dir,
+    get_reports_root_dir,
+    list_available_projects,
     persist_html_dashboard,
     refresh_dashboard_ui,
     scan_reports_dir,
@@ -37,11 +39,10 @@ __all__ = [
     "ReviewReport",
     "ReviewStatistics",
     "get_project_reports_dir",
+    "get_reports_root_dir",
+    "list_available_projects",
     "persist_html_dashboard",
     "refresh_dashboard_ui",
     "run_dashboard_server",
     "scan_reports_dir",
 ]
-
-
-

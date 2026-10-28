@@ -641,18 +641,74 @@ def review(
         raise typer.Exit(code=1)
 
 
-def _resolve_dashboard_target(repository_or_project: str) -> tuple[Path, str]:
-    from erb.reporting.html_dashboard import get_project_reports_dir, sanitize_project_name
+def _resolve_dashboard_target(repository_or_project: str | None) -> tuple[Path, str]:
+    from erb.reporting.html_dashboard import (
+        get_project_reports_dir,
+        list_available_projects,
+        sanitize_project_name,
+    )
 
+    # 1. If not specified, list available projects from ~/.erb/reports/ interactively
+    if repository_or_project is None or repository_or_project.strip() == "":
+        projects = list_available_projects()
+        if not projects:
+            err_console = Console(stderr=True)
+            err_console.print(
+                "Error: No review reports found in ~/.erb/reports/. Run 'erb review <path>' first."
+            )
+            raise typer.Exit(code=2)
+
+        if len(projects) == 1:
+            chosen = projects[0]
+            console.print(
+                f"[bold cyan]==>[/] Opening reports for [bold green]{chosen['project_name']}[/]..."
+            )
+            return chosen["directory"], chosen["project_name"]
+
+        # Multiple projects: interactive numbered menu
+        console.print("\n[bold]Available project reports:[/]")
+        for idx, p in enumerate(projects, 1):
+            count = p["report_count"]
+            reports_str = f"{count} report" if count == 1 else f"{count} reports"
+            latest_str = f", latest: {p['latest_label']}" if p["latest_label"] else ""
+            details = f"({reports_str}{latest_str})"
+            console.print(f"  [bold cyan][{idx}][/] [bold]{p['project_name']}[/] [dim]{details}[/]")
+        console.print()
+
+        choice_idx = 1
+        try:
+            choice = typer.prompt(
+                f"Select project [1-{len(projects)}]",
+                default="1",
+            ).strip()
+            if choice.isdigit() and 1 <= int(choice) <= len(projects):
+                choice_idx = int(choice)
+            else:
+                matched = [p for p in projects if p["project_name"].lower() == choice.lower()]
+                if matched:
+                    return matched[0]["directory"], matched[0]["project_name"]
+                console.print(f"[yellow]Invalid selection '{choice}', defaulting to [1].[/]")
+                choice_idx = 1
+        except (KeyboardInterrupt, EOFError):
+            console.print("\nCancelled.")
+            raise typer.Exit(code=130) from None
+
+        chosen = projects[choice_idx - 1]
+        console.print(
+            f"[bold cyan]==>[/] Opening reports for [bold green]{chosen['project_name']}[/]..."
+        )
+        return chosen["directory"], chosen["project_name"]
+
+    # 2. Path or slug was explicitly provided:
     candidate_path = Path(repository_or_project)
 
-    # 1. Direct directory with manifest or report files
+    # Direct directory with manifest or report files
     if candidate_path.is_dir() and (
         (candidate_path / "manifest.json").is_file() or list(candidate_path.glob("*_report_*.json"))
     ):
         return candidate_path, sanitize_project_name(candidate_path.resolve().name)
 
-    # 2. If it is a local directory, resolve its project name and check ~/.erb/reports/<repo_name>/
+    # If it is a local directory, resolve its project name and check ~/.erb/reports/<repo_name>/
     if candidate_path.is_dir():
         repo_name = sanitize_project_name(candidate_path.resolve().name)
         repo_reports_dir = get_project_reports_dir(repo_name)
@@ -662,7 +718,7 @@ def _resolve_dashboard_target(repository_or_project: str) -> tuple[Path, str]:
         ):
             return repo_reports_dir, repo_name
 
-    # 3. Check if name matches project slug in ~/.erb/reports/<slug>/
+    # Check if name matches project slug in ~/.erb/reports/<slug>/
     slug = sanitize_project_name(repository_or_project)
     reports_dir = get_project_reports_dir(slug)
     if reports_dir.is_dir() and (
@@ -670,7 +726,7 @@ def _resolve_dashboard_target(repository_or_project: str) -> tuple[Path, str]:
     ):
         return reports_dir, slug
 
-    # 4. Fallback for clear error messaging
+    # Fallback for clear error messaging
     if candidate_path.is_dir():
         repo_name = sanitize_project_name(candidate_path.resolve().name)
         return get_project_reports_dir(repo_name), repo_name
@@ -680,9 +736,12 @@ def _resolve_dashboard_target(repository_or_project: str) -> tuple[Path, str]:
 
 @app.command(name="dashboard")
 def dashboard(
-    repository_or_project: str = typer.Argument(
-        ".",
-        help="Repository directory or project name in ~/.erb/reports/.",
+    repository_or_project: str | None = typer.Argument(
+        None,
+        help=(
+            "Repository directory or project name. "
+            "Omit to choose interactively from available reports."
+        ),
     ),
     refresh_ui: bool = typer.Option(
         False,
@@ -745,9 +804,12 @@ def dashboard(
 
 @app.command(name="reports")
 def reports(
-    repository_or_project: str = typer.Argument(
-        ".",
-        help="Repository directory or project name in ~/.erb/reports/.",
+    repository_or_project: str | None = typer.Argument(
+        None,
+        help=(
+            "Repository directory or project name. "
+            "Omit to choose interactively from available reports."
+        ),
     ),
     refresh_ui: bool = typer.Option(
         False,

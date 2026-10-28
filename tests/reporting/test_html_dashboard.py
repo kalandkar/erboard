@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from typer.testing import CliRunner
 
 from erb.cli import app
@@ -23,6 +24,8 @@ from erb.reporting import (
 )
 from erb.reporting.html_dashboard import (
     get_archetype_profile,
+    get_reports_root_dir,
+    list_available_projects,
     resolve_primary_project_type,
     sanitize_project_name,
 )
@@ -955,4 +958,45 @@ def test_html_dashboard_templates_contain_phase4_delta_comparator_and_triage(
     assert ".findings-compact-table" in css_content
 
 
+def test_list_available_projects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    reports_root = tmp_path / ".erb" / "reports"
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
 
+    assert get_reports_root_dir() == reports_root
+    # Empty initially
+    assert list_available_projects() == []
+
+    # Project 1: alpha-service
+    p1 = reports_root / "alpha-service"
+    p1.mkdir(parents=True)
+    (p1 / "manifest.json").write_text(
+        json.dumps(
+            {
+                "project_name": "alpha-service",
+                "reports": [{"label": "20-10-2026 10:00:00", "filename": "rep1.json"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (p1 / "alpha-service_report_20102026_100000.json").write_text("{}", encoding="utf-8")
+
+    # Project 2: beta-tool
+    p2 = reports_root / "beta-tool"
+    p2.mkdir(parents=True)
+    (p2 / "manifest.json").write_text(
+        json.dumps(
+            {
+                "project_name": "beta-tool",
+                "reports": [{"label": "25-10-2026 12:00:00", "filename": "rep2.json"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (p2 / "beta-tool_report_25102026_120000.json").write_text("{}", encoding="utf-8")
+
+    projects = list_available_projects()
+    assert len(projects) == 2
+    # Verify sorted latest first
+    names = [p["project_name"] for p in projects]
+    assert "alpha-service" in names
+    assert "beta-tool" in names

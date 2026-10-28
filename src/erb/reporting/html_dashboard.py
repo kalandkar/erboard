@@ -200,15 +200,83 @@ def sanitize_project_name(name: str | None) -> str:
     return sanitized or "engineering-review-board"
 
 
+def get_reports_root_dir(base_dir: Path | None = None) -> Path:
+    """Get the root reports directory ~/.erb/reports/."""
+    if base_dir is not None:
+        return base_dir
+    if "ERB_HOME" in os.environ:
+        return Path(os.environ["ERB_HOME"]) / ".erb" / "reports"
+    return Path.home() / ".erb" / "reports"
+
+
 def get_project_reports_dir(project_name: str, base_dir: Path | None = None) -> Path:
     """Get the per-project report directory under ~/.erb/reports/<project-name>/."""
-    if base_dir is not None:
-        root = base_dir
-    elif "ERB_HOME" in os.environ:
-        root = Path(os.environ["ERB_HOME"]) / ".erb" / "reports"
-    else:
-        root = Path.home() / ".erb" / "reports"
+    root = get_reports_root_dir(base_dir=base_dir)
     return root / sanitize_project_name(project_name)
+
+
+def list_available_projects(base_dir: Path | None = None) -> list[dict[str, Any]]:
+    """List all projects in ~/.erb/reports/ that have review reports available."""
+    root = get_reports_root_dir(base_dir=base_dir)
+    if not root.is_dir():
+        return []
+
+    projects: list[dict[str, Any]] = []
+    for item in root.iterdir():
+        if not item.is_dir():
+            continue
+        # Skip temporary test folders if any
+        if item.name.startswith(("test_cli_", "test_ci_", "test_runner_", "test_progress_")):
+            continue
+
+        has_manifest = (item / "manifest.json").is_file()
+        report_files = list(item.glob("*_report_*.json"))
+        if not (has_manifest or report_files):
+            continue
+
+        reports: list[dict[str, Any]] = []
+        project_name = item.name
+        latest_label = ""
+
+        if has_manifest:
+            try:
+                manifest_data = json.loads((item / "manifest.json").read_text(encoding="utf-8"))
+                reports = manifest_data.get("reports", [])
+                project_name = manifest_data.get("project_name", item.name)
+            except Exception:
+                reports = []
+
+        if not reports and report_files:
+            data = scan_reports_dir(item, project_name=item.name)
+            reports = data.get("reports", [])
+
+        if reports:
+            latest_label = reports[0].get("label", "")
+            try:
+                newest_file = max(
+                    item.glob("*_report_*.json"), key=lambda f: f.stat().st_mtime, default=item
+                )
+                sort_timestamp = newest_file.stat().st_mtime
+            except OSError:
+                sort_timestamp = item.stat().st_mtime
+        else:
+            try:
+                sort_timestamp = item.stat().st_mtime
+            except OSError:
+                sort_timestamp = 0.0
+
+        projects.append(
+            {
+                "project_name": project_name,
+                "directory": item,
+                "report_count": len(reports),
+                "latest_label": latest_label,
+                "sort_timestamp": sort_timestamp,
+            }
+        )
+
+    projects.sort(key=lambda p: p["sort_timestamp"], reverse=True)
+    return projects
 
 
 REPORT_FILENAME_REGEX = re.compile(

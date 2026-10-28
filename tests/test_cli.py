@@ -1399,6 +1399,106 @@ def test_cli_reports_dot_and_slug_resolution(
         )
 
 
+def test_cli_dashboard_interactive_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    erb_reports = tmp_path / ".erb" / "reports"
+    erb_reports_dir = erb_reports / "engineering-review-board"
+    erb_reports_dir.mkdir(parents=True)
+    (erb_reports_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "project_name": "engineering-review-board",
+                "reports": [{"label": "24-10-2026 16:53:14", "filename": "rep1.json"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (erb_reports_dir / "engineering-review-board_report_24102026_165314.json").write_text(
+        "{}", encoding="utf-8"
+    )
+
+    job_reports_dir = erb_reports / "ai-job-search-assistant"
+    job_reports_dir.mkdir(parents=True)
+    (job_reports_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "project_name": "ai-job-search-assistant",
+                "reports": [{"label": "28-10-2026 15:11:15", "filename": "rep2.json"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (job_reports_dir / "ai-job-search-assistant_report_28102026_151115.json").write_text(
+        "{}", encoding="utf-8"
+    )
+
+    # 1. Select project 1 interactively
+    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+        result = runner.invoke(app, ["dashboard", "--serve", "--no-open"], input="1\n")
+        assert result.exit_code == 0
+        assert "Available project reports:" in result.output
+        mock_server.assert_called_once_with(
+            job_reports_dir,
+            host="0.0.0.0",
+            port=8765,
+            open_browser=False,
+            block=True,
+        )
+
+    # 2. Select project 2 interactively
+    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+        result = runner.invoke(app, ["dashboard", "--serve", "--no-open"], input="2\n")
+        assert result.exit_code == 0
+        mock_server.assert_called_once_with(
+            erb_reports_dir,
+            host="0.0.0.0",
+            port=8765,
+            open_browser=False,
+            block=True,
+        )
+
+
+def test_cli_dashboard_no_projects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    result = runner.invoke(app, ["dashboard", "--no-serve"])
+    assert result.exit_code == 2
+    assert "No review reports found in" in result.output
+
+
+def test_cli_dashboard_single_project_auto_selects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    p = tmp_path / ".erb" / "reports" / "my-only-project"
+    p.mkdir(parents=True)
+    (p / "manifest.json").write_text(
+        json.dumps(
+            {
+                "project_name": "my-only-project",
+                "reports": [{"label": "28-10-2026 15:11:15", "filename": "rep.json"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+        result = runner.invoke(app, ["dashboard", "--serve", "--no-open"])
+        assert result.exit_code == 0
+        assert "Opening reports for my-only-project" in result.output
+        mock_server.assert_called_once_with(
+            p,
+            host="0.0.0.0",
+            port=8765,
+            open_browser=False,
+            block=True,
+        )
+
+
 def test_cli_review_resume_and_fresh_flags(tmp_path: Path) -> None:
     mock_state = _mock_review_state_with_findings(tmp_path, [])
 
