@@ -1521,3 +1521,9 @@ def test_cli_configure_alias(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert env_file.is_file()
     content = env_file.read_text(encoding="utf-8")
     assert "ERB_OPENROUTER_API_KEY=openrouter-key" in content
+
+
+def test_rich_help_suggestion_style() -> None:
+    import typer.rich_utils
+
+    assert "[white]'{command_path} {help_option}'[/]" in typer.rich_utils.RICH_HELP

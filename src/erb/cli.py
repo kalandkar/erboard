@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import typer
+import typer.rich_utils
 from rich.console import Console
 from rich.json import JSON
 
@@ -33,6 +34,9 @@ from erb.review.dependencies import AgentDependencyResolver
 from erb.review.profile_resolver import ReviewProfileResolver
 from erb.review.profiles import ReviewProfile
 from erb.review.skip import parse_skip_agents, validate_skip_agents
+
+# Ensure help suggestion command text is clearly visible (white/grey) instead of dark blue
+typer.rich_utils.RICH_HELP = "Try [white]'{command_path} {help_option}'[/] for help."
 
 app = typer.Typer(
     name="erb",
