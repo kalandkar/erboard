@@ -49,56 +49,118 @@ Terminal Display or Machine-Readable JSON
 
 ## Installation
 
-### Prerequisites
+ERB can be installed globally as a standalone CLI tool or set up locally for development.
 
-- **Python**: `>=3.13`
-- **uv**: Recommended package and project manager ([astral.sh/uv](https://astral.sh/uv))
+### Option A: One-Line Installer (Recommended)
 
-### Setup
-
-Clone the repository and install dependencies:
+Install ERB globally with a single command on Linux, macOS, or WSL:
 
 ```bash
-git clone https://github.com/your-org/engineering-review-board.git
+curl -fsSL https://raw.githubusercontent.com/kaustubh-26/engineering-review-board/main/install.sh | bash
+```
+
+The installer automatically detects `uv`, `pipx`, or standard Python `>= 3.13`, installs the standalone executable to `~/.local/bin/erb`, and prompts to configure your credentials.
+
+### Option B: Global Install via `uv tool` or `pipx`
+
+```bash
+# Using uv (fastest)
+uv tool install engineering-review-board
+
+# Or directly from GitHub
+uv tool install git+https://github.com/kaustubh-26/engineering-review-board.git
+
+# Using pipx
+pipx install engineering-review-board
+```
+
+### Option C: Local Repository Setup (Development)
+
+```bash
+git clone https://github.com/kaustubh-26/engineering-review-board.git
 cd engineering-review-board
 uv sync
 ```
 
-Verify that the CLI is functional:
+### Uninstallation
+
+To cleanly remove ERB from your system:
 
 ```bash
-uv run erb hello
-uv run erb version
+# One-line uninstaller (handles uv tool, pipx, standalone venv, and binary cleanup)
+curl -fsSL https://raw.githubusercontent.com/kaustubh-26/engineering-review-board/main/uninstall.sh | bash
+
+# From cloned repository
+./uninstall.sh
+
+# Complete wipe (removes binary + ~/.erb credentials, config, and reports)
+./uninstall.sh --purge
+
+# Or using package managers directly
+uv tool uninstall engineering-review-board
+# or: pipx uninstall engineering-review-board
+```
+
+---
+
+## Configuration & Layered Environment Resolution
+
+ERB resolves configuration with a 3-tier precedence hierarchy:
+
+```text
+1. Shell Process Environment (Highest priority: export ERB_GEMINI_API_KEY=...)
+       ↓
+2. Target Repository .env (<target-repo>/.erb/.env or <target-repo>/.env)
+       ↓
+3. Global User Configuration (~/.erb/.env, configured via 'erb setup')
+```
+
+### Interactive Setup (`erb setup`)
+
+Run the interactive setup wizard to configure your default LLM provider, API keys, and models. Settings are saved to `~/.erb/.env`:
+
+```bash
+erb setup
+```
+
+You can also run setup non-interactively in scripts or CI:
+
+```bash
+erb setup --provider gemini --api-key "$GEMINI_API_KEY" --non-interactive
 ```
 
 ---
 
 ## Quick Start
 
-1. **Configure your provider API key** (Google Gemini is the default provider):
+Once installed globally, you can run `erb` from any directory without `uv run`:
+
+1. **Configure credentials** (if you haven't already):
 
    ```bash
+   erb setup
+   # Or export in your shell:
    export ERB_GEMINI_API_KEY="your-gemini-api-key"
    ```
 
-   *(Alternatively, create a `.env` file in the repository root containing `ERB_GEMINI_API_KEY=your-gemini-api-key`)*
-
-2. **Run a basic review on the current repository**:
+2. **Run a review on any repository or directory**:
 
    ```bash
-   uv run erb review .
+   erb review .
+   # Or review any specific path:
+   erb review /path/to/my-project
    ```
 
 3. **Run a focused quality review**:
 
    ```bash
-   uv run erb review . --profile quality
+   erb review . --profile quality
    ```
 
-4. **Run a security review and fail CI if high or critical issues are found**:
+4. **Run a security review with CI quality gates**:
 
    ```bash
-   uv run erb review . --profile security --fail-on high
+   erb review . --profile security --fail-on high
    ```
 
 ---

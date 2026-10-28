@@ -13,7 +13,8 @@ def create_llm_provider(
     if config.provider == LLMProviderName.GEMINI:
         if not config.api_key:
             raise ValueError(
-                "ERB_GEMINI_API_KEY is required when using Gemini.",
+                "ERB_GEMINI_API_KEY is required when using Gemini. "
+                "Set it via environment variable, in ~/.erb/.env, or run 'erb setup'.",
             )
 
         return GeminiProvider(
@@ -27,7 +28,8 @@ def create_llm_provider(
     if config.provider == LLMProviderName.OPENROUTER:
         if not config.api_key:
             raise ValueError(
-                "ERB_OPENROUTER_API_KEY is required when using OpenRouter.",
+                "ERB_OPENROUTER_API_KEY is required when using OpenRouter. "
+                "Set it via environment variable, in ~/.erb/.env, or run 'erb setup'.",
             )
 
         return OpenRouterProvider(

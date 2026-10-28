@@ -1266,22 +1266,24 @@ def test_cli_dashboard_refresh_ui_without_serving(tmp_path: Path) -> None:
     reports_dir.mkdir()
     report_file = reports_dir / "myproject_report_25102026_120000.json"
     report_file.write_text(
-        json.dumps({
-            "repository": "myproject",
-            "project_types": ["service"],
-            "findings": [],
-            "themes": [],
-            "statistics": {
-                "agents_executed": 1,
-                "raw_findings": 0,
-                "consolidated_findings": 0,
-                "themes": 0,
-                "total_tokens": 100,
-                "prompt_tokens": 50,
-                "completion_tokens": 50,
-            },
-            "duration_seconds": 1.2,
-        }),
+        json.dumps(
+            {
+                "repository": "myproject",
+                "project_types": ["service"],
+                "findings": [],
+                "themes": [],
+                "statistics": {
+                    "agents_executed": 1,
+                    "raw_findings": 0,
+                    "consolidated_findings": 0,
+                    "themes": 0,
+                    "total_tokens": 100,
+                    "prompt_tokens": 50,
+                    "completion_tokens": 50,
+                },
+                "duration_seconds": 1.2,
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -1410,4 +1412,112 @@ def test_cli_review_fail_fast_flag(tmp_path: Path) -> None:
         assert mock_runner_cls.call_args.kwargs["fail_fast"] is True
 
 
+def test_cli_setup_non_interactive_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
 
+    result = runner.invoke(
+        app,
+        [
+            "setup",
+            "--provider",
+            "gemini",
+            "--api-key",
+            "my-secret-gemini-key",
+            "--model",
+            "gemini-custom",
+            "--non-interactive",
+        ],
+    )
+    assert result.exit_code == 0
+    assert "Configuration saved" in result.output
+
+    env_file = tmp_path / ".erb" / ".env"
+    assert env_file.is_file()
+    content = env_file.read_text(encoding="utf-8")
+    assert "ERB_GEMINI_API_KEY=my-secret-gemini-key" in content
+    assert "ERB_LLM_MODEL=gemini-custom" in content
+
+
+def test_cli_setup_non_interactive_missing_api_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    result = runner.invoke(
+        app,
+        [
+            "setup",
+            "--provider",
+            "gemini",
+            "--non-interactive",
+        ],
+    )
+    assert result.exit_code == 2
+    assert "--api-key is required in non-interactive mode" in result.output
+
+
+def test_cli_setup_non_interactive_invalid_provider(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    result = runner.invoke(
+        app,
+        [
+            "setup",
+            "--provider",
+            "unsupported-provider",
+            "--api-key",
+            "key",
+            "--non-interactive",
+        ],
+    )
+    assert result.exit_code == 2
+    assert "Invalid provider" in result.output
+
+
+def test_cli_setup_interactive_simulated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    # Simulated input:
+    # 1. Select provider: "1" (gemini)
+    # 2. Enter API key: "interactive-gemini-key"
+    # 3. Model override: press Enter (accepts default)
+    simulated_input = "1\ninteractive-gemini-key\n\n"
+
+    result = runner.invoke(
+        app,
+        ["setup"],
+        input=simulated_input,
+    )
+    assert result.exit_code == 0
+    assert "Configuration successfully saved" in result.output
+
+    env_file = tmp_path / ".erb" / ".env"
+    assert env_file.is_file()
+    content = env_file.read_text(encoding="utf-8")
+    assert "ERB_GEMINI_API_KEY=interactive-gemini-key" in content
+
+
+def test_cli_configure_alias(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    result = runner.invoke(
+        app,
+        [
+            "configure",
+            "--provider",
+            "openrouter",
+            "--api-key",
+            "openrouter-key",
+            "--non-interactive",
+        ],
+    )
+    assert result.exit_code == 0
+    assert "Configuration saved" in result.output
+
+    env_file = tmp_path / ".erb" / ".env"
+    assert env_file.is_file()
+    content = env_file.read_text(encoding="utf-8")
+    assert "ERB_OPENROUTER_API_KEY=openrouter-key" in content

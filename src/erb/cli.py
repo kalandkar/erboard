@@ -125,6 +125,179 @@ def hello() -> None:
     )
 
 
+@app.command(name="setup")
+def setup(
+    provider: str | None = typer.Option(
+        None,
+        "--provider",
+        "-p",
+        help="LLM provider to configure (gemini, openrouter, ollama).",
+    ),
+    api_key: str | None = typer.Option(
+        None,
+        "--api-key",
+        "-k",
+        help="API key for the selected provider.",
+    ),
+    model: str | None = typer.Option(
+        None,
+        "--model",
+        "-m",
+        help="Model name override.",
+    ),
+    non_interactive: bool = typer.Option(
+        False,
+        "--non-interactive",
+        help="Run without interactive prompts (requires flags for missing values).",
+    ),
+) -> None:
+    """Interactively configure ~/.erb/.env with provider credentials and defaults."""
+    from erb.llm.defaults import DEFAULT_MODELS
+    from erb.llm.settings import get_global_env_path, save_global_env_vars
+
+    env_path = get_global_env_path()
+
+    if non_interactive:
+        chosen_provider = (provider or "gemini").lower()
+        if chosen_provider not in ("gemini", "openrouter", "ollama"):
+            err_console = Console(stderr=True)
+            err_console.print(
+                f"Error: Invalid provider '{chosen_provider}'. "
+                "Choose gemini, openrouter, or ollama."
+            )
+            raise typer.Exit(code=2)
+
+        to_save: dict[str, str] = {}
+        if chosen_provider in ("gemini", "openrouter"):
+            if not api_key:
+                err_console = Console(stderr=True)
+                err_console.print(
+                    f"Error: --api-key is required in non-interactive mode for {chosen_provider}."
+                )
+                raise typer.Exit(code=2)
+            key_var = (
+                "ERB_GEMINI_API_KEY" if chosen_provider == "gemini" else "ERB_OPENROUTER_API_KEY"
+            )
+            to_save[key_var] = api_key
+
+        model_to_use = model or DEFAULT_MODELS[LLMProviderName(chosen_provider)]
+        if chosen_provider == "gemini":
+            to_save["ERB_LLM_MODEL"] = model_to_use
+        elif chosen_provider == "openrouter":
+            to_save["ERB_OPENROUTER_MODEL"] = model_to_use
+        elif chosen_provider == "ollama":
+            to_save["ERB_OLLAMA_MODEL"] = model_to_use
+
+        save_global_env_vars(to_save)
+        console.print(f"Configuration saved to {env_path}")
+        return
+
+    try:
+        console.print(
+            "\n[bold cyan]============================================================[/bold cyan]"
+        )
+        console.print("[bold cyan]         Engineering Review Board (ERB) Setup[/bold cyan]")
+        console.print(
+            "[bold cyan]============================================================[/bold cyan]"
+        )
+        console.print(f"Global configuration: [bold]{env_path}[/bold]\n")
+
+        default_prov = (provider or "gemini").lower()
+        console.print("Supported Providers:")
+        console.print("  [bold]1. gemini[/bold]      (Google Gemini - Recommended)")
+        console.print("  [bold]2. openrouter[/bold]  (OpenRouter - Multi-provider)")
+        console.print("  [bold]3. ollama[/bold]      (Local Ollama - Offline/Private)\n")
+
+        prov_input = typer.prompt(
+            "Select provider [gemini/openrouter/ollama]",
+            default=default_prov,
+        )
+        prov_cleaned = prov_input.strip().lower()
+        if prov_cleaned in ("1", "gemini"):
+            prov = "gemini"
+        elif prov_cleaned in ("2", "openrouter"):
+            prov = "openrouter"
+        elif prov_cleaned in ("3", "ollama"):
+            prov = "ollama"
+        else:
+            prov = prov_cleaned
+
+        if prov not in ("gemini", "openrouter", "ollama"):
+            err_console = Console(stderr=True)
+            err_console.print(f"Error: Unknown provider '{prov}'.")
+            raise typer.Exit(code=2)
+
+        to_save = {}
+
+        if prov == "gemini":
+            key_val = api_key
+            if not key_val:
+                key_val = typer.prompt(
+                    "Enter Google Gemini API key (from https://aistudio.google.com)",
+                    hide_input=True,
+                    default="",
+                )
+            if key_val.strip():
+                to_save["ERB_GEMINI_API_KEY"] = key_val.strip()
+
+        elif prov == "openrouter":
+            key_val = api_key
+            if not key_val:
+                key_val = typer.prompt(
+                    "Enter OpenRouter API key (from https://openrouter.ai/keys)",
+                    hide_input=True,
+                    default="",
+                )
+            if key_val.strip():
+                to_save["ERB_OPENROUTER_API_KEY"] = key_val.strip()
+
+        default_model = DEFAULT_MODELS[LLMProviderName(prov)]
+        model_input = model
+        if model_input is None:
+            model_prompt = typer.prompt(
+                f"Default model for {prov}",
+                default=default_model,
+            )
+            model_input = model_prompt.strip() or default_model
+
+        if prov == "gemini":
+            to_save["ERB_LLM_MODEL"] = model_input
+        elif prov == "openrouter":
+            to_save["ERB_OPENROUTER_MODEL"] = model_input
+        elif prov == "ollama":
+            to_save["ERB_OLLAMA_MODEL"] = model_input
+
+        save_global_env_vars(to_save)
+        console.print(f"\n[green]✓ Configuration successfully saved to {env_path}[/green]")
+        console.print("\nYou're all set! Run your first review with:")
+        console.print("  [bold]erb review .[/bold]\n")
+    except EOFError:
+        err_console = Console(stderr=True)
+        err_console.print(
+            "Error: Non-interactive environment detected. Run with --non-interactive "
+            "and provide --provider, --api-key, and --model."
+        )
+        raise typer.Exit(code=2) from None
+    except KeyboardInterrupt:
+        raise typer.Exit(code=130) from None
+
+
+@app.command(name="configure", hidden=True)
+def configure(
+    provider: str | None = typer.Option(None, "--provider", "-p"),
+    api_key: str | None = typer.Option(None, "--api-key", "-k"),
+    model: str | None = typer.Option(None, "--model", "-m"),
+    non_interactive: bool = typer.Option(False, "--non-interactive"),
+) -> None:
+    """Alias for erb setup."""
+    setup(
+        provider=provider,
+        api_key=api_key,
+        model=model,
+        non_interactive=non_interactive,
+    )
+
+
 @app.command()
 def analyze(
     repository: Path = REPOSITORY_ARGUMENT,
@@ -299,7 +472,6 @@ def review(
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
 
-
     try:
         intelligence = RepositoryAnalyzer(
             review_config.repository,
@@ -311,6 +483,17 @@ def review(
         )
 
         config = review_config.build_llm_config()
+        if (
+            config.provider in (LLMProviderName.GEMINI, LLMProviderName.OPENROUTER)
+            and not config.api_key
+            and sys.stdin.isatty()
+            and sys.stdout.isatty()
+            and "PYTEST_CURRENT_TEST" not in os.environ
+        ):
+            from erb.llm.settings import prompt_and_save_api_key
+
+            config = prompt_and_save_api_key(config)
+
         provider_instance = create_llm_provider(config)
 
         registry = create_default_agent_registry(
@@ -345,12 +528,14 @@ def review(
 
         repo_name = Path(review_config.repository).resolve().name
         from erb.reporting.html_dashboard import sanitize_project_name
+
         proj_name = sanitize_project_name(
             intelligence.repository_name if intelligence else repo_name
         )
 
         if fresh:
             from erb.review.checkpoint import delete_checkpoint
+
             delete_checkpoint(proj_name)
 
         progress_reporter = CLIProgressReporter() if review_config.progress else None
@@ -459,8 +644,7 @@ def _resolve_dashboard_target(repository_or_project: str) -> tuple[Path, str]:
 
     # 1. Direct directory with manifest or report files
     if candidate_path.is_dir() and (
-        (candidate_path / "manifest.json").is_file()
-        or list(candidate_path.glob("*_report_*.json"))
+        (candidate_path / "manifest.json").is_file() or list(candidate_path.glob("*_report_*.json"))
     ):
         return candidate_path, sanitize_project_name(candidate_path.name)
 
@@ -469,8 +653,7 @@ def _resolve_dashboard_target(repository_or_project: str) -> tuple[Path, str]:
     slug = sanitize_project_name(raw_slug)
     reports_dir = get_project_reports_dir(slug)
     if reports_dir.is_dir() and (
-        (reports_dir / "manifest.json").is_file()
-        or list(reports_dir.glob("*_report_*.json"))
+        (reports_dir / "manifest.json").is_file() or list(reports_dir.glob("*_report_*.json"))
     ):
         return reports_dir, slug
 
@@ -598,4 +781,3 @@ def reports(
 
 if __name__ == "__main__":
     app()
-

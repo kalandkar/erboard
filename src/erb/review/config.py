@@ -189,8 +189,14 @@ def resolve_review_config(
         else:
             profiles_input = [profile]
 
+    repo_path = Path(repository)
+    if repo_path.is_dir():
+        from erb.llm.settings import load_layered_env
+
+        load_layered_env(repo_path)
+
     return ReviewConfig(
-        repository=Path(repository),
+        repository=repo_path,
         provider=selected_provider,
         model=model,
         profiles=profiles_input if profiles_input is not None else [ReviewProfile.AUTO],
@@ -204,4 +210,3 @@ def resolve_review_config(
         serve=serve,
         refresh_ui=refresh_ui,
     )
-

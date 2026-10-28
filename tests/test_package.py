@@ -141,3 +141,117 @@ def test_installed_cli_invalid_repo_path_fails() -> None:
     )
     assert res.returncode == 2
     assert "does not exist" in res.stderr or "Error" in res.stderr
+
+
+def test_dashboard_templates_packaged() -> None:
+    """Verify reporting templates package and assets exist and are packaged."""
+    root = _get_project_root()
+    pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+
+    setuptools_cfg = pyproject.get("tool", {}).get("setuptools", {})
+    assert setuptools_cfg.get("include-package-data") is True
+    pkg_data = setuptools_cfg.get("package-data", {})
+    assert "erb.reporting.templates" in pkg_data
+    assert set(pkg_data["erb.reporting.templates"]) == {"*.html", "*.js", "*.css"}
+
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    assert (templates_dir / "__init__.py").is_file()
+    assert (templates_dir / "report.html").is_file()
+    assert (templates_dir / "main.js").is_file()
+    assert (templates_dir / "style.css").is_file()
+
+
+def test_install_and_uninstall_scripts_executable_and_valid_syntax() -> None:
+    """Verify that install.sh and uninstall.sh exist, are executable, and pass bash -n."""
+    import os
+
+    root = _get_project_root()
+    for script_name in ("install.sh", "uninstall.sh"):
+        script_path = root / script_name
+        assert script_path.is_file(), f"{script_name} must exist"
+        assert os.access(script_path, os.X_OK), f"{script_name} must have executable permissions"
+
+        res = subprocess.run(
+            ["bash", "-n", str(script_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, f"bash -n {script_name} failed: {res.stderr}"
+
+
+def test_uninstall_script_purge_cleans_mock_installation(tmp_path: Path) -> None:
+    """Verify uninstall.sh --purge cleanly removes standalone venv, binary, and ~/.erb."""
+    import os
+
+    root = _get_project_root()
+    uninstall_script = root / "uninstall.sh"
+
+    mock_home = tmp_path / "home"
+    mock_home.mkdir(parents=True, exist_ok=True)
+
+    mock_venv = mock_home / ".local" / "share" / "erb"
+    mock_venv.mkdir(parents=True, exist_ok=True)
+    (mock_venv / "dummy_venv_file").write_text("venv", encoding="utf-8")
+
+    mock_bin_dir = mock_home / ".local" / "bin"
+    mock_bin_dir.mkdir(parents=True, exist_ok=True)
+    mock_binary = mock_bin_dir / "erb"
+    mock_binary.write_text("#!/bin/sh\necho erb", encoding="utf-8")
+
+    mock_erb = mock_home / ".erb"
+    mock_reports = mock_erb / "reports" / "my_project"
+    mock_reports.mkdir(parents=True, exist_ok=True)
+    (mock_erb / ".env").write_text("ERB_GEMINI_API_KEY=test\n", encoding="utf-8")
+    (mock_erb / "agent_config.json").write_text("{}", encoding="utf-8")
+    (mock_reports / "manifest.json").write_text("{}", encoding="utf-8")
+
+    env = {**os.environ, "HOME": str(mock_home)}
+
+    res = subprocess.run(
+        [str(uninstall_script), "--purge"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, f"uninstall.sh failed: {res.stderr}\n{res.stdout}"
+    assert "Purging all ERB configuration" in res.stdout or "uninstallation complete" in res.stdout
+
+    assert not mock_venv.exists()
+    assert not mock_binary.exists()
+    assert not mock_erb.exists()
+
+
+def test_uninstall_script_keep_data_preserves_erb_directory(tmp_path: Path) -> None:
+    """Verify uninstall.sh --keep-data removes binary but keeps ~/.erb intact."""
+    import os
+
+    root = _get_project_root()
+    uninstall_script = root / "uninstall.sh"
+
+    mock_home = tmp_path / "home"
+    mock_home.mkdir(parents=True, exist_ok=True)
+
+    mock_bin_dir = mock_home / ".local" / "bin"
+    mock_bin_dir.mkdir(parents=True, exist_ok=True)
+    mock_binary = mock_bin_dir / "erb"
+    mock_binary.write_text("#!/bin/sh\necho erb", encoding="utf-8")
+
+    mock_erb = mock_home / ".erb"
+    mock_erb.mkdir(parents=True, exist_ok=True)
+    (mock_erb / ".env").write_text("ERB_GEMINI_API_KEY=test\n", encoding="utf-8")
+
+    env = {**os.environ, "HOME": str(mock_home)}
+
+    res = subprocess.run(
+        [str(uninstall_script), "--keep-data"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0
+    assert not mock_binary.exists()
+    assert mock_erb.is_dir()
+    assert (mock_erb / ".env").is_file()

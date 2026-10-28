@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# ============================================================================
+#  install.sh — One-line installer for Engineering Review Board (ERB)
+#  Usage: curl -fsSL https://raw.githubusercontent.com/kaustubh-26/engineering-review-board/main/install.sh | bash
+# ============================================================================
+set -euo pipefail
+
+# ---- Configuration ---------------------------------------------------------
+REPO_URL="https://github.com/kaustubh-26/engineering-review-board"
+PACKAGE_NAME="engineering-review-board"
+BIN_DIR="$HOME/.local/bin"
+ERB_HOME="$HOME/.erb"
+# ----------------------------------------------------------------------------
+
+# ---- Parse Options ---------------------------------------------------------
+EDITABLE=0
+for arg in "$@"; do
+    case "$arg" in
+        -e|--editable)
+            EDITABLE=1
+            ;;
+        -h|--help)
+            echo "Usage: ./install.sh [OPTIONS]"
+            echo ""
+            echo "Install Engineering Review Board (ERB) globally as a standalone CLI tool."
+            echo ""
+            echo "Options:"
+            echo "  -e, --editable    Install in editable mode (uv tool install --editable)"
+            echo "  -h, --help        Show this help message and exit"
+            exit 0
+            ;;
+    esac
+done
+# ----------------------------------------------------------------------------
+
+# ---- Colors ----------------------------------------------------------------
+if [[ -t 1 ]]; then
+    BOLD=$'\033[1m'; DIM=$'\033[2m'
+    RED=$'\033[31m'; GREEN=$'\033[32m'
+    YELLOW=$'\033[33m'; CYAN=$'\033[36m'
+    RESET=$'\033[0m'
+else
+    BOLD=""; DIM=""; RED=""; GREEN=""; YELLOW=""; CYAN=""; RESET=""
+fi
+
+error()   { printf '%s✗%s   %s\n' "$RED"   "$RESET" "$*" >&2; }
+info()    { printf '%s==>%s %s\n' "$CYAN"  "$RESET" "$*"; }
+ok()      { printf '%s✓%s   %s\n' "$GREEN" "$RESET" "$*"; }
+warn()    { printf '%s!%s   %s\n' "$YELLOW" "$RESET" "$*"; }
+die()     { error "$*"; exit 1; }
+
+# ---- Platform detection ----------------------------------------------------
+PLATFORM="$(uname -ms)"
+OS=""
+ARCH=""
+
+case "$PLATFORM" in
+    'Linux x86_64')  OS=linux;  ARCH=x86_64 ;;
+    'Linux aarch64'|'Linux arm64') OS=linux; ARCH=aarch64 ;;
+    'Darwin x86_64') OS=macos;  ARCH=x86_64 ;;
+    'Darwin arm64')  OS=macos;  ARCH=aarch64 ;;
+    MINGW64*|MSYS_NT*|CYGWIN*)
+        OS=windows
+        ARCH=x86_64
+        ;;
+    *) die "Unsupported platform: $PLATFORM" ;;
+esac
+
+# Detect WSL
+if grep -qi microsoft /proc/version 2>/dev/null; then
+    OS=wsl
+fi
+
+# Handle native Windows
+if [ "$OS" = "windows" ]; then
+    printf '\n%s%sEngineering Review Board Installer%s\n\n' "$BOLD" "$CYAN" "$RESET"
+    warn "Native Windows detected."
+    info "This bash script is designed for Linux and macOS."
+    echo
+    info "To install on Windows, please install via uv or pipx:"
+    echo "  uv tool install engineering-review-board"
+    echo "  pipx install engineering-review-board"
+    echo
+    exit 0
+fi
+
+printf '\n%s%s============================================================%s\n' "$BOLD" "$CYAN" "$RESET"
+printf '%s%s  Engineering Review Board (ERB) Global Installer%s\n' "$BOLD" "$CYAN" "$RESET"
+printf '%s%s============================================================%s\n\n' "$BOLD" "$CYAN" "$RESET"
+
+# Detect if running from within cloned source repo
+SCRIPT_DIR=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+
+IS_LOCAL_SOURCE=0
+if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/pyproject.toml" ] && grep -q 'name = "engineering-review-board"' "$SCRIPT_DIR/pyproject.toml"; then
+    IS_LOCAL_SOURCE=1
+fi
+
+check_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+# ---- Choose installation method --------------------------------------------
+INSTALL_METHOD=""
+
+if check_cmd uv; then
+    INSTALL_METHOD="uv"
+elif check_cmd pipx; then
+    INSTALL_METHOD="pipx"
+elif check_cmd python3; then
+    # Verify Python version >= 3.13
+    PY_VER="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || echo "0.0")"
+    PY_MAJOR="$(echo "$PY_VER" | cut -d. -f1)"
+    PY_MINOR="$(echo "$PY_VER" | cut -d. -f2)"
+    if [ "$PY_MAJOR" -ge 3 ] && [ "$PY_MINOR" -ge 13 ]; then
+        INSTALL_METHOD="venv"
+    else
+        warn "python3 is version $PY_VER, but ERB requires Python >= 3.13."
+    fi
+fi
+
+if [ -z "$INSTALL_METHOD" ]; then
+    error "No suitable installer found. ERB requires uv, pipx, or Python >= 3.13."
+    echo
+    info "Recommended: Install uv (fast Python package and tool manager):"
+    echo "  curl -LsSf https://astral.sh/uv/install.sh | sh"
+    echo
+    die "Please install uv or Python >= 3.13 and rerun install.sh."
+fi
+
+# ---- Install ERB -----------------------------------------------------------
+mkdir -p "$BIN_DIR"
+
+if [ "$INSTALL_METHOD" = "uv" ]; then
+    info "Installing globally via uv tool..."
+    if [ "$IS_LOCAL_SOURCE" -eq 1 ]; then
+        if [ "$EDITABLE" -eq 1 ]; then
+            uv tool install --force --editable "$SCRIPT_DIR"
+        else
+            uv tool install --force "$SCRIPT_DIR"
+        fi
+    else
+        uv tool install --force "git+${REPO_URL}.git"
+    fi
+    ok "Installed via uv tool."
+
+elif [ "$INSTALL_METHOD" = "pipx" ]; then
+    info "Installing globally via pipx..."
+    if [ "$IS_LOCAL_SOURCE" -eq 1 ]; then
+        pipx install --force "$SCRIPT_DIR"
+    else
+        pipx install --force "git+${REPO_URL}.git"
+    fi
+    ok "Installed via pipx."
+
+elif [ "$INSTALL_METHOD" = "venv" ]; then
+    info "Installing into dedicated standalone environment (~/.local/share/erb/venv)..."
+    VENV_DIR="$HOME/.local/share/erb/venv"
+    mkdir -p "$(dirname "$VENV_DIR")"
+    python3 -m venv "$VENV_DIR"
+    "$VENV_DIR/bin/pip" install --upgrade pip --quiet
+    if [ "$IS_LOCAL_SOURCE" -eq 1 ]; then
+        "$VENV_DIR/bin/pip" install "$SCRIPT_DIR" --quiet
+    else
+        "$VENV_DIR/bin/pip" install "git+${REPO_URL}.git" --quiet
+    fi
+    ln -sf "$VENV_DIR/bin/erb" "$BIN_DIR/erb"
+    ok "Installed standalone into $VENV_DIR with symlink at $BIN_DIR/erb."
+fi
+
+# ---- Verify PATH -----------------------------------------------------------
+echo
+if ! check_cmd erb; then
+    warn "$BIN_DIR is not currently in your PATH."
+    info "To use 'erb' from anywhere, add this line to your ~/.bashrc or ~/.zshrc:"
+    echo
+    echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
+    echo
+    export PATH="$BIN_DIR:$PATH"
+fi
+
+if check_cmd erb; then
+    VERSION_OUTPUT="$(erb version 2>/dev/null || true)"
+    ok "$VERSION_OUTPUT successfully installed and verified!"
+else
+    warn "Executable installed to $BIN_DIR/erb."
+fi
+
+# ---- Ensure ~/.erb Directory ------------------------------------------------
+mkdir -p "$ERB_HOME"
+
+# ---- Interactive Setup Prompt ----------------------------------------------
+ENV_FILE="$ERB_HOME/.env"
+if [ ! -f "$ENV_FILE" ]; then
+    echo
+    info "No ~/.erb/.env file found."
+    info "ERB needs an LLM provider (Google Gemini, OpenRouter, or Ollama) to run reviews."
+    echo
+    if [[ -t 0 ]] && [[ -t 1 ]]; then
+        read -r -p "Would you like to run 'erb setup' now to configure credentials? [Y/n] " response || response="y"
+        response="${response:-y}"
+        if [[ "$response" =~ ^([yY][eE][sS]|[yY])$ ]]; then
+            erb setup
+        else
+            info "You can configure your credentials anytime by running: erb setup"
+        fi
+    elif [[ -t 1 ]] && [[ -r /dev/tty ]]; then
+        read -r -p "Would you like to run 'erb setup' now to configure credentials? [Y/n] " response < /dev/tty || response="y"
+        response="${response:-y}"
+        if [[ "$response" =~ ^([yY][eE][sS]|[yY])$ ]]; then
+            erb setup < /dev/tty
+        else
+            info "You can configure your credentials anytime by running: erb setup"
+        fi
+    else
+        info "Run 'erb setup' anytime to configure your credentials."
+    fi
+else
+    ok "Found existing global configuration at $ENV_FILE."
+fi
+
+echo
+printf '%s%s🎉 ERB is ready to use!%s\n' "$BOLD" "$GREEN" "$RESET"
+echo "Run reviews from any project directory:"
+echo "  erb review <path-to-repo>"
+echo "  erb review ."
+echo

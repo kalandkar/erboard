@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
+from typing import TYPE_CHECKING
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
 from erb.llm.config import LLMProviderName
 from erb.llm.defaults import (
@@ -13,7 +15,158 @@ from erb.llm.defaults import (
 )
 from erb.llm.errors import LLMConfigurationError
 
-load_dotenv()
+if TYPE_CHECKING:
+    from erb.llm.config import LLMConfig
+
+_LOADED_FROM_GLOBAL_ENV: dict[str, str] = {}
+
+
+def get_erb_home() -> Path:
+    """Return the base ~/.erb configuration and state directory.
+
+    Respects ERB_HOME if set, otherwise defaults to ~/.erb.
+    """
+    if "ERB_HOME" in os.environ:
+        return Path(os.environ["ERB_HOME"]) / ".erb"
+    return Path.home() / ".erb"
+
+
+def get_global_env_path() -> Path:
+    """Return the absolute path to ~/.erb/.env."""
+    return get_erb_home() / ".env"
+
+
+def load_layered_env(target_repo: Path | str | None = None) -> None:
+    """Load environment variables with layered precedence:
+
+    1. Process environment (os.environ): Highest priority; never overridden by files.
+    2. Target repository .env (<target_repo>/.erb/.env, <target_repo>/.env, or cwd .env):
+       Overrides global settings, but does not overwrite explicit process environment.
+    3. Global ~/.erb/.env:
+       Fallback defaults across all runs.
+    """
+    global _LOADED_FROM_GLOBAL_ENV
+
+    # 1. Global ~/.erb/.env
+    global_env_path = get_global_env_path()
+    if global_env_path.is_file():
+        try:
+            global_values = dotenv_values(global_env_path)
+            for key, val in global_values.items():
+                if val is not None and key not in os.environ:
+                    os.environ[key] = val
+                    _LOADED_FROM_GLOBAL_ENV[key] = val
+        except Exception:
+            pass
+
+    # 2. Target repository candidate .env files
+    if target_repo is not None:
+        candidates: list[Path] = []
+        try:
+            repo_path = Path(target_repo).resolve()
+            candidates.extend(
+                [
+                    repo_path / ".erb" / ".env",
+                    repo_path / ".env",
+                ]
+            )
+        except Exception:
+            pass
+
+        repo_values: dict[str, str] = {}
+        for candidate in candidates:
+            if candidate.is_file():
+                try:
+                    for k, v in dotenv_values(candidate).items():
+                        if v is not None and k not in repo_values:
+                            repo_values[k] = v
+                except Exception:
+                    pass
+
+        for key, val in repo_values.items():
+            if key not in os.environ or os.environ.get(key) == _LOADED_FROM_GLOBAL_ENV.get(key):
+                os.environ[key] = val
+                _LOADED_FROM_GLOBAL_ENV.pop(key, None)
+
+
+def save_global_env_vars(mapping: dict[str, str]) -> Path:
+    """Save or update environment variables in ~/.erb/.env.
+
+    Preserves comments and existing unmanaged keys.
+    Sets secure permissions (0o600) on the file.
+    """
+    env_path = get_global_env_path()
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+
+    existing_lines: list[str] = []
+    if env_path.is_file():
+        try:
+            existing_lines = env_path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            existing_lines = []
+
+    updated_lines: list[str] = []
+    updated_keys: set[str] = set()
+
+    for line in existing_lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            k, _ = stripped.split("=", 1)
+            k = k.strip()
+            if k in mapping:
+                updated_lines.append(f"{k}={mapping[k]}")
+                updated_keys.add(k)
+                continue
+        updated_lines.append(line)
+
+    for k, v in mapping.items():
+        if k not in updated_keys:
+            updated_lines.append(f"{k}={v}")
+
+    content = "\n".join(updated_lines).strip() + "\n"
+    env_path.write_text(content, encoding="utf-8")
+    try:
+        env_path.chmod(0o600)
+    except OSError:
+        pass
+
+    for k, v in mapping.items():
+        os.environ[k] = v
+        _LOADED_FROM_GLOBAL_ENV[k] = v
+
+    return env_path
+
+
+def prompt_and_save_api_key(config: LLMConfig) -> LLMConfig:
+    """Interactively prompt for a missing API key and persist it to ~/.erb/.env."""
+    import typer
+    from rich.console import Console
+
+    console = Console()
+    provider_name = str(config.provider).lower()
+
+    if provider_name == LLMProviderName.GEMINI:
+        key_name = "ERB_GEMINI_API_KEY"
+        prompt_text = "Enter Google Gemini API key (from https://aistudio.google.com)"
+    elif provider_name == LLMProviderName.OPENROUTER:
+        key_name = "ERB_OPENROUTER_API_KEY"
+        prompt_text = "Enter OpenRouter API key (from https://openrouter.ai/keys)"
+    else:
+        return config
+
+    console.print(f"[bold cyan]No API key found for {provider_name.capitalize()}.[/bold cyan]")
+    entered_key = typer.prompt(prompt_text, hide_input=True, default="")
+    entered_key = entered_key.strip()
+    if entered_key:
+        save_global_env_vars({key_name: entered_key})
+        console.print(f"[green]✓[/green] Saved {key_name} to {get_global_env_path()}")
+        return config.model_copy(update={"api_key": entered_key})
+
+    return config
+
+
+# Initial load of global and current working directory environment
+load_layered_env()
 
 
 def get_provider_api_key(
