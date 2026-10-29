@@ -199,6 +199,7 @@ uv run erb review [OPTIONS] {repository}
 | | `--openrouter` | *Flag* | *False* | Use OpenRouter provider. |
 | | `--ollama` | *Flag* | *False* | Use local Ollama provider. |
 | **Model** | `--model` | String | *Provider default* | Override the default LLM model name. |
+| **Portfolio & Hiring** | `--portfolio-hiring`, `--no-portfolio-hiring` | *Flag* | *Prompt in terminal / skipped in CI* | Include or skip the optional portfolio-hiring agent (evaluates engineering professionalism, code organization, and hiring craft signals; asked interactively in terminal mode when omitted). |
 | **Debug** | `--debug` | *Flag* | `False` | Emit diagnostics (provider timing, retry events, Ollama thinking trace) to stderr. |
 
 *(Note: Provider flags, `--model`, and `--debug` can also be specified before the subcommand, e.g., `erb --debug review .`)*
@@ -268,7 +269,7 @@ uv run erb --ollama review .
 | `product-engineering`| Domain & Workflows | `product-engineering` |
 | `frontend-engineering`| Frontend Systems | `frontend-engineering` |
 | `ai-llm-engineering`  | AI/LLM Integration | `ai-llm-engineering` |
-| `portfolio-hiring`    | Code Signals | `portfolio-hiring` |
+| `portfolio-hiring`    | Code Signals (Optional) | `portfolio-hiring` (Optional agent; prompted interactively on `erb review <repo>` or enabled via `--portfolio-hiring`) |
 
 ### Multiple Profiles
 
@@ -304,11 +305,11 @@ The configuration file structure:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "always_include": [
     "repository-analyst", "architecture", "code-quality",
     "maintainability", "security", "dependency-security",
-    "testing", "documentation", "developer-experience", "portfolio-hiring"
+    "testing", "documentation", "developer-experience"
   ],
   "project_types": {
     "service": ["api-design", "performance", "scalability", "reliability",
@@ -373,7 +374,7 @@ ERB currently implements **25 review agents** registered in the default registry
 | `product-engineering`| `product-engineering`| `repository-analyst` | Domain rules, workflow completeness, edge cases, and state machines. |
 | `frontend-engineering`| `frontend-engineering`| `repository-analyst` | Component architecture, state management, bundle size, and web performance. |
 | `ai-llm-engineering` | `ai-llm-engineering`| `repository-analyst` | Prompt injection, output validation, token usage, and model fallbacks. |
-| `portfolio-hiring` | `portfolio-hiring` | `repository-analyst` | Engineering professionalism, code organization, and craft signals. |
+| `portfolio-hiring` | `portfolio-hiring` | `repository-analyst` | Engineering professionalism, code organization, and craft signals (optional agent; prompted interactively on `erb review <repo>` or enabled via `--portfolio-hiring`). |
 
 ---
 

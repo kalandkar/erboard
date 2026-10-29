@@ -346,7 +346,12 @@ def evidence(
     )
 
 
-@app.command()
+@app.command(
+    help=(
+        "Run an AI engineering review "
+        "(with optional portfolio-hiring craft & hiring signals assessment)."
+    ),
+)
 def review(
     ctx: typer.Context,
     repository: Path = REPOSITORY_ARGUMENT,
@@ -390,7 +395,10 @@ def review(
     profile: list[ReviewProfile] = typer.Option(
         [ReviewProfile.AUTO],
         "--profile",
-        help="Review profile to execute.",
+        help=(
+            "Review profile to execute ('auto' selects context-appropriate agents; "
+            "'portfolio-hiring' is optional unless enabled via prompt or --portfolio-hiring)."
+        ),
     ),
     skip: list[str] = typer.Option(
         [],
@@ -433,8 +441,19 @@ def review(
         "--fail-fast",
         help="Abort review immediately if any specialist agent fails.",
     ),
+    portfolio_hiring: bool | None = typer.Option(
+        None,
+        "--portfolio-hiring/--no-portfolio-hiring",
+        help=(
+            "Include or skip the optional portfolio-hiring agent "
+            "(evaluates engineering professionalism, code organization, and hiring craft signals; "
+            "asked interactively in terminal mode when omitted)."
+        ),
+    ),
 ) -> None:
-    """Run an AI engineering review."""
+    """Run an AI engineering review
+    (with optional portfolio-hiring craft & hiring signals assessment).
+    """
 
     cmd_providers = [
         name
@@ -472,6 +491,7 @@ def review(
             agent_config=agent_config,
             serve=serve,
             refresh_ui=refresh_ui,
+            include_portfolio_hiring=portfolio_hiring,
         )
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -514,8 +534,63 @@ def review(
             agent_config=loaded_agent_config,
         )
 
+        # Portfolio & Hiring Signals Assessment precedence rules
+        include_ph = review_config.include_portfolio_hiring
+        skip_set = set(parsed_skip)
+
+        if include_ph is False or "portfolio-hiring" in skip_set:
+            # Rule 2: Explicit disable via flag or --skip
+            requested_agents = [name for name in requested_agents if name != "portfolio-hiring"]
+        elif include_ph is True:
+            # Rule 1: Explicit enable via flag
+            if "portfolio-hiring" not in requested_agents:
+                requested_agents.append("portfolio-hiring")
+        elif (
+            ReviewProfile.PORTFOLIO_HIRING in review_config.profiles
+            or ReviewProfile.FULL in review_config.profiles
+        ):
+            # Rule 1: Explicit enable via profile
+            if "portfolio-hiring" not in requested_agents:
+                requested_agents.append("portfolio-hiring")
+        else:
+            # Rule 3 & 4: Auto profile active, neither flag passed
+            is_interactive = (
+                (
+                    sys.stdin.isatty()
+                    and sys.stdout.isatty()
+                    and "PYTEST_CURRENT_TEST" not in os.environ
+                )
+                or os.environ.get("ERB_TEST_INTERACTIVE_PROMPT") == "1"
+            ) and review_config.output_format == OutputFormat.TERMINAL
+            if is_interactive:
+                sys.stderr.write(
+                    "Portfolio & Hiring Signals Assessment\n"
+                    "This optional assessment examines the repository for engineering "
+                    "professionalism,\n"
+                    "code organization, technical craft, project maturity, and evidence that "
+                    "helps\n"
+                    "technical and non-technical hiring teams evaluate this project.\n"
+                    "Include Portfolio & Hiring Signals assessment? [y/N]: "
+                )
+                sys.stderr.flush()
+                try:
+                    user_input = sys.stdin.readline().strip().lower()
+                except Exception:
+                    user_input = ""
+                if user_input in ("y", "yes"):
+                    if "portfolio-hiring" not in requested_agents:
+                        requested_agents.append("portfolio-hiring")
+                else:
+                    requested_agents = [
+                        name for name in requested_agents if name != "portfolio-hiring"
+                    ]
+            else:
+                # Rule 4: Non-interactive safety: default to not running portfolio-hiring
+                requested_agents = [
+                    name for name in requested_agents if name != "portfolio-hiring"
+                ]
+
         if parsed_skip:
-            skip_set = set(parsed_skip)
             requested_agents = [name for name in requested_agents if name not in skip_set]
 
         execution_plan = AgentDependencyResolver(

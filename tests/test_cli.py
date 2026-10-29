@@ -384,8 +384,10 @@ def test_cli_review_profile_auto_default(tmp_path: Path) -> None:
             else mock_runner_cls.call_args[0][0]
         )
         passed_names = [a.name for a in passed_agents]
-        # Auto profile on empty directory resolves always_include (10) + unknown (3) = 13 agents
-        assert len(passed_names) == 13
+        # Auto profile on empty directory resolves always_include (9) + unknown (3) = 12 agents
+        # (portfolio-hiring is optional opt-in)
+        assert len(passed_names) == 12
+        assert "portfolio-hiring" not in passed_names
         assert mock_runner_cls.call_args[1].get("profile") == "auto"
         assert "architecture" in passed_names
         assert "code-quality" in passed_names
@@ -431,6 +433,148 @@ def test_cli_review_profile_full_explicit(tmp_path: Path) -> None:
         assert "maintainability" in passed_names
         assert "api-design" in passed_names
         assert "architecture" in passed_names
+
+
+def test_cli_review_portfolio_hiring_explicit_enable(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--portfolio-hiring"],
+        )
+
+        assert result.exit_code == 0
+        passed_agents = mock_runner_cls.call_args[1].get("agents")
+        passed_names = [a.name for a in passed_agents]
+        assert "portfolio-hiring" in passed_names
+
+
+def test_cli_review_portfolio_hiring_explicit_disable(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        # Even with --profile full, --no-portfolio-hiring explicitly disables it
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--profile", "full", "--no-portfolio-hiring"],
+        )
+
+        assert result.exit_code == 0
+        passed_agents = mock_runner_cls.call_args[1].get("agents")
+        passed_names = [a.name for a in passed_agents]
+        assert "portfolio-hiring" not in passed_names
+
+
+def test_cli_review_portfolio_hiring_interactive_prompt_yes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    monkeypatch.setenv("ERB_TEST_INTERACTIVE_PROMPT", "1")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path)],
+            input="y\n",
+        )
+
+        assert result.exit_code == 0
+        passed_agents = mock_runner_cls.call_args[1].get("agents")
+        passed_names = [a.name for a in passed_agents]
+        assert "portfolio-hiring" in passed_names
+
+
+def test_cli_review_portfolio_hiring_interactive_prompt_no(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    monkeypatch.setenv("ERB_TEST_INTERACTIVE_PROMPT", "1")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path)],
+            input="n\n",
+        )
+
+        assert result.exit_code == 0
+        passed_agents = mock_runner_cls.call_args[1].get("agents")
+        passed_names = [a.name for a in passed_agents]
+        assert "portfolio-hiring" not in passed_names
+
+
+def test_cli_review_portfolio_hiring_interactive_prompt_empty_enter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    monkeypatch.setenv("ERB_TEST_INTERACTIVE_PROMPT", "1")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path)],
+            input="\n",
+        )
+
+        assert result.exit_code == 0
+        passed_agents = mock_runner_cls.call_args[1].get("agents")
+        passed_names = [a.name for a in passed_agents]
+        assert "portfolio-hiring" not in passed_names
+
+
+def test_cli_review_portfolio_hiring_non_interactive_never_prompts(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path)],
+        )
+
+        assert result.exit_code == 0
+        passed_agents = mock_runner_cls.call_args[1].get("agents")
+        passed_names = [a.name for a in passed_agents]
+        assert "portfolio-hiring" not in passed_names
 
 
 def test_cli_review_profile_invalid(tmp_path: Path) -> None:
@@ -1671,3 +1815,20 @@ def test_rich_help_suggestion_style() -> None:
     import typer.rich_utils
 
     assert "[white]'{command_path} {help_option}'[/]" in typer.rich_utils.RICH_HELP
+
+
+def test_cli_review_help_documents_portfolio_hiring() -> None:
+    """Verify erb review --help explicitly documents --portfolio-hiring as an optional agent."""
+    import re
+
+    wide_runner = CliRunner(env={"COLUMNS": "160"})
+    result = wide_runner.invoke(app, ["review", "--help"])
+    assert result.exit_code == 0
+    # Strip ANSI escape codes
+    ansi_escape = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
+    plain = ansi_escape.sub("", result.output)
+
+    assert "--portfolio-hiring" in plain
+    assert "--no-portfolio-hiring" in plain
+    assert "optional" in plain.lower()
+

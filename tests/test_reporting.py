@@ -1626,3 +1626,242 @@ def test_format_json_includes_agent_executions_and_repository_overview() -> None
     assert payload["repository_overview"]["total_lines"] == 1200
 
 
+def test_from_review_state_portfolio_hiring_signals_and_evidence() -> None:
+    """Verify from_review_state() builds portfolio_hiring with 4 states and resolved evidence."""
+    from erb.evidence.models import EvidenceItem, EvidenceType
+
+    item = EvidenceItem(
+        evidence_id="ev-1234567890abcdef",
+        evidence_type=EvidenceType.SOURCE,
+        path="src/service/core.py",
+        line_start=10,
+        line_end=25,
+        content="class CoreEngine:\n    def execute(self): pass",
+        relevance=0.95,
+        reason="Core engine architectural module",
+    )
+    state = ReviewState()
+    state.register_evidence("portfolio-hiring", [item])
+
+    summary_text = (
+        "Executive Summary:\n"
+        "Demonstrates solid architecture and clean engineering craft.\n\n"
+        "Technical Reviewer Perspective:\n"
+        "Senior engineers will appreciate modular domain separation.\n\n"
+        "Non-Technical Hiring Perspective:\n"
+        "Recruiters will find the project scope and documentation clear.\n\n"
+        "Assessment Limitations & Verification Notes:\n"
+        "Requires live execution to verify throughput claims."
+    )
+    port_findings = [
+        Finding(
+            category=FindingCategory.PORTFOLIO_HIRING,
+            severity=FindingSeverity.INFO,
+            title="[DEMONSTRATED] Clean domain separation in core engine",
+            description="The core engine separates business logic from transport layers.",
+            impact="Shows candidate writes maintainable, decoupled code.",
+            recommendation="Highlight this architecture during the technical system design round.",
+            confidence=0.95,
+            evidence_ids=["ev-1234567890abcdef"],
+        ),
+        Finding(
+            category=FindingCategory.PORTFOLIO_HIRING,
+            severity=FindingSeverity.LOW,
+            title="[POTENTIAL] High throughput claims",
+            description="Code appears optimized for batch processing.",
+            impact="Could indicate strong systems knowledge.",
+            recommendation="Prepare benchmark harness to verify in interview.",
+            confidence=0.85,
+            evidence_ids=["ev-1234567890abcdef"],
+        ),
+        Finding(
+            category=FindingCategory.PORTFOLIO_HIRING,
+            severity=FindingSeverity.MEDIUM,
+            title="[GAP] Missing integration test harness",
+            description="No integration tests exercising DB boundaries.",
+            impact="Leaves test discipline open to question.",
+            recommendation="Add integration test suite.",
+            confidence=0.90,
+            evidence_ids=["ev-1234567890abcdef"],
+        ),
+        Finding(
+            category=FindingCategory.PORTFOLIO_HIRING,
+            severity=FindingSeverity.INFO,
+            title="[UNKNOWN] Production operational telemetry",
+            description="No metric exporter present in static code.",
+            impact="Cannot evaluate monitoring craft.",
+            recommendation="Discuss observability philosophy in interview.",
+            confidence=0.80,
+            evidence_ids=["ev-1234567890abcdef"],
+        ),
+    ]
+    state.add_result(
+        AgentResult(
+            agent_name="portfolio-hiring",
+            summary=summary_text,
+            findings=port_findings,
+        )
+    )
+
+    report = FinalReviewReport.from_review_state(state)
+    assert report.portfolio_hiring is not None
+    ph = report.portfolio_hiring
+    assert ph.enabled is True
+    assert ph.executive_summary == "Demonstrates solid architecture and clean engineering craft."
+    assert "Senior engineers will appreciate" in ph.technical_perspective
+    assert "Recruiters will find" in ph.nontechnical_perspective
+    assert "Requires live execution" in ph.limitations
+
+    assert ph.demonstrated_count == 1
+    assert ph.potential_count == 1
+    assert ph.gap_count == 1
+    assert ph.unknown_count == 1
+    assert len(ph.signals) == 4
+
+    # Verify signals and stripped titles
+    sig_by_status = {s.status: s for s in ph.signals}
+    assert sig_by_status["demonstrated"].title == "Clean domain separation in core engine"
+    assert sig_by_status["demonstrated"].signal_dimension == "Architecture"
+    assert sig_by_status["demonstrated"].severity == FindingSeverity.INFO
+    assert len(sig_by_status["demonstrated"].evidence_details) == 1
+    assert sig_by_status["demonstrated"].evidence_details[0].location == "src/service/core.py:10-25"
+
+    assert sig_by_status["potential"].title == "High throughput claims"
+    assert sig_by_status["potential"].severity == FindingSeverity.LOW
+
+    assert sig_by_status["gap"].title == "Missing integration test harness"
+    assert sig_by_status["gap"].severity == FindingSeverity.MEDIUM
+
+    assert sig_by_status["unknown"].title == "Production operational telemetry"
+    assert sig_by_status["unknown"].severity == FindingSeverity.INFO
+
+
+def test_from_review_state_portfolio_hiring_prevents_defect_pollution() -> None:
+    """Verify demonstrated and unknown signals do not inflate defect findings or fail-on gates."""
+    state = ReviewState()
+    # Add a real specialist with 1 medium finding
+    state.add_result(
+        AgentResult(
+            agent_name="architecture",
+            summary="Architecture review.",
+            findings=[
+                Finding(
+                    category=FindingCategory.ARCHITECTURE,
+                    severity=FindingSeverity.MEDIUM,
+                    title="Circular module dependency",
+                    description="Cyclic dependency between auth and user.",
+                    impact="Reduces modularity.",
+                    recommendation="Decouple with interface.",
+                    confidence=0.9,
+                    evidence_ids=["ev-1234567890abcdef"],
+                )
+            ],
+        )
+    )
+    # Add portfolio-hiring with demonstrated and unknown signals
+    state.add_result(
+        AgentResult(
+            agent_name="portfolio-hiring",
+            summary="Portfolio assessment.",
+            findings=[
+                Finding(
+                    category=FindingCategory.PORTFOLIO_HIRING,
+                    severity=FindingSeverity.INFO,
+                    title="[DEMONSTRATED] Excellent code craft",
+                    description="Clean code everywhere.",
+                    impact="Positive impression.",
+                    recommendation="Discuss in interview.",
+                    confidence=0.95,
+                    evidence_ids=["ev-1234567890abcdef"],
+                ),
+                Finding(
+                    category=FindingCategory.PORTFOLIO_HIRING,
+                    severity=FindingSeverity.INFO,
+                    title="[UNKNOWN] Benchmark reproducibility",
+                    description="Unknown benchmark harness.",
+                    impact="Cannot verify.",
+                    recommendation="Ask in interview.",
+                    confidence=0.8,
+                    evidence_ids=["ev-1234567890abcdef"],
+                ),
+            ],
+        )
+    )
+
+    report = FinalReviewReport.from_review_state(state)
+    assert report.portfolio_hiring is not None
+    assert len(report.portfolio_hiring.signals) == 2
+
+    # Defect findings list must NOT include the demonstrated or unknown signals
+    defect_titles = [f.title for f in report.findings]
+    assert "Circular module dependency" in defect_titles
+    assert not any("DEMONSTRATED" in t or "Excellent code craft" in t for t in defect_titles)
+    assert not any("UNKNOWN" in t or "Benchmark reproducibility" in t for t in defect_titles)
+    assert len(report.findings) == 1
+
+
+def test_portfolio_hiring_terminal_and_json_formatting() -> None:
+    """Verify terminal and JSON formatters include Portfolio & Hiring Signals Assessment."""
+    from erb.reporting.models import PortfolioHiringReport, PortfolioSignalItem
+
+    sig = PortfolioSignalItem(
+        id="hiring:1",
+        status="demonstrated",
+        signal_dimension="Architecture",
+        title="Decoupled Domain Layer",
+        severity=FindingSeverity.INFO,
+        confidence=0.95,
+        summary="Clean hexagonal architecture.",
+        hiring_relevance="Shows staff-level architectural maturity.",
+        recommendation="Walk through the ports and adapters in technical interview.",
+        evidence=["src/core.py:10-30"],
+        evidence_ids=["ev-1"],
+    )
+    ph_report = PortfolioHiringReport(
+        enabled=True,
+        project_types=["service"],
+        executive_summary="Solid architectural execution.",
+        technical_perspective="Senior engineers will appreciate modularity.",
+        nontechnical_perspective="Hiring teams will see clear engineering standards.",
+        limitations="Static analysis only.",
+        signals=[sig],
+        demonstrated_count=1,
+        potential_count=0,
+        gap_count=0,
+        unknown_count=0,
+    )
+    report = FinalReviewReport(
+        repository="test-repo",
+        findings=[],
+        portfolio_hiring=ph_report,
+    )
+
+    formatter = ReportFormatter()
+
+    # Terminal formatting
+    terminal_out = formatter.format_terminal(report)
+    assert "Portfolio & Hiring Signals Assessment" in terminal_out
+    assert "Executive Summary:" in terminal_out
+    assert "Solid architectural execution." in terminal_out
+    assert "Technical Reviewer Perspective:" in terminal_out
+    assert "Senior engineers will appreciate modularity." in terminal_out
+    assert "Non-Technical Hiring Perspective:" in terminal_out
+    assert "Hiring teams will see clear engineering standards." in terminal_out
+    assert (
+        "Summary Counts: 1 Demonstrated Strengths | 0 Potential / Verify | 0 Actionable Gaps | 0"
+        " Unknowns"
+        in terminal_out
+    )
+    assert "[DEMONSTRATED] Decoupled Domain Layer" in terminal_out
+    assert "Dimension:       Architecture" in terminal_out
+    assert "Locations:       src/core.py:10-30" in terminal_out
+
+    # JSON formatting
+    json_out = formatter.format_json(report)
+    data = json.loads(json_out)
+    assert "portfolio_hiring" in data
+    assert data["portfolio_hiring"]["enabled"] is True
+    assert data["portfolio_hiring"]["demonstrated_count"] == 1
+    assert data["portfolio_hiring"]["signals"][0]["title"] == "Decoupled Domain Layer"
+
+

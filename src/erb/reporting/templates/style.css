@@ -2115,6 +2115,70 @@ html.dark .view-mode-btn.active {
   vertical-align: middle;
 }
 
+/* Portfolio & Hiring Signals Assessment Styles */
+.ph-filter-pill {
+  transition: all 0.15s ease-in-out;
+  cursor: pointer;
+  user-select: none;
+}
+.ph-filter-pill:hover {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+.ph-filter-pill.active {
+  box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  font-weight: 700;
+}
+.ph-signal-card {
+  transition: all 0.2s ease-in-out;
+}
+.ph-signal-card:hover {
+  border-color: #a5b4fc;
+}
+html.dark .ph-signal-card:hover {
+  border-color: #4338ca;
+}
+.status-badge-demonstrated {
+  background-color: #d1fae5;
+  color: #065f46;
+  border: 1px solid #6ee7b7;
+}
+html.dark .status-badge-demonstrated {
+  background-color: #064e3b;
+  color: #6ee7b7;
+  border-color: #047857;
+}
+.status-badge-potential {
+  background-color: #cffafe;
+  color: #155e75;
+  border: 1px solid #67e8f9;
+}
+html.dark .status-badge-potential {
+  background-color: #164e63;
+  color: #67e8f9;
+  border-color: #0e7490;
+}
+.status-badge-gap {
+  background-color: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+html.dark .status-badge-gap {
+  background-color: #78350f;
+  color: #fde68a;
+  border-color: #b45309;
+}
+.status-badge-unknown {
+  background-color: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+html.dark .status-badge-unknown {
+  background-color: #1e293b;
+  color: #cbd5e1;
+  border-color: #475569;
+}
+
 /* Native Print Stylesheet (Requirement 4) */
 @media print {
   @page {
@@ -2152,6 +2216,8 @@ html.dark .view-mode-btn.active {
   .run-comparison-card,
   .file-group-card,
   .findings-compact-table,
+  .ph-signal-card,
+  #portfolio-hiring-section,
   #run-comparison-banner,
   #repo-fingerprint-bar,
   #discipline-scorecard-section,
@@ -2223,7 +2289,9 @@ html.dark .view-mode-btn.active {
   .finding-action-btn,
   .finding-actions,
   .theme-filter-btn,
-  .active-theme-banner {
+  .active-theme-banner,
+  #copy-hiring-dossier-btn,
+  #ph-filter-bar {
     display: none !important;
   }
 

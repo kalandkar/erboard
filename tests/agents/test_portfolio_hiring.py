@@ -137,14 +137,57 @@ def test_portfolio_hiring_agent_evidence_policy():
     assert policy.include_tests is True
     assert policy.include_infrastructure is True
     assert policy.include_ci is True
-    assert policy.include_dependencies is False
-    assert policy.max_files == 24
-    assert policy.max_source_lines == 200
-    assert policy.source_context_lines == 12
+    assert policy.include_dependencies is True
+    assert policy.max_files == 32
+    assert policy.max_source_lines == 250
+    assert policy.source_context_lines == 15
     assert SourceRole.API in policy.source_roles
     assert SourceRole.ENTRYPOINT in policy.source_roles
     assert SourceRole.SERVICE in policy.source_roles
+    assert SourceRole.WORKER in policy.source_roles
+    assert SourceRole.DATA in policy.source_roles
     assert SourceRole.CONFIGURATION in policy.source_roles
+    assert SourceRole.INFRASTRUCTURE in policy.source_roles
+    assert SourceRole.GENERIC in policy.source_roles
+
+
+def test_portfolio_hiring_prompt_covers_18_categories_and_4_states():
+    prompt = PORTFOLIO_HIRING_REVIEW_PROMPT
+
+    # 4 Evidence States
+    assert "[DEMONSTRATED]" in prompt
+    assert "[POTENTIAL]" in prompt
+    assert "[GAP]" in prompt
+    assert "[UNKNOWN]" in prompt
+
+    # Perspectives & Evaluation Question
+    assert "technical recruiter" in prompt.lower()
+    assert "hiring manager" in prompt.lower()
+    assert "senior engineer" in prompt.lower()
+    assert "Executive Summary" in prompt
+    assert "Technical Reviewer Perspective" in prompt
+    assert "Non-Technical Hiring Perspective" in prompt
+    assert "Assessment Limitations" in prompt
+
+    # 18 Taxonomy Areas
+    assert "Engineering professionalism & code craft" in prompt
+    assert "Repository organization & maintainability" in prompt
+    assert "Architecture & technical decision-making" in prompt
+    assert "Testing & verification discipline" in prompt
+    assert "Tooling, automation & developer experience" in prompt
+    assert "CI/CD, delivery & release maturity" in prompt
+    assert "Reliability, resilience & operational readiness" in prompt
+    assert "Security & privacy maturity" in prompt
+    assert "Documentation & technical communication" in prompt
+    assert "API, integration & interoperability quality" in prompt
+    assert "Data engineering, persistence & messaging" in prompt
+    assert "Performance & resource efficiency" in prompt
+    assert "Product thinking & completeness" in prompt
+    assert "Collaboration & team-readiness signals" in prompt
+    assert "Ownership, initiative & engineering judgment" in prompt
+    assert "Project completeness & portfolio presentation" in prompt
+    assert "Evidence quality & credibility" in prompt
+    assert "Project-specific engineering signals" in prompt
 
 
 def test_portfolio_hiring_agent_provider_agnostic():

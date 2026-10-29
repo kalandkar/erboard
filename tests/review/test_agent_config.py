@@ -20,8 +20,9 @@ from erb.review.skip import parse_skip_agents, validate_skip_agents
 
 def test_agent_config_defaults() -> None:
     config = AgentConfig()
-    assert config.version == 1
+    assert config.version == 2
     assert config.always_include == DEFAULT_ALWAYS_INCLUDE
+    assert "portfolio-hiring" not in config.always_include
     assert "cli" in config.project_types
     assert "service" in config.project_types
     assert "has_ai_llm" in config.conditional_signals
@@ -38,11 +39,45 @@ def test_agent_config_loader_auto_creates_global_config(tmp_path: Path) -> None:
     config = loader.load()
     assert global_file.is_file()
     assert config.always_include == DEFAULT_ALWAYS_INCLUDE
+    assert "portfolio-hiring" not in config.always_include
 
     # Verify written JSON can be reloaded
     data = json.loads(global_file.read_text(encoding="utf-8"))
-    assert data["version"] == 1
+    assert data["version"] == 2
     assert "cli" in data["project_types"]
+
+
+def test_agent_config_loader_migrates_v1_config(tmp_path: Path) -> None:
+    fake_home = tmp_path / "v1_home"
+    global_file = fake_home / ".erb" / "agent_config.json"
+    global_file.parent.mkdir(parents=True)
+    global_file.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "always_include": [
+                    "repository-analyst",
+                    "architecture",
+                    "portfolio-hiring",
+                ],
+                "project_types": {"cli": ["performance"]},
+                "conditional_signals": {},
+                "exclude_agents": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loader = AgentConfigLoader(home_dir=fake_home)
+    config = loader.load()
+    assert config.version == 2
+    assert "portfolio-hiring" not in config.always_include
+    assert config.always_include == ["repository-analyst", "architecture"]
+
+    # Verify on-disk file was upgraded to version 2 without portfolio-hiring
+    persisted = json.loads(global_file.read_text(encoding="utf-8"))
+    assert persisted["version"] == 2
+    assert "portfolio-hiring" not in persisted["always_include"]
 
 
 def test_agent_config_loader_handles_read_only_home_gracefully(tmp_path: Path) -> None:

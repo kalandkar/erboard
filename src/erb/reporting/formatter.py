@@ -225,7 +225,67 @@ class ReportFormatter:
             findings_lines.append("No findings identified.")
         sections.append("\n".join(findings_lines))
 
-        # 5. Review Statistics
+        # 5. Portfolio & Hiring Signals Assessment
+        if getattr(report, "portfolio_hiring", None) and report.portfolio_hiring.enabled:
+            ph = report.portfolio_hiring
+            ph_lines = [
+                "Portfolio & Hiring Signals Assessment",
+                DIVIDER,
+            ]
+            if ph.executive_summary:
+                ph_lines.append(f"Executive Summary:\n{ph.executive_summary}\n")
+            if ph.technical_perspective:
+                ph_lines.append(
+                    f"Technical Reviewer Perspective:\n{ph.technical_perspective}\n"
+                )
+            if ph.nontechnical_perspective:
+                ph_lines.append(
+                    f"Non-Technical Hiring Perspective:\n{ph.nontechnical_perspective}\n"
+                )
+            if ph.limitations:
+                ph_lines.append(
+                    f"Assessment Limitations & Verification Notes:\n{ph.limitations}\n"
+                )
+
+            counts_str = (
+                f"Summary Counts: {ph.demonstrated_count} Demonstrated Strengths | "
+                f"{ph.potential_count} Potential / Verify | {ph.gap_count} Actionable Gaps | "
+                f"{ph.unknown_count} Unknowns"
+            )
+            ph_lines.append(counts_str)
+
+            if ph.signals:
+                ph_lines.append("")
+                sig_blocks: list[str] = []
+                for sig in ph.signals:
+                    s_lines = []
+                    status_badge = f"[{sig.status.upper()}]"
+                    conf_pct = f"{int(round(sig.confidence * 100))}%"
+                    s_lines.append(f"{status_badge} {sig.title}")
+                    s_lines.append(f"  Dimension:       {sig.signal_dimension}")
+                    if sig.status == "gap":
+                        sev_val = (
+                            sig.severity.value.upper()
+                            if hasattr(sig.severity, "value")
+                            else str(sig.severity).upper()
+                        )
+                        s_lines.append(f"  Severity:        {sev_val}")
+                    s_lines.append(f"  Confidence:      {conf_pct}")
+                    if sig.evidence:
+                        s_lines.append(f"  Locations:       {', '.join(sig.evidence)}")
+                    if sig.summary:
+                        s_lines.append(f"  What Evidence Shows: {sig.summary}")
+                    if sig.hiring_relevance:
+                        s_lines.append(f"  Hiring Relevance:    {sig.hiring_relevance}")
+                    if sig.recommendation:
+                        s_lines.append(
+                            f"  Recommendation / Interview Talking Point: {sig.recommendation}"
+                        )
+                    sig_blocks.append("\n".join(s_lines))
+                ph_lines.append("\n\n".join(sig_blocks))
+            sections.append("\n".join(ph_lines))
+
+        # 6. Review Statistics
         stats = report.statistics
         stats_lines = [
             "Review Statistics",
@@ -238,7 +298,7 @@ class ReportFormatter:
             stats_lines.append(f"Total tokens:          {stats.total_tokens:,}")
         sections.append("\n".join(stats_lines))
 
-        # 6. Review Policy
+        # 7. Review Policy
         if report.policy is not None and report.policy.threshold != FailureThreshold.NONE:
             policy = report.policy
             status_str = "PASSED" if policy.passed else "FAILED"
@@ -331,6 +391,9 @@ class ReportFormatter:
 
         if getattr(report, "repository_overview", None) is not None:
             payload["repository_overview"] = report.repository_overview.model_dump(mode="json")
+
+        if getattr(report, "portfolio_hiring", None) is not None:
+            payload["portfolio_hiring"] = report.portfolio_hiring.model_dump(mode="json")
 
         return json.dumps(payload, indent=2, sort_keys=True)
 

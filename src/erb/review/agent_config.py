@@ -15,7 +15,6 @@ DEFAULT_ALWAYS_INCLUDE: list[str] = [
     "testing",
     "documentation",
     "developer-experience",
-    "portfolio-hiring",
 ]
 
 DEFAULT_PROJECT_TYPES: dict[str, list[str]] = {
@@ -93,7 +92,7 @@ DEFAULT_CONDITIONAL_SIGNALS: dict[str, list[str]] = {
 
 
 class AgentConfig(BaseModel):
-    version: int = 1
+    version: int = 2
     always_include: list[str] = Field(default_factory=lambda: list(DEFAULT_ALWAYS_INCLUDE))
     project_types: dict[str, list[str]] = Field(
         default_factory=lambda: {k: list(v) for k, v in DEFAULT_PROJECT_TYPES.items()}
@@ -180,6 +179,21 @@ class AgentConfigLoader:
         try:
             content = path.read_text(encoding="utf-8")
             data = json.loads(content)
+            version = data.get("version", 1)
+            if version < 2:
+                always_inc = data.get("always_include", [])
+                if "portfolio-hiring" in always_inc:
+                    data["always_include"] = [a for a in always_inc if a != "portfolio-hiring"]
+                data["version"] = 2
+                migrated = AgentConfig.model_validate(data)
+                try:
+                    path.write_text(
+                        migrated.model_dump_json(indent=2) + "\n",
+                        encoding="utf-8",
+                    )
+                except OSError:
+                    pass
+                return migrated
             return AgentConfig.model_validate(data)
         except json.JSONDecodeError as exc:
             raise ValueError(f"Invalid JSON in agent configuration file '{path}': {exc}") from exc

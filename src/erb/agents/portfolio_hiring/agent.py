@@ -69,22 +69,25 @@ class PortfolioHiringAgent(Agent):
     @property
     def evidence_policy(self) -> EvidencePolicy:
         return EvidencePolicy(
-            include_dependencies=False,
+            include_dependencies=True,
             include_infrastructure=True,
             include_ci=True,
             include_documentation=True,
             include_tests=True,
             include_configuration=True,
             source_roles=[
-                SourceRole.CONFIGURATION,
+                SourceRole.API,
                 SourceRole.ENTRYPOINT,
                 SourceRole.SERVICE,
-                SourceRole.API,
+                SourceRole.WORKER,
+                SourceRole.DATA,
+                SourceRole.CONFIGURATION,
+                SourceRole.INFRASTRUCTURE,
                 SourceRole.GENERIC,
             ],
-            max_files=24,
-            max_source_lines=200,
-            source_context_lines=12,
+            max_files=32,
+            max_source_lines=250,
+            source_context_lines=15,
         )
 
     def should_run(self, context: AgentContext) -> bool:
@@ -106,11 +109,29 @@ class PortfolioHiringAgent(Agent):
                 "LLM provider must be configured for portfolio and hiring signals review.",
             )
 
+        instructions = USER_INSTRUCTIONS
+        if review_state.agent_results:
+            prior_specialists = [
+                (name, res)
+                for name, res in review_state.agent_results.items()
+                if name not in ("repository-analyst", self.name) and res.findings
+            ]
+            if prior_specialists:
+                summary_lines = [
+                    "\n\nPRIOR SPECIALIST OBSERVATIONS "
+                    "(Reference for context; do not duplicate defect reports):"
+                ]
+                for name, res in prior_specialists:
+                    summary_lines.append(f"\n- Specialist [{name}]:")
+                    for f in res.findings[:5]:
+                        summary_lines.append(f"  * [{f.severity}] {f.title}: {f.description}")
+                instructions = f"{instructions}\n{''.join(summary_lines)}"
+
         context_builder = ReviewContextBuilder()
         review_context = context_builder.build(
             agent=self,
             repository_path=context.repository_path,
-            instructions=USER_INSTRUCTIONS,
+            instructions=instructions,
             intelligence=review_state.repository,
             review_state=review_state,
         )

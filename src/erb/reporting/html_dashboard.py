@@ -594,6 +594,10 @@ def persist_html_dashboard(
             report_payload["repository_overview"] = report.repository_overview.model_dump(
                 mode="json"
             )
+        if getattr(report, "portfolio_hiring", None) is not None:
+            report_payload["portfolio_hiring"] = report.portfolio_hiring.model_dump(
+                mode="json"
+            )
 
         # Write current report JSON
         serialized_json = json.dumps(report_payload, indent=2) + "\n"

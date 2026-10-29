@@ -1000,3 +1000,112 @@ def test_list_available_projects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     names = [p["project_name"] for p in projects]
     assert "alpha-service" in names
     assert "beta-tool" in names
+
+
+def test_persist_html_dashboard_with_portfolio_hiring(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify persist_html_dashboard serializes portfolio_hiring and UI assets have elements."""
+    from erb.reporting.models import PortfolioHiringReport, PortfolioSignalItem
+
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    sig = PortfolioSignalItem(
+        id="hiring:1",
+        status="demonstrated",
+        signal_dimension="Architecture",
+        title="Decoupled Domain Layer",
+        severity=FindingSeverity.INFO,
+        confidence=0.95,
+        summary="Clean hexagonal architecture.",
+        hiring_relevance="Shows staff-level architectural maturity.",
+        recommendation="Walk through the ports and adapters in technical interview.",
+        evidence=["src/core.py:10-30"],
+        evidence_ids=["ev-1234567890abcdef"],
+        evidence_details=[
+            ResolvedEvidence(
+                evidence_id="ev-1234567890abcdef",
+                path="src/core.py",
+                line_start=10,
+                line_end=30,
+                location="src/core.py:10-30",
+                role="SERVICE",
+                excerpt="class DomainService:\n    pass",
+                is_excerpt=True,
+            )
+        ],
+    )
+    ph_report = PortfolioHiringReport(
+        enabled=True,
+        project_types=["service", "cli"],
+        executive_summary="Solid architectural execution across services.",
+        technical_perspective="Senior engineers will appreciate decoupled boundaries.",
+        nontechnical_perspective="Hiring managers will see strong delivery craft.",
+        limitations="Static analysis only; throughput needs live benchmarks.",
+        signals=[sig],
+        demonstrated_count=1,
+        potential_count=0,
+        gap_count=0,
+        unknown_count=0,
+    )
+
+    report = _create_sample_report("portfolio-app")
+    report = report.model_copy(update={"portfolio_hiring": ph_report})
+
+    review_cfg = resolve_review_config(
+        repository=tmp_path,
+        provider="gemini",
+        model="gemini-2.5-flash",
+    )
+    target_dir, json_path = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=tmp_path / ".erb" / "reports",
+        refresh_ui=True,
+    )
+    assert target_dir is not None
+    assert json_path is not None
+    html_path = target_dir / "report.html"
+    assert json_path.exists()
+    assert html_path.exists()
+
+    # 1. JSON payload check
+    json_data = json.loads(json_path.read_text(encoding="utf-8"))
+    assert "portfolio_hiring" in json_data
+    ph_json = json_data["portfolio_hiring"]
+    assert ph_json["enabled"] is True
+    assert ph_json["demonstrated_count"] == 1
+    assert ph_json["executive_summary"] == "Solid architectural execution across services."
+    assert len(ph_json["signals"]) == 1
+    assert ph_json["signals"][0]["title"] == "Decoupled Domain Layer"
+    assert ph_json["signals"][0]["evidence_details"][0]["location"] == "src/core.py:10-30"
+
+    # 2. report.html structure check
+    html_content = html_path.read_text(encoding="utf-8")
+    assert 'id="portfolio-hiring-section"' in html_content
+    assert 'id="ph-context-pills"' in html_content
+    assert 'id="copy-hiring-dossier-btn"' in html_content
+    assert 'id="ph-executive-summary"' in html_content
+    assert 'id="ph-technical-perspective"' in html_content
+    assert 'id="ph-nontechnical-perspective"' in html_content
+    assert 'id="ph-limitations-box"' in html_content
+    assert 'id="ph-filter-bar"' in html_content
+    assert 'id="ph-signals-container"' in html_content
+
+    # 3. main.js functions check
+    js_content = (html_path.parent / "main.js").read_text(encoding="utf-8")
+    assert "renderPortfolioHiring" in js_content
+    assert "renderPortfolioSignals" in js_content
+    assert "generateHiringDossierMarkdown" in js_content
+    assert ".ph-filter-pill" in js_content
+
+    # 4. style.css rules check
+    css_content = (html_path.parent / "style.css").read_text(encoding="utf-8")
+    assert ".ph-filter-pill" in css_content
+    assert ".ph-signal-card" in css_content
+    assert ".status-badge-demonstrated" in css_content
+    assert ".status-badge-potential" in css_content
+    assert ".status-badge-gap" in css_content
+    assert ".status-badge-unknown" in css_content
+    assert "#portfolio-hiring-section" in css_content
+

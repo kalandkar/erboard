@@ -6,8 +6,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from erb.core.findings import FindingCategory, FindingSeverity
 from erb.evidence.models import EvidenceType, ResolvedEvidence
 from erb.evidence.source_roles import SourceRole, classify_source_file
 from erb.llm.models import LLMUsage
@@ -473,6 +474,174 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
     return [reports_by_name[name] for name in ordered_names]
 
 
+Severity = FindingSeverity
+
+
+class PortfolioSignalItem(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    status: str  # "demonstrated", "potential", "gap", "unknown"
+    signal_dimension: str  # e.g., "Engineering Craft", "Architecture", "Testing Discipline"
+    title: str
+    severity: FindingSeverity
+    confidence: float = 1.0
+    summary: str
+    hiring_relevance: str  # Mapped from finding.impact (why a hiring team cares)
+    recommendation: str  # How to highlight in interviews (for strengths) or remediate (for gaps)
+    evidence_ids: list[str] = Field(default_factory=list)
+    evidence: list[str] = Field(default_factory=list)
+    evidence_details: list[ResolvedEvidence] = Field(default_factory=list)
+
+    @field_validator("severity", mode="before")
+    @classmethod
+    def _validate_severity(cls, v: Any) -> FindingSeverity:
+        if isinstance(v, FindingSeverity):
+            return v
+        if isinstance(v, str):
+            try:
+                return FindingSeverity(v.lower())
+            except ValueError:
+                return FindingSeverity.INFO
+        return FindingSeverity.INFO
+
+
+class PortfolioHiringReport(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    enabled: bool = False
+    project_types: list[str] = Field(default_factory=list)
+    executive_summary: str = ""
+    technical_perspective: str = ""
+    nontechnical_perspective: str = ""
+    limitations: str = ""
+    signals: list[PortfolioSignalItem] = Field(default_factory=list)
+    demonstrated_count: int = 0
+    potential_count: int = 0
+    gap_count: int = 0
+    unknown_count: int = 0
+
+
+def _parse_portfolio_summary(summary_text: str) -> tuple[str, str, str, str]:
+    """Parse executive_summary, perspectives, and limitations from summary."""
+    if not summary_text:
+        return "", "", "", ""
+
+    exec_pat = (
+        r"(?:^|\n)(?:#+\s*)?(?:\*\*)?(?:Executive Summary|Summary)(?:\*\*)?:?\s*(.+?)"
+        r"(?=(?:\n(?:#+\s*)?(?:\*\*)?(?:Technical Reviewer|Technical Perspective|"
+        r"Non-Technical|Recruiter|Assessment Limitations|Limitations)|$))"
+    )
+    tech_pat = (
+        r"(?:^|\n)(?:#+\s*)?(?:\*\*)?(?:Technical Reviewer Perspective|Technical Perspective|"
+        r"Technical Reviewer Lens)(?:\*\*)?:?\s*(.+?)"
+        r"(?=(?:\n(?:#+\s*)?(?:\*\*)?(?:Non-Technical|Recruiter|Assessment Limitations|"
+        r"Limitations)|$))"
+    )
+    nontech_pat = (
+        r"(?:^|\n)(?:#+\s*)?(?:\*\*)?(?:Non-Technical Hiring Perspective|"
+        r"Non-Technical Perspective|Recruiter & Hiring Manager Lens|Recruiter Perspective)"
+        r"(?:\*\*)?:?\s*(.+?)"
+        r"(?=(?:\n(?:#+\s*)?(?:\*\*)?(?:Assessment Limitations|Limitations)|$))"
+    )
+    limit_pat = (
+        r"(?:^|\n)(?:#+\s*)?(?:\*\*)?(?:Assessment Limitations & Verification Notes|"
+        r"Assessment Limitations|Limitations & Verification Notes|Limitations)"
+        r"(?:\*\*)?:?\s*(.+?)$"
+    )
+
+    patterns = {
+        "exec": re.compile(exec_pat, re.DOTALL | re.IGNORECASE),
+        "tech": re.compile(tech_pat, re.DOTALL | re.IGNORECASE),
+        "nontech": re.compile(nontech_pat, re.DOTALL | re.IGNORECASE),
+        "limit": re.compile(limit_pat, re.DOTALL | re.IGNORECASE),
+    }
+
+    exec_m = patterns["exec"].search(summary_text)
+    tech_m = patterns["tech"].search(summary_text)
+    nontech_m = patterns["nontech"].search(summary_text)
+    limit_m = patterns["limit"].search(summary_text)
+
+    exec_s = exec_m.group(1).strip() if exec_m else ""
+    tech_s = tech_m.group(1).strip() if tech_m else ""
+    nontech_s = nontech_m.group(1).strip() if nontech_m else ""
+    limit_s = limit_m.group(1).strip() if limit_m else ""
+
+    if not exec_s and not tech_s and not nontech_s:
+        exec_s = summary_text.strip()
+
+    return exec_s, tech_s, nontech_s, limit_s
+
+
+def _classify_signal_dimension(title: str, description: str, impact: str) -> str:
+    """Classify a signal into one of ERB's hiring taxonomy dimensions."""
+    text = f"{title} {description} {impact}".lower()
+    if any(
+        k in text
+        for k in ("ci/cd", "pipeline", "delivery", "release", "github actions", "workflow")
+    ):
+        return "CI/CD & Delivery"
+    if any(k in text for k in ("test", "coverage", "mock", "fixture", "assertion", "e2e")):
+        return "Testing Discipline"
+    if any(
+        k in text
+        for k in ("security", "secret", "token", "auth", "permission", "vulnerability")
+    ):
+        return "Security & Privacy"
+    if any(
+        k in text
+        for k in ("architecture", "boundary", "isolation", "layer", "adr", "tradeoff", "decision")
+    ):
+        return "Architecture"
+    if any(
+        k in text
+        for k in ("performance", "benchmark", "throughput", "latency", "rps", "cache")
+    ):
+        return "Performance"
+    if any(
+        k in text
+        for k in (
+            "reliability", "resilience", "timeout", "retry", "graceful", "shutdown",
+            "observability", "metrics",
+        )
+    ):
+        return "Reliability & Operations"
+    if any(k in text for k in ("doc", "readme", "explanation", "guide", "diagram")):
+        return "Documentation"
+    if any(k in text for k in ("api", "contract", "endpoint", "status code", "payload")):
+        return "API Quality"
+    if any(
+        k in text
+        for k in ("database", "sql", "migration", "persistence", "schema", "transaction")
+    ):
+        return "Data Architecture"
+    if any(
+        k in text
+        for k in (
+            "tooling", "devex", "linter", "formatter", "lockfile", "environment", "setup"
+        )
+    ):
+        return "Tooling & DevEx"
+    if any(k in text for k in ("organization", "layout", "directory", "clean", "hygiene")):
+        return "Repository Organization"
+    if any(
+        k in text
+        for k in ("product", "user", "workflow", "problem statement", "cli ergonomics")
+    ):
+        return "Product Thinking"
+    if any(k in text for k in ("collaboration", "onboarding", "contribution", "team")):
+        return "Team Readiness"
+    if any(k in text for k in ("ownership", "initiative", "judgment", "anticipation")):
+        return "Engineering Judgment"
+    if any(k in text for k in ("portfolio", "presentation", "demo", "sample", "entrypoint")):
+        return "Portfolio Presentation"
+    if any(k in text for k in ("evidence", "credibility", "traceable", "discrepancy")):
+        return "Evidence Credibility"
+    if any(k in text for k in ("cli", "service", "frontend", "worker", "library", "ai-llm")):
+        return "Domain & Project Type"
+    return "Engineering Craft"
+
+
 class FinalReviewReport(BaseModel):
     """Final consolidated review report suitable for terminal or machine output."""
 
@@ -492,6 +661,7 @@ class FinalReviewReport(BaseModel):
     synthesis_usage: LLMUsage | None = None
     agent_executions: list[AgentExecutionReport] = Field(default_factory=list)
     repository_overview: ReportRepositoryOverview | None = None
+    portfolio_hiring: PortfolioHiringReport | None = None
 
 
     @model_validator(mode="before")
@@ -601,6 +771,149 @@ class FinalReviewReport(BaseModel):
         # 4. Bidirectional theme resolution
         final_findings = resolve_theme_relationships(consensus_findings, themes)
 
+        project_types: list[str] | None = None
+        if hasattr(state, "repository") and state.repository is not None:
+            app_ctx = getattr(state.repository, "application_context", None)
+            if app_ctx is not None:
+                types = getattr(app_ctx, "types", None) or getattr(
+                    app_ctx, "application_types", None
+                )
+                if types:
+                    project_types = list(types)
+                elif types is not None and isinstance(types, (list, tuple, set)):
+                    project_types = ["unknown"]
+
+        # 5. Extract Portfolio & Hiring Signals Report when portfolio-hiring ran
+        portfolio_hiring_report: PortfolioHiringReport | None = None
+        port_result = None
+        if hasattr(state, "agent_results") and "portfolio-hiring" in state.agent_results:
+            port_result = state.agent_results["portfolio-hiring"]
+        elif getattr(state, "execution", None) and getattr(state.execution, "agents", None):
+            for a in state.execution.agents:
+                if a.agent_name == "portfolio-hiring" and a.result:
+                    port_result = a.result
+                    break
+
+        if port_result is not None:
+            exec_s, tech_s, nontech_s, limit_s = _parse_portfolio_summary(port_result.summary or "")
+            signal_items: list[PortfolioSignalItem] = []
+            for idx, f in enumerate(port_result.findings):
+                tag_match = re.match(
+                    r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*",
+                    f.title,
+                    flags=re.IGNORECASE,
+                )
+                if tag_match:
+                    status = tag_match.group(1).lower()
+                    clean_title = re.sub(
+                        r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*",
+                        "",
+                        f.title,
+                        flags=re.IGNORECASE,
+                    ).strip()
+                else:
+                    clean_title = f.title.strip()
+                    sev_str = (
+                        f.severity.value.lower()
+                        if hasattr(f.severity, "value")
+                        else str(f.severity).lower()
+                    )
+                    status = "demonstrated" if sev_str == "info" else "gap"
+
+                if status in ("demonstrated", "unknown"):
+                    signal_sev = FindingSeverity.INFO
+                elif status == "potential":
+                    signal_sev = FindingSeverity.LOW
+                else:
+                    signal_sev = (
+                        f.severity
+                        if isinstance(f.severity, FindingSeverity)
+                        else FindingSeverity(str(f.severity).lower())
+                    )
+
+                dim = _classify_signal_dimension(
+                    clean_title,
+                    getattr(f, "description", "") or "",
+                    getattr(f, "impact", "") or "",
+                )
+                details, combined_ev = resolve_evidence_for_finding(f, state)
+
+                signal_items.append(
+                    PortfolioSignalItem(
+                        id=str(f.id) if getattr(f, "id", None) else f"hiring:{idx + 1}",
+                        status=status,
+                        signal_dimension=dim,
+                        title=clean_title,
+                        severity=signal_sev,
+                        confidence=float(getattr(f, "confidence", 1.0)),
+                        summary=(
+                            getattr(f, "description", None)
+                            or getattr(f, "summary", None)
+                            or clean_title
+                        ),
+                        hiring_relevance=(
+                            getattr(f, "impact", None)
+                            or "Provides concrete evidence for technical and "
+                            "non-technical hiring evaluation."
+                        ),
+                        recommendation=getattr(f, "recommendation", None) or (
+                            "Highlight this demonstrated strength in technical interviews."
+                            if status == "demonstrated"
+                            else "Address this gap to strengthen portfolio credibility."
+                        ),
+                        evidence_ids=list(getattr(f, "evidence_ids", [])),
+                        evidence=combined_ev,
+                        evidence_details=details,
+                    )
+                )
+
+            detected_ptypes = project_types or ["unknown"]
+            portfolio_hiring_report = PortfolioHiringReport(
+                enabled=True,
+                project_types=detected_ptypes,
+                executive_summary=exec_s,
+                technical_perspective=tech_s,
+                nontechnical_perspective=nontech_s,
+                limitations=limit_s,
+                signals=signal_items,
+                demonstrated_count=sum(1 for s in signal_items if s.status == "demonstrated"),
+                potential_count=sum(1 for s in signal_items if s.status == "potential"),
+                gap_count=sum(1 for s in signal_items if s.status == "gap"),
+                unknown_count=sum(1 for s in signal_items if s.status == "unknown"),
+            )
+
+            # Prevent positive signals from polluting defect findings & --fail-on gates
+            completed_agent_names = set(state.completed_agents())
+            other_agents = [
+                name for name in completed_agent_names
+                if name not in ("repository-analyst", "portfolio-hiring")
+            ]
+            is_isolated = len(other_agents) == 0
+
+            if not is_isolated:
+                # In multi-agent reviews, demonstrated & unknown signals are retained in
+                # report.portfolio_hiring and excluded from defect findings
+                filtered_final: list[SynthesizedFinding] = []
+                for ff in final_findings:
+                    is_ph = (
+                        ff.category == FindingCategory.PORTFOLIO_HIRING
+                        or any(
+                            fid.startswith("portfolio-hiring") or fid.startswith("hiring")
+                            for fid in ff.finding_ids
+                        )
+                    )
+                    if is_ph:
+                        title_upper = ff.title.upper()
+                        is_demo_or_unknown = (
+                            "[DEMONSTRATED]" in title_upper
+                            or "[UNKNOWN]" in title_upper
+                            or ff.severity == FindingSeverity.INFO
+                        )
+                        if is_demo_or_unknown:
+                            continue
+                    filtered_final.append(ff)
+                final_findings = filtered_final
+
         enriched_raw_findings: list[SourceFinding] = []
         for rf in raw_findings:
             rf_details, rf_combined_ev = resolve_evidence_for_finding(rf, state)
@@ -629,18 +942,6 @@ class FinalReviewReport(BaseModel):
             completion_tokens=total_usage.output_tokens if total_usage else None,
         )
 
-        project_types: list[str] | None = None
-        if hasattr(state, "repository") and state.repository is not None:
-            app_ctx = getattr(state.repository, "application_context", None)
-            if app_ctx is not None:
-                types = getattr(app_ctx, "types", None) or getattr(
-                    app_ctx, "application_types", None
-                )
-                if types:
-                    project_types = list(types)
-                elif types is not None and isinstance(types, (list, tuple, set)):
-                    project_types = ["unknown"]
-
         agent_executions = build_agent_execution_reports(state)
         repo_overview = (
             extract_repository_overview(state.repository)
@@ -662,6 +963,7 @@ class FinalReviewReport(BaseModel):
             synthesis_usage=synthesis_usage,
             agent_executions=agent_executions,
             repository_overview=repo_overview,
+            portfolio_hiring=portfolio_hiring_report,
         )
 
 

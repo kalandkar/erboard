@@ -209,6 +209,27 @@
 
   let allThemes = [];
 
+  // Portfolio & Hiring Signals DOM Elements
+  const portfolioHiringSection = document.getElementById("portfolio-hiring-section");
+  const phContextPills = document.getElementById("ph-context-pills");
+  const copyHiringDossierBtn = document.getElementById("copy-hiring-dossier-btn");
+  const copyDossierLabel = document.getElementById("copy-dossier-label");
+  const phExecutiveSummary = document.getElementById("ph-executive-summary");
+  const phTechnicalPerspective = document.getElementById("ph-technical-perspective");
+  const phNontechnicalPerspective = document.getElementById("ph-nontechnical-perspective");
+  const phLimitationsBox = document.getElementById("ph-limitations-box");
+  const phLimitationsText = document.getElementById("ph-limitations-text");
+  const phCountAll = document.getElementById("ph-count-all");
+  const phCountDemonstrated = document.getElementById("ph-count-demonstrated");
+  const phCountPotential = document.getElementById("ph-count-potential");
+  const phCountGap = document.getElementById("ph-count-gap");
+  const phCountUnknown = document.getElementById("ph-count-unknown");
+  const phFilterBar = document.getElementById("ph-filter-bar");
+  const phSignalsContainer = document.getElementById("ph-signals-container");
+
+  let currentPortfolioData = null;
+  let activePortfolioFilter = "ALL";
+
   // Theme Management
   function initTheme() {
     const savedTheme = localStorage.getItem("erb-theme");
@@ -792,6 +813,9 @@
     // Agent Execution & Token Telemetry Table
     renderTelemetryTable(data.agent_executions, data.total_usage, data.duration_seconds, data.synthesis_usage);
 
+    // Portfolio & Hiring Signals Assessment
+    renderPortfolioHiring(data.portfolio_hiring);
+
     // Findings Filter Setup & Render
     populateCategories();
     populateCompareSelector();
@@ -1213,6 +1237,374 @@
     }
   }
 
+  // 4. Render Portfolio & Hiring Signals Assessment
+  function renderPortfolioHiring(phData) {
+    if (!portfolioHiringSection) return;
+    if (!phData || !phData.enabled) {
+      portfolioHiringSection.classList.add("hidden");
+      currentPortfolioData = null;
+      return;
+    }
+
+    portfolioHiringSection.classList.remove("hidden");
+    currentPortfolioData = phData;
+
+    // Project Context Pills
+    if (phContextPills) {
+      phContextPills.innerHTML = "";
+      const types = phData.project_types || [];
+      types.forEach(t => {
+        const pill = document.createElement("span");
+        pill.className = "px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800";
+        pill.textContent = t;
+        phContextPills.appendChild(pill);
+      });
+    }
+
+    // 3 Perspective Callout Cards
+    if (phExecutiveSummary) {
+      phExecutiveSummary.textContent = phData.executive_summary || "No executive brief provided.";
+    }
+    if (phTechnicalPerspective) {
+      phTechnicalPerspective.textContent = phData.technical_perspective || "No technical reviewer perspective provided.";
+    }
+    if (phNontechnicalPerspective) {
+      phNontechnicalPerspective.textContent = phData.nontechnical_perspective || "No non-technical hiring perspective provided.";
+    }
+
+    // Limitations Box
+    if (phLimitationsBox && phLimitationsText) {
+      if (phData.limitations && phData.limitations.trim()) {
+        phLimitationsText.textContent = phData.limitations;
+        phLimitationsBox.classList.remove("hidden");
+      } else {
+        phLimitationsBox.classList.add("hidden");
+      }
+    }
+
+    // Signal Counts
+    const signals = phData.signals || [];
+    let demCount = phData.demonstrated_count ?? 0;
+    let potCount = phData.potential_count ?? 0;
+    let gapCount = phData.gap_count ?? 0;
+    let unkCount = phData.unknown_count ?? 0;
+
+    if (demCount === 0 && potCount === 0 && gapCount === 0 && unkCount === 0 && signals.length > 0) {
+      signals.forEach(s => {
+        const st = (s.status || "").toLowerCase();
+        if (st === "demonstrated") demCount++;
+        else if (st === "potential") potCount++;
+        else if (st === "gap") gapCount++;
+        else if (st === "unknown") unkCount++;
+      });
+    }
+
+    if (phCountAll) phCountAll.textContent = signals.length;
+    if (phCountDemonstrated) phCountDemonstrated.textContent = demCount;
+    if (phCountPotential) phCountPotential.textContent = potCount;
+    if (phCountGap) phCountGap.textContent = gapCount;
+    if (phCountUnknown) phCountUnknown.textContent = unkCount;
+
+    // Reset filter pills to ALL
+    activePortfolioFilter = "ALL";
+    document.querySelectorAll(".ph-filter-pill").forEach(p => {
+      const isAll = (p.getAttribute("data-ph-filter") || "").toUpperCase() === "ALL";
+      if (isAll) {
+        p.classList.add("active", "bg-white", "dark:bg-slate-800", "shadow-sm");
+      } else {
+        p.classList.remove("active", "bg-white", "dark:bg-slate-800", "shadow-sm");
+      }
+    });
+
+    // Render Signals
+    renderPortfolioSignals(signals, "ALL");
+  }
+
+  function renderPortfolioSignals(signals, filter) {
+    if (!phSignalsContainer) return;
+    phSignalsContainer.innerHTML = "";
+
+    const activeFilter = (filter || "ALL").toLowerCase();
+    const filtered = (signals || []).filter(s => {
+      if (activeFilter === "all") return true;
+      return (s.status || "").toLowerCase() === activeFilter;
+    });
+
+    if (filtered.length === 0) {
+      const emptyBox = document.createElement("div");
+      emptyBox.className = "p-8 text-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-sm";
+      emptyBox.innerHTML = `No signals found matching the <strong>${escapeHtml(filter)}</strong> filter.`;
+      phSignalsContainer.appendChild(emptyBox);
+      return;
+    }
+
+    filtered.forEach(signal => {
+      const card = document.createElement("div");
+      const statusKey = (signal.status || "unknown").toLowerCase();
+      let borderClass = "border-l-slate-400";
+      let statusBadgeClass = "status-badge-unknown";
+      let statusIcon = "?";
+
+      if (statusKey === "demonstrated") {
+        borderClass = "border-l-emerald-500";
+        statusBadgeClass = "status-badge-demonstrated";
+        statusIcon = "&check;";
+      } else if (statusKey === "potential") {
+        borderClass = "border-l-cyan-500";
+        statusBadgeClass = "status-badge-potential";
+        statusIcon = "&#9672;";
+      } else if (statusKey === "gap") {
+        borderClass = "border-l-amber-500";
+        statusBadgeClass = "status-badge-gap";
+        statusIcon = "!";
+      }
+
+      card.className = `ph-signal-card p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs border-l-4 ${borderClass} space-y-3`;
+
+      // Header Row: Badges
+      const headerRow = document.createElement("div");
+      headerRow.className = "flex items-center justify-between gap-2 flex-wrap";
+
+      const badgesLeft = document.createElement("div");
+      badgesLeft.className = "flex items-center gap-2 flex-wrap";
+
+      // Status Badge
+      const statusBadge = document.createElement("span");
+      statusBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1 shadow-2xs ${statusBadgeClass}`;
+      statusBadge.innerHTML = `<span>${statusIcon}</span><span>${escapeHtml(statusKey.toUpperCase())}</span>`;
+      badgesLeft.appendChild(statusBadge);
+
+      // Dimension Pill
+      if (signal.signal_dimension) {
+        const dimPill = document.createElement("span");
+        dimPill.className = "px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700";
+        dimPill.textContent = signal.signal_dimension;
+        badgesLeft.appendChild(dimPill);
+      }
+
+      // Confidence Badge
+      if (signal.confidence !== undefined && signal.confidence !== null) {
+        const confBadge = document.createElement("span");
+        confBadge.className = "px-2 py-0.5 rounded-full text-xs text-slate-400 font-mono";
+        confBadge.textContent = `conf: ${signal.confidence}`;
+        badgesLeft.appendChild(confBadge);
+      }
+
+      headerRow.appendChild(badgesLeft);
+      card.appendChild(headerRow);
+
+      // Title
+      const titleEl = document.createElement("h3");
+      titleEl.className = "text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 leading-snug";
+      titleEl.textContent = signal.title;
+      card.appendChild(titleEl);
+
+      // What Evidence Shows (Summary)
+      if (signal.summary) {
+        const sumEl = document.createElement("p");
+        sumEl.className = "text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed";
+        sumEl.textContent = signal.summary;
+        card.appendChild(sumEl);
+      }
+
+      // Details grid: Why Hiring Teams Care & Recommendation
+      if (signal.hiring_relevance || signal.recommendation) {
+        const detailsGrid = document.createElement("div");
+        detailsGrid.className = "grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 text-xs";
+
+        if (signal.hiring_relevance) {
+          const relBox = document.createElement("div");
+          relBox.className = "p-3 rounded-lg bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/40 space-y-1";
+          relBox.innerHTML = `
+            <span class="font-bold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider text-[11px] block">Why Hiring Teams Care:</span>
+            <span class="text-slate-700 dark:text-slate-300 leading-relaxed block">${escapeHtml(signal.hiring_relevance)}</span>
+          `;
+          detailsGrid.appendChild(relBox);
+        }
+
+        if (signal.recommendation) {
+          const isGap = statusKey === "gap";
+          const boxBg = isGap
+            ? "bg-amber-50/50 dark:bg-amber-950/20 border-amber-100 dark:border-amber-900/40"
+            : "bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-100 dark:border-emerald-900/40";
+          const labelColor = isGap
+            ? "text-amber-700 dark:text-amber-300"
+            : "text-emerald-700 dark:text-emerald-300";
+          const labelText = isGap
+            ? "Recommended Action / Remediation:"
+            : "Interview Talking Point / How to Highlight:";
+
+          const recBox = document.createElement("div");
+          recBox.className = `p-3 rounded-lg ${boxBg} border space-y-1`;
+          recBox.innerHTML = `
+            <span class="font-bold ${labelColor} uppercase tracking-wider text-[11px] block">${labelText}</span>
+            <span class="text-slate-700 dark:text-slate-300 leading-relaxed block">${escapeHtml(signal.recommendation)}</span>
+          `;
+          detailsGrid.appendChild(recBox);
+        }
+
+        card.appendChild(detailsGrid);
+      }
+
+      // Evidence Details & Locations
+      const evidenceDetails = signal.evidence_details || [];
+      const evidenceStrings = signal.evidence || [];
+
+      if (evidenceDetails.length > 0) {
+        const evSection = document.createElement("div");
+        evSection.className = "space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs";
+
+        const evHeading = document.createElement("div");
+        evHeading.className = "text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400";
+        evHeading.textContent = "Inspected Code & Artifact Evidence:";
+        evSection.appendChild(evHeading);
+
+        evidenceDetails.forEach(ed => {
+          const itemBox = document.createElement("div");
+          itemBox.className = "rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-2.5 space-y-2";
+
+          const badgeRow = document.createElement("div");
+          badgeRow.className = "flex items-center gap-2 flex-wrap text-xs";
+
+          const locBadge = document.createElement("span");
+          locBadge.className = "inline-flex items-center gap-1.5 px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-slate-800 dark:text-slate-200 font-semibold shadow-2xs";
+          locBadge.innerHTML = `
+            <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+            <span>${escapeHtml(ed.location || ed.path || ed.evidence_id)}</span>
+          `;
+          badgeRow.appendChild(locBadge);
+
+          if (ed.role) {
+            const roleBadge = document.createElement("span");
+            roleBadge.className = "px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800";
+            roleBadge.textContent = ed.role;
+            badgeRow.appendChild(roleBadge);
+          }
+
+          itemBox.appendChild(badgeRow);
+
+          if (ed.excerpt && ed.excerpt.trim()) {
+            const detailsEl = document.createElement("details");
+            detailsEl.className = "evidence-excerpt-details";
+            const summaryEl = document.createElement("summary");
+            summaryEl.className = "cursor-pointer font-mono text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 select-none";
+            summaryEl.textContent = "View inspected code excerpt";
+            detailsEl.appendChild(summaryEl);
+
+            const preEl = document.createElement("pre");
+            preEl.className = "evidence-code-block font-mono text-xs p-2.5 rounded bg-slate-900 text-slate-100 dark:bg-slate-950 overflow-x-auto mt-1.5 leading-relaxed";
+            preEl.textContent = ed.excerpt;
+            detailsEl.appendChild(preEl);
+
+            itemBox.appendChild(detailsEl);
+          }
+
+          evSection.appendChild(itemBox);
+        });
+
+        card.appendChild(evSection);
+      } else if (evidenceStrings.length > 0) {
+        const evSection = document.createElement("div");
+        evSection.className = "flex items-center gap-2 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800 text-xs";
+        const label = document.createElement("span");
+        label.className = "text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400";
+        label.textContent = "Locations:";
+        evSection.appendChild(label);
+
+        evidenceStrings.forEach(loc => {
+          const locBadge = document.createElement("span");
+          locBadge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-slate-700 dark:text-slate-300 text-xs border border-slate-200 dark:border-slate-700";
+          locBadge.textContent = loc;
+          evSection.appendChild(locBadge);
+        });
+        card.appendChild(evSection);
+      }
+
+      phSignalsContainer.appendChild(card);
+    });
+  }
+
+  function generateHiringDossierMarkdown(phData) {
+    if (!phData) return "";
+    const repo = (currentReportData && currentReportData.repository) || "Repository";
+    const types = (phData.project_types || []).join(", ") || "General";
+    const lines = [];
+
+    lines.push(`# Portfolio & Hiring Signals Assessment: ${repo}`);
+    lines.push(`**Project Type(s)**: ${types}`);
+    lines.push("");
+
+    if (phData.executive_summary) {
+      lines.push("## Executive Hiring Brief");
+      lines.push(phData.executive_summary);
+      lines.push("");
+    }
+
+    if (phData.technical_perspective) {
+      lines.push("## Technical Reviewer Lens (Senior Eng / EM / Architect)");
+      lines.push(phData.technical_perspective);
+      lines.push("");
+    }
+
+    if (phData.nontechnical_perspective) {
+      lines.push("## Recruiter & Hiring Manager Lens (Non-Technical)");
+      lines.push(phData.nontechnical_perspective);
+      lines.push("");
+    }
+
+    if (phData.limitations) {
+      lines.push("## Assessment Limitations & Verification Notes");
+      lines.push(phData.limitations);
+      lines.push("");
+    }
+
+    lines.push("## Hiring Signals Summary");
+    lines.push(`- **Demonstrated Strengths**: ${phData.demonstrated_count || 0}`);
+    lines.push(`- **Potential / Needs Verification**: ${phData.potential_count || 0}`);
+    lines.push(`- **Actionable Hiring Gaps**: ${phData.gap_count || 0}`);
+    lines.push(`- **Unknown / Unverified**: ${phData.unknown_count || 0}`);
+    lines.push("");
+
+    const signals = phData.signals || [];
+    if (signals.length > 0) {
+      lines.push("## Detailed Assessment Signals");
+      lines.push("");
+
+      const groups = [
+        { key: "demonstrated", heading: "### Demonstrated Strengths" },
+        { key: "potential", heading: "### Potential Signals (Verify in Interview)" },
+        { key: "gap", heading: "### Actionable Hiring Gaps" },
+        { key: "unknown", heading: "### Unknown / Unverified Dimensions" },
+      ];
+
+      groups.forEach(g => {
+        const groupSignals = signals.filter(s => (s.status || "").toLowerCase() === g.key);
+        if (groupSignals.length > 0) {
+          lines.push(g.heading);
+          lines.push("");
+          groupSignals.forEach(s => {
+            const dim = s.signal_dimension ? ` [${s.signal_dimension}]` : "";
+            lines.push(`#### [${s.status.toUpperCase()}] ${s.title}${dim}`);
+            if (s.summary) {
+              lines.push(`- **What Evidence Shows**: ${s.summary}`);
+            }
+            if (s.hiring_relevance) {
+              lines.push(`- **Why Hiring Teams Care**: ${s.hiring_relevance}`);
+            }
+            if (s.recommendation) {
+              lines.push(`- **Recommendation / Talking Point**: ${s.recommendation}`);
+            }
+            if (s.evidence && s.evidence.length > 0) {
+              lines.push(`- **File Locations**: ${s.evidence.join(", ")}`);
+            }
+            lines.push("");
+          });
+        }
+      });
+    }
+
+    return lines.join("\n");
+  }
 
   // Bidirectional Finding Resolution for Themes
   function findFindingsForTheme(theme, findings) {
@@ -2545,6 +2937,42 @@
     toggleTelemetryBtn.addEventListener("click", () => {
       const isCollapsed = telemetryTableWrapper.classList.toggle("hidden");
       toggleTelemetryBtn.textContent = isCollapsed ? "Expand" : "Collapse";
+    });
+  }
+
+  // Portfolio & Hiring Signals Filter Pills
+  document.querySelectorAll(".ph-filter-pill").forEach(pill => {
+    pill.addEventListener("click", () => {
+      document.querySelectorAll(".ph-filter-pill").forEach(p => {
+        p.classList.remove("active", "bg-white", "dark:bg-slate-800", "shadow-sm");
+      });
+      pill.classList.add("active", "bg-white", "dark:bg-slate-800", "shadow-sm");
+      activePortfolioFilter = pill.getAttribute("data-ph-filter") || "ALL";
+      if (currentPortfolioData && currentPortfolioData.signals) {
+        renderPortfolioSignals(currentPortfolioData.signals, activePortfolioFilter);
+      }
+    });
+  });
+
+  // Copy Hiring Dossier as Markdown Button
+  if (copyHiringDossierBtn) {
+    copyHiringDossierBtn.addEventListener("click", async () => {
+      if (!currentPortfolioData) return;
+      try {
+        const md = generateHiringDossierMarkdown(currentPortfolioData);
+        await navigator.clipboard.writeText(md);
+        const origText = copyDossierLabel ? copyDossierLabel.textContent : "Copy Hiring Dossier as Markdown";
+        if (copyDossierLabel) copyDossierLabel.textContent = "Copied Dossier!";
+        copyHiringDossierBtn.classList.remove("bg-indigo-600", "hover:bg-indigo-700");
+        copyHiringDossierBtn.classList.add("bg-emerald-600", "hover:bg-emerald-700");
+        setTimeout(() => {
+          if (copyDossierLabel) copyDossierLabel.textContent = origText;
+          copyHiringDossierBtn.classList.remove("bg-emerald-600", "hover:bg-emerald-700");
+          copyHiringDossierBtn.classList.add("bg-indigo-600", "hover:bg-indigo-700");
+        }, 1500);
+      } catch (err) {
+        console.error("Failed to copy dossier to clipboard", err);
+      }
     });
   }
 
