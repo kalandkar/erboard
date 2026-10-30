@@ -18,6 +18,7 @@ from erb.reporting import (
     ResolvedEvidence,
     ReviewStatistics,
     persist_html_dashboard,
+    persist_portfolio_hiring_dashboard,
     refresh_dashboard_ui,
     run_dashboard_server,
     scan_reports_dir,
@@ -1109,3 +1110,247 @@ def test_persist_html_dashboard_with_portfolio_hiring(
     assert ".status-badge-unknown" in css_content
     assert "#portfolio-hiring-section" in css_content
 
+
+def test_persist_portfolio_hiring_dashboard_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from erb.reporting.models import PortfolioHiringReport, PortfolioSignalItem
+
+    base_reports_dir = tmp_path / "reports"
+    sig = PortfolioSignalItem(
+        id="hiring:1",
+        status="demonstrated",
+        signal_dimension="Architecture",
+        title="Decoupled Domain Layer",
+        severity=FindingSeverity.INFO,
+        confidence=0.95,
+        summary="Clean hexagonal architecture.",
+        hiring_relevance="Shows staff-level architectural maturity.",
+        recommendation="Walk through the ports and adapters in technical interview.",
+        evidence=["src/core.py:10-30"],
+        evidence_ids=["ev-1234567890abcdef"],
+        evidence_details=[
+            ResolvedEvidence(
+                evidence_id="ev-1234567890abcdef",
+                path="src/core.py",
+                line_start=10,
+                line_end=30,
+                location="src/core.py:10-30",
+                role="SERVICE",
+                excerpt="class DomainService:\n    pass",
+                is_excerpt=True,
+            )
+        ],
+    )
+    ph_report = PortfolioHiringReport(
+        enabled=True,
+        project_types=["service", "cli"],
+        executive_summary="Solid architectural execution across services.",
+        technical_perspective="Senior engineers will appreciate decoupled boundaries.",
+        nontechnical_perspective="Hiring managers will see strong delivery craft.",
+        limitations="Static analysis only; throughput needs live benchmarks.",
+        signals=[sig],
+        demonstrated_count=1,
+        potential_count=0,
+        gap_count=0,
+        unknown_count=0,
+    )
+    report = _create_sample_report("portfolio-hiring-app", project_types=["service", "cli"])
+    report = report.model_copy(update={"portfolio_hiring": ph_report})
+
+    review_cfg = resolve_review_config(
+        repository=tmp_path,
+        provider="gemini",
+        model="gemini-2.5-flash",
+    )
+
+    # Run 1:
+    t1 = datetime(2026, 10, 24, 16, 53, 14)
+    target_dir1, json_file1 = persist_portfolio_hiring_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        timestamp=t1,
+    )
+
+    assert target_dir1 is not None
+    assert json_file1 is not None
+    assert target_dir1.name == "portfolio-hiring-app"
+    assert json_file1.name == "portfolio-hiring-app_portfolio-hiring_report_24102026_165314.json"
+    assert json_file1.exists()
+
+    # Verify dedicated UI files and portfolio_manifest.json created
+    html_file = target_dir1 / "hiring-signals-report.html"
+    css_file = target_dir1 / "portfolio.css"
+    js_file = target_dir1 / "portfolio.js"
+    manifest_file = target_dir1 / "portfolio_manifest.json"
+
+    assert html_file.exists()
+    assert css_file.exists()
+    assert js_file.exists()
+    assert manifest_file.exists()
+
+    # Standard review files MUST NOT be created
+    assert not (target_dir1 / "report.html").exists()
+    assert not (target_dir1 / "style.css").exists()
+    assert not (target_dir1 / "main.js").exists()
+    assert not (target_dir1 / "manifest.json").exists()
+
+    # Check portfolio_manifest.json contents
+    p_manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    assert p_manifest["project_name"] == "portfolio-hiring-app"
+    assert p_manifest["latest"] == json_file1.name
+    assert len(p_manifest["reports"]) == 1
+    assert p_manifest["reports"][0]["filename"] == json_file1.name
+    assert p_manifest["reports"][0]["timestamp"] == "24102026_165314"
+    assert p_manifest["reports"][0]["label"] == "24-10-2026 16:53:14"
+
+    # Run 2:
+    t2 = datetime(2026, 10, 24, 17, 12, 14)
+    target_dir2, json_file2 = persist_portfolio_hiring_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        timestamp=t2,
+    )
+    assert target_dir2 == target_dir1
+    assert json_file2 is not None
+    assert json_file2.name == "portfolio-hiring-app_portfolio-hiring_report_24102026_171214.json"
+    assert json_file2 != json_file1
+
+    p_manifest2 = json.loads(manifest_file.read_text(encoding="utf-8"))
+    assert p_manifest2["latest"] == json_file2.name
+    assert len(p_manifest2["reports"]) == 2
+    assert p_manifest2["reports"][0]["filename"] == json_file2.name
+    assert p_manifest2["reports"][1]["filename"] == json_file1.name
+
+    # Run 3: Same second conflict resolution (e.g. sequence suffix)
+    target_dir3, json_file3 = persist_portfolio_hiring_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        timestamp=t2,
+    )
+    assert json_file3 is not None
+    assert json_file3.name == "portfolio-hiring-app_portfolio-hiring_report_24102026_171214_2.json"
+    assert json_file3.exists()
+
+    # Standard persist_html_dashboard must NOT include portfolio reports in manifest.json
+    # and must NOT create portfolio UI files
+    std_dir, std_json = persist_html_dashboard(
+        report=_create_sample_report("portfolio-hiring-app"),
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        timestamp=datetime(2026, 10, 24, 18, 0, 0),
+    )
+    assert std_dir == target_dir1
+    assert std_json is not None
+    std_manifest = json.loads((target_dir1 / "manifest.json").read_text(encoding="utf-8"))
+    for rep in std_manifest["reports"]:
+        assert "_portfolio-hiring_report_" not in rep["filename"]
+    assert std_manifest["latest"] == std_json.name
+
+    # Check template contents of hiring-signals-report.html, portfolio.js, portfolio.css
+    html_content = html_file.read_text(encoding="utf-8")
+    js_content = js_file.read_text(encoding="utf-8")
+    css_content = css_file.read_text(encoding="utf-8")
+
+    # View mode switcher (Individual vs Consolidated)
+    assert 'id="portfolio-view-mode"' in html_content
+    assert 'value="individual"' in html_content
+    assert 'value="consolidated"' in html_content
+    assert 'id="portfolio-report-selector"' in html_content
+
+    # Hero scorecard & Interactive Perspective cards
+    assert 'id="kpi-card-demonstrated"' in html_content
+    assert 'id="kpi-card-potential"' in html_content
+    assert 'id="kpi-card-gap"' in html_content
+    assert 'id="kpi-card-unknown"' in html_content
+    assert 'id="perspective-executive-body"' in html_content
+    assert 'id="perspective-recruiter-body"' in html_content
+    assert 'id="perspective-engineer-body"' in html_content
+    assert 'data-lens="executive"' in html_content
+    assert 'data-lens="recruiter"' in html_content
+    assert 'data-lens="architect"' in html_content
+
+    # 2-Mode PDF Export Dropdown
+    assert 'id="export-pdf-btn"' in html_content
+    assert 'id="export-compact-pdf-btn"' in html_content
+    assert 'id="export-full-pdf-btn"' in html_content
+
+    # Signal dimension matrix & filters & density controls
+    assert 'id="dimension-matrix-section"' in html_content
+    assert 'id="dimension-chips-container"' in html_content
+    assert 'id="signal-search"' in html_content
+    assert 'id="active-lens-indicator"' in html_content
+    assert 'id="status-filters"' in html_content
+    assert 'id="dimension-filter"' in html_content
+    assert 'id="signal-sort"' in html_content
+    assert 'id="toggle-density-btn"' in html_content
+    assert 'id="toggle-excerpts-btn"' in html_content
+
+    # JS aggregation, deduplication, and lens logic
+    assert "loadAllReportsForConsolidatedView" in js_content
+    assert "synthesizeConsolidatedReport" in js_content
+    assert "renderReport" in js_content
+    assert "consolidateSignals" in js_content
+    assert "areSimilarSignals" in js_content
+    assert "formatLensText" in js_content
+    assert "setLensFilter" in js_content
+    assert "print-compact-mode" in js_content
+    assert "occurrence_count" in js_content
+    assert "total_reports_count" in js_content
+    assert "Verified in" in js_content
+    assert "window.print()" in js_content
+    assert "copyMarkdownDossier" in js_content
+
+    # CSS styles & print rules
+    assert ".dim-chip" in css_content
+    assert ".perspective-card" in css_content
+    assert ".active-lens-card" in css_content
+    assert ".inline-file-pill" in css_content
+    assert ".compact-card-view" in css_content
+    assert ".signal-card" in css_content
+    assert "@media print" in css_content
+    assert "white-space: pre-wrap !important" in css_content
+    assert ".print-compact-mode" in css_content
+
+
+def test_signal_dimension_classification_guardrails():
+    from erb.reporting.models import _classify_signal_dimension
+
+    # 1. DTO repository with "workflow" word -> Architecture (not CI/CD)
+    dim1 = _classify_signal_dimension(
+        title="Rigorous Layered Architecture & DTO Isolation",
+        description="Encapsulates data transfer workflow through explicit DTO boundaries.",
+        impact="Decouples presentation from domain logic.",
+        evidence_paths=["backend/app/schemas/dto.py"],
+    )
+    assert dim1 == "Architecture"
+
+    # 2. Real CI/CD automation -> CI/CD & Delivery
+    dim2 = _classify_signal_dimension(
+        title="Automated Test & Release Workflows",
+        description="Comprehensive GitHub Actions build pipeline with Docker containerization.",
+        impact="Automates continuous integration and package publishing.",
+        evidence_paths=[".github/workflows/ci.yml", "Dockerfile"],
+    )
+    assert dim2 == "CI/CD & Delivery"
+
+    # 3. ADR specification -> Documentation or Architecture
+    dim3 = _classify_signal_dimension(
+        title="Architecture Decision Records",
+        description="Documented architectural tradeoffs and technology decisions.",
+        impact="Provides clear decision rationale for engineering panels.",
+        evidence_paths=["specs/adr-001.md"],
+    )
+    assert dim3 in ("Documentation", "Architecture")
+
+    # 4. Frontend normalizer / query keys -> Engineering Craft
+    dim4 = _classify_signal_dimension(
+        title="Type-Safe React Query Key Factory",
+        description="Centralized query key factory for caching consistency.",
+        impact="Eliminates query invalidation bugs.",
+        evidence_paths=["frontend/src/api/applicationKeys.ts"],
+    )
+    assert dim4 == "Engineering Craft"

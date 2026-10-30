@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{PROJECT_NAME}} - Portfolio &amp; Hiring Signals Report</title>
+  <link rel="stylesheet" href="portfolio.css">
+</head>
+<body>
+
+  <!-- Top Sticky Header Navigation -->
+  <header class="header-bar">
+    <div class="container header-content">
+      
+      <!-- Brand & Project Title -->
+      <div class="header-left">
+        <span class="brand-badge">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+          </svg>
+          ERB Signals
+        </span>
+        <h1 id="project-name" class="project-title truncate" title="{{PROJECT_NAME}}">
+          {{PROJECT_NAME}}
+        </h1>
+      </div>
+
+      <!-- Controls: View Mode, Report Run, Copy Dossier, PDF, Theme -->
+      <div class="header-right">
+        <!-- View Mode Selector -->
+        <select id="portfolio-view-mode" class="select-control" title="Switch between Individual Report and Consolidated Dossier view">
+          <option value="individual">Individual Report</option>
+          <option value="consolidated">Consolidated (All Reports)</option>
+        </select>
+
+        <!-- Historical Report Selector (Individual Mode) -->
+        <select id="portfolio-report-selector" class="select-control" title="Select a historical evaluation run">
+          <option value="">Loading historical runs...</option>
+        </select>
+
+        <!-- Copy Hiring Dossier (Markdown) -->
+        <button id="copy-markdown-btn" type="button" class="btn" title="Copy entire dossier as formatted Markdown for recruiting panels">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          <span>Copy Dossier (MD)</span>
+        </button>
+
+        <!-- Export as PDF Dropdown -->
+        <div class="pdf-export-dropdown-wrap">
+          <button id="export-pdf-btn" type="button" class="btn" aria-haspopup="true" aria-expanded="false" title="Print or export as PDF">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M6 9V2h12v7"></path>
+              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+              <rect x="6" y="14" width="12" height="8"></rect>
+            </svg>
+            <span>Export PDF ▾</span>
+          </button>
+          <div id="pdf-export-menu" class="pdf-dropdown-menu hidden">
+            <button type="button" id="export-compact-pdf-btn" class="pdf-menu-item">
+              <div class="pdf-item-title">📄 Compact Executive PDF (~8–15 pages)</div>
+              <div class="pdf-item-sub">Recommended for recruiters &amp; managers. Omits raw code blocks while keeping file badges.</div>
+            </button>
+            <button type="button" id="export-full-pdf-btn" class="pdf-menu-item">
+              <div class="pdf-item-title">📚 Full Technical Dossier PDF</div>
+              <div class="pdf-item-sub">Complete dossier with all verified repository code excerpts (with auto-wrap).</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Dark/Light Theme Toggle -->
+        <button id="theme-toggle" type="button" class="btn btn-icon" title="Toggle Light/Dark Theme">
+          <svg id="theme-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="container">
+
+    <!-- Hero Section: Repository Fingerprint & Overview -->
+    <section class="hero-section">
+      <div class="hero-card">
+        <div class="hero-header">
+          <div>
+            <h2 id="hero-title" class="hero-info-title">{{PROJECT_NAME}} — Portfolio &amp; Hiring Signals</h2>
+            <p id="hero-subtitle" class="hero-subtitle">
+              Evidence-backed technical craft, architecture maturity, and evaluation signals for hiring teams.
+            </p>
+          </div>
+          <div id="project-types-container" class="meta-badges">
+            <span class="badge badge-archetype">CLI</span>
+            <span class="badge badge-archetype">TOOLING</span>
+          </div>
+        </div>
+
+        <!-- Consolidated Banner (Shown only in Consolidated Mode) -->
+        <div id="consolidated-banner" class="consolidated-banner hidden">
+          <div>
+            <strong style="color: var(--indigo-primary); font-size: 0.9375rem;">Consolidated Portfolio Dossier</strong>
+            <p style="font-size: 0.8125rem; color: var(--text-secondary); margin-top: 0.15rem;">
+              Synthesizing verified signals across <span id="consolidated-report-count" style="font-weight: 700;">all historical evaluation runs</span>.
+              Deduplicated and multi-run verified.
+            </p>
+          </div>
+          <span class="badge badge-archetype" style="background-color: var(--indigo-subtle); font-size: 0.75rem;">
+            Multi-Report Synthesis
+          </span>
+        </div>
+
+        <!-- Fingerprint Metadata Grid -->
+        <div class="fingerprint-grid">
+          <div class="fingerprint-item">
+            <span class="fingerprint-label">Run Timestamp</span>
+            <span id="fp-timestamp" class="fingerprint-val">—</span>
+          </div>
+          <div class="fingerprint-item">
+            <span class="fingerprint-label">Total Files</span>
+            <span id="fp-files" class="fingerprint-val">—</span>
+          </div>
+          <div class="fingerprint-item">
+            <span class="fingerprint-label">Lines of Code</span>
+            <span id="fp-lines" class="fingerprint-val">—</span>
+          </div>
+          <div class="fingerprint-item">
+            <span class="fingerprint-label">Context Tokens</span>
+            <span id="fp-tokens" class="fingerprint-val">—</span>
+          </div>
+          <div class="fingerprint-item">
+            <span class="fingerprint-label">Lockfile Status</span>
+            <span id="fp-lockfile" class="fingerprint-val">—</span>
+          </div>
+          <div class="fingerprint-item">
+            <span class="fingerprint-label">Evaluation Duration</span>
+            <span id="fp-duration" class="fingerprint-val">—</span>
+          </div>
+        </div>
+
+        <!-- 4 Signal KPI Cards -->
+        <div class="kpi-grid">
+          <div id="kpi-card-demonstrated" class="kpi-card kpi-card-demonstrated" data-status="DEMONSTRATED" title="Click to filter by Demonstrated Strengths">
+            <div class="kpi-header">
+              <span class="kpi-title">✓ Demonstrated</span>
+              <span id="kpi-demonstrated-count" class="kpi-count" style="color: var(--demonstrated-accent);">0</span>
+            </div>
+            <p class="kpi-desc">Verified positive engineering craft &amp; architecture strengths in repository</p>
+          </div>
+
+          <div id="kpi-card-potential" class="kpi-card kpi-card-potential" data-status="POTENTIAL" title="Click to filter by Potential Signals">
+            <div class="kpi-header">
+              <span class="kpi-title">◈ Potential Signals</span>
+              <span id="kpi-potential-count" class="kpi-count" style="color: var(--potential-accent);">0</span>
+            </div>
+            <p class="kpi-desc">Promising capabilities to explore or verify in technical interview</p>
+          </div>
+
+          <div id="kpi-card-gap" class="kpi-card kpi-card-gap" data-status="GAP" title="Click to filter by Actionable Gaps">
+            <div class="kpi-header">
+              <span class="kpi-title">! Actionable Gaps</span>
+              <span id="kpi-gap-count" class="kpi-count" style="color: var(--gap-accent);">0</span>
+            </div>
+            <p class="kpi-desc">High-ROI polish opportunities before sharing with hiring panels</p>
+          </div>
+
+          <div id="kpi-card-unknown" class="kpi-card kpi-card-unknown" data-status="UNKNOWN" title="Click to filter by Unknown dimensions">
+            <div class="kpi-header">
+              <span class="kpi-title">? Unverified</span>
+              <span id="kpi-unknown-count" class="kpi-count" style="color: var(--unknown-accent);">0</span>
+            </div>
+            <p class="kpi-desc">Dimensions not conclusively observable from static repository code alone</p>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- Stakeholder Perspective Lenses (3 Executive Briefs) -->
+    <section class="perspectives-grid">
+      <!-- 1. Executive Brief -->
+      <div id="lens-card-executive" class="perspective-card" role="button" tabindex="0" data-lens="executive" title="Click to filter signals for Executive Hiring Brief">
+        <div class="perspective-header">
+          <span class="perspective-icon">🎯</span>
+          <div>
+            <h3 class="perspective-title">Executive Hiring Brief</h3>
+            <span class="perspective-subtitle">Core engineering impression &amp; standout strengths</span>
+          </div>
+        </div>
+        <div id="perspective-executive-body" class="perspective-body">
+          Synthesizing repository signals...
+        </div>
+        <div class="lens-card-footer">
+          <span class="lens-hint">Click to filter signals for this lens →</span>
+          <span class="lens-active-badge hidden">Active Lens Filter ✕</span>
+        </div>
+      </div>
+
+      <!-- 2. Recruiter & Hiring Manager Lens -->
+      <div id="lens-card-recruiter" class="perspective-card" role="button" tabindex="0" data-lens="recruiter" title="Click to filter signals for Recruiter &amp; Manager Lens">
+        <div class="perspective-header">
+          <span class="perspective-icon">🤝</span>
+          <div>
+            <h3 class="perspective-title">Recruiter &amp; Manager Lens</h3>
+            <span class="perspective-subtitle">Purpose, completeness, clarity &amp; portfolio readiness</span>
+          </div>
+        </div>
+        <div id="perspective-recruiter-body" class="perspective-body">
+          Synthesizing portfolio presentation signals...
+        </div>
+        <div class="lens-card-footer">
+          <span class="lens-hint">Click to filter signals for this lens →</span>
+          <span class="lens-active-badge hidden">Active Lens Filter ✕</span>
+        </div>
+      </div>
+
+      <!-- 3. Senior Engineer & Architect Lens -->
+      <div id="lens-card-architect" class="perspective-card" role="button" tabindex="0" data-lens="architect" title="Click to filter signals for Senior Engineer &amp; Architect Lens">
+        <div class="perspective-header">
+          <span class="perspective-icon">⚙️</span>
+          <div>
+            <h3 class="perspective-title">Senior Engineer &amp; Architect Lens</h3>
+            <span class="perspective-subtitle">Modularity, error handling, testing &amp; system craft</span>
+          </div>
+        </div>
+        <div id="perspective-engineer-body" class="perspective-body">
+          Synthesizing technical depth signals...
+        </div>
+        <div class="lens-card-footer">
+          <span class="lens-hint">Click to filter signals for this lens →</span>
+          <span class="lens-active-badge hidden">Active Lens Filter ✕</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 18-Category Dimension Matrix -->
+    <section id="dimension-matrix-section" class="dimension-matrix-section">
+      <div class="matrix-header">
+        <span class="matrix-title">Signal Dimension Matrix</span>
+        <span id="dim-reset-btn" style="font-size: 0.75rem; color: var(--indigo-primary); font-weight: 600; cursor: pointer;">
+          Reset to All Dimensions
+        </span>
+      </div>
+      <div id="dimension-chips-container" class="dimension-chips-container">
+        <!-- Rendered dynamically via portfolio.js -->
+      </div>
+    </section>
+
+    <!-- Filter & Search Bar -->
+    <section class="filter-bar">
+      <!-- Search Input -->
+      <div class="search-input-wrap">
+        <svg class="search-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+        </svg>
+        <input id="signal-search" type="text" class="search-input" placeholder="Search signals, dimensions, file paths, or code excerpts...">
+      </div>
+
+      <!-- Active Lens Preset Indicator Pill -->
+      <div id="active-lens-indicator" class="active-lens-pill hidden">
+        <span>Lens: <strong id="active-lens-name">Executive</strong></span>
+        <button type="button" id="clear-lens-btn" class="clear-lens-btn" title="Reset Lens Preset Filter">✕</button>
+      </div>
+
+      <!-- Status Filter Pills -->
+      <div id="status-filters" class="status-pills">
+        <button type="button" class="status-pill active" data-status="ALL">All Signals</button>
+        <button type="button" class="status-pill" data-status="DEMONSTRATED">Demonstrated</button>
+        <button type="button" class="status-pill" data-status="POTENTIAL">Potential</button>
+        <button type="button" class="status-pill" data-status="GAP">Gaps</button>
+        <button type="button" class="status-pill" data-status="UNKNOWN">Unverified</button>
+      </div>
+
+      <!-- Dimension Selector Dropdown -->
+      <select id="dimension-filter" class="select-control" style="min-width: 170px;">
+        <option value="ALL">All Dimensions</option>
+      </select>
+
+      <!-- Sort Selector Dropdown -->
+      <select id="signal-sort" class="select-control" style="min-width: 190px;">
+        <option value="status-strength">Sort: Strengths First</option>
+        <option value="status-gap">Sort: Gaps First</option>
+        <option value="confidence">Sort: Highest Confidence</option>
+        <option value="dimension">Sort: Dimension (A-Z)</option>
+        <option value="tech-depth">Sort: Technical Depth (Evidence Count)</option>
+        <option value="readiness">Sort: Portfolio Readiness &amp; Clarity</option>
+      </select>
+
+      <!-- View Controls: Density & Code Excerpts -->
+      <div class="view-controls">
+        <button type="button" id="toggle-density-btn" class="btn btn-sm" title="Toggle Compact Card Overview">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="8" y1="6" x2="21" y2="6"></line>
+            <line x1="8" y1="12" x2="21" y2="12"></line>
+            <line x1="8" y1="18" x2="21" y2="18"></line>
+            <line x1="3" y1="6" x2="3.01" y2="6"></line>
+            <line x1="3" y1="12" x2="3.01" y2="12"></line>
+            <line x1="3" y1="18" x2="3.01" y2="18"></line>
+          </svg>
+          <span id="density-btn-label">Compact View</span>
+        </button>
+
+        <button type="button" id="toggle-excerpts-btn" class="btn btn-sm" title="Expand or collapse all code excerpt accordions">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="7 13 12 18 17 13"></polyline>
+            <polyline points="7 6 12 11 17 6"></polyline>
+          </svg>
+          <span id="excerpts-btn-label">Expand All Code</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Signals Cards Container -->
+    <section id="signals-container" class="signals-container">
+      <!-- Rendered dynamically via portfolio.js -->
+    </section>
+
+    <!-- Empty State (When filters match nothing) -->
+    <div id="empty-state" class="empty-state hidden">
+      <div class="empty-icon">🔍</div>
+      <h3 class="empty-title">No matching signals found</h3>
+      <p class="empty-desc">Try clearing your search query or adjusting your status and dimension filters.</p>
+    </div>
+
+  </main>
+
+  <!-- Embedded Initial Report JSON (Generated on CLI runs) -->
+  {{EMBEDDED_INITIAL_DATA}}
+
+  <!-- Dashboard Client Logic -->
+  <script src="portfolio.js"></script>
+</body>
+</html>

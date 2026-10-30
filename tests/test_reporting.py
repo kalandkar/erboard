@@ -1226,9 +1226,7 @@ def test_from_review_state_preserves_explicit_ids_and_avoids_collisions() -> Non
         severity=FindingSeverity.HIGH,
     )
 
-    state.synthesis = ReviewSynthesis(
-        findings=[f_auto_sec, f_custom_id, f_explicit_sec]
-    )
+    state.synthesis = ReviewSynthesis(findings=[f_auto_sec, f_custom_id, f_explicit_sec])
 
     report = FinalReviewReport.from_review_state(state)
     id_map = {f.title: f.id for f in report.findings}
@@ -1849,8 +1847,7 @@ def test_portfolio_hiring_terminal_and_json_formatting() -> None:
     assert "Hiring teams will see clear engineering standards." in terminal_out
     assert (
         "Summary Counts: 1 Demonstrated Strengths | 0 Potential / Verify | 0 Actionable Gaps | 0"
-        " Unknowns"
-        in terminal_out
+        " Unknowns" in terminal_out
     )
     assert "[DEMONSTRATED] Decoupled Domain Layer" in terminal_out
     assert "Dimension:       Architecture" in terminal_out
@@ -1863,5 +1860,3 @@ def test_portfolio_hiring_terminal_and_json_formatting() -> None:
     assert data["portfolio_hiring"]["enabled"] is True
     assert data["portfolio_hiring"]["demonstrated_count"] == 1
     assert data["portfolio_hiring"]["signals"][0]["title"] == "Decoupled Domain Layer"
-
-

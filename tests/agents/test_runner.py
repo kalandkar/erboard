@@ -577,4 +577,3 @@ def test_runner_incremental_checkpoint_and_resume(tmp_path: Path) -> None:
 
     # Checkpoint should be deleted upon successful completion
     assert not chk_file.is_file()
-

@@ -50,4 +50,3 @@ def collect_git_metadata(
         ),
         "is_dirty": is_dirty,
     }
-

@@ -21,6 +21,7 @@ class ReviewStarted:
     model: str
     total_agents: int
     project_types: list[str] | None = None
+    mode: str | None = None
 
 
 @dataclass(frozen=True)
@@ -36,10 +37,22 @@ class RepositoryAnalysisCompleted:
 
 
 @dataclass(frozen=True)
+class ContextDumpGenerated:
+    """Emitted when repository context dump is generated."""
+
+    filename: str
+    duration: float
+    total_files: int
+    total_tokens: int
+    total_chunks: int
+
+
+@dataclass(frozen=True)
 class ReviewPlanResolved:
     """Emitted when the dependency-expanded agent execution plan is ready."""
 
     total_agents: int
+    plan_text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +74,7 @@ class AgentCompleted:
     duration: float
     finding_count: int
     usage: LLMUsage | None = None
+    finding_label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -113,6 +127,8 @@ class ReviewCompleted:
     successful_agents: int
     failed_agents: int
     total_usage: LLMUsage | None = None
+    finding_label: str | None = None
+    findings_summary: str | None = None
 
 
 @dataclass(frozen=True)
@@ -128,6 +144,7 @@ ProgressEvent = (
     ReviewStarted
     | RepositoryAnalysisStarted
     | RepositoryAnalysisCompleted
+    | ContextDumpGenerated
     | ReviewPlanResolved
     | AgentStarted
     | AgentCompleted
@@ -175,12 +192,36 @@ class CLIProgressReporter:
     Writes to stderr so stdout remains clean for machine-readable output (e.g. JSON).
     """
 
+    _ACTIVE_INSTANCE: CLIProgressReporter | None = None
+
     def __init__(self, console: Console | None = None) -> None:
         self.console = console or Console(stderr=True)
         self.events: list[Any] = []
         self._status: Status | None = None
+        self._status_text: str = ""
+        CLIProgressReporter._ACTIVE_INSTANCE = self
+
+    @property
+    def status_text(self) -> str:
+        """Current status message text."""
+        return self._status_text
+
+    def update_status(self, message: str) -> None:
+        """Update live status message without interrupting spinner."""
+        self._status_text = message
+        if self._status is None:
+            self._status = self.console.status(message, spinner="dots")
+            self._status.start()
+        else:
+            self._status.update(message)
+
+    @classmethod
+    def get_active(cls) -> CLIProgressReporter | None:
+        """Return the currently active CLIProgressReporter instance if available."""
+        return cls._ACTIVE_INSTANCE
 
     def _start_status(self, message: str) -> None:
+        self._status_text = message
         if self._status is None:
             self._status = self.console.status(message, spinner="dots")
             self._status.start()
@@ -191,6 +232,7 @@ class CLIProgressReporter:
         if self._status is not None:
             self._status.stop()
             self._status = None
+            self._status_text = ""
 
     def on_event(self, event: Any) -> None:
         """Record and render a review progress event."""
@@ -207,7 +249,10 @@ class CLIProgressReporter:
                 self.console.print(f"Type:       [cyan]{type_str}[/cyan]")
             elif event.project_types is not None:
                 self.console.print("Type:       [cyan]unknown[/cyan]")
-            self.console.print(f"Profile:    [cyan]{event.profile.upper()}[/cyan]")
+            if event.mode:
+                self.console.print(f"Mode:       [cyan]{event.mode}[/cyan]")
+            else:
+                self.console.print(f"Profile:    [cyan]{event.profile.upper()}[/cyan]")
             self.console.print(f"Provider:   [cyan]{event.provider.capitalize()}[/cyan]")
             self.console.print(f"Model:      [cyan]{event.model}[/cyan]")
             self.console.print()
@@ -222,9 +267,22 @@ class CLIProgressReporter:
                 f"[dim]{event.duration:.2f}s[/dim]"
             )
 
+        elif isinstance(event, ContextDumpGenerated):
+            self._stop_status()
+            token_str = _format_token_count(event.total_tokens)
+            self.console.print(
+                f"[green]✓[/green] Context dump generated ({event.filename})              "
+                f"[dim]{event.duration:.2f}s[/dim]  "
+                f"[dim]({event.total_files} files, {token_str} est. tokens, "
+                f"{event.total_chunks} chunks)[/dim]"
+            )
+
         elif isinstance(event, ReviewPlanResolved):
             self.console.print()
-            self.console.print(f"Review plan: [bold]{event.total_agents}[/bold] agents")
+            if event.plan_text:
+                self.console.print(f"Review plan: [bold]{event.plan_text}[/bold]")
+            else:
+                self.console.print(f"Review plan: [bold]{event.total_agents}[/bold] agents")
             self.console.print()
 
         elif isinstance(event, AgentStarted):
@@ -232,9 +290,12 @@ class CLIProgressReporter:
 
         elif isinstance(event, AgentCompleted):
             self._stop_status()
-            findings_label = (
-                "1 finding" if event.finding_count == 1 else f"{event.finding_count} findings"
-            )
+            if event.finding_label:
+                findings_label = event.finding_label
+            else:
+                findings_label = (
+                    "1 finding" if event.finding_count == 1 else f"{event.finding_count} findings"
+                )
             token_label = ""
             if event.usage and event.usage.total_tokens is not None:
                 token_str = _format_tokens(event.usage)
@@ -305,7 +366,13 @@ class CLIProgressReporter:
                 self.console.print(f"Agent failures:   [red]{event.failed_agents}[/red]")
             else:
                 self.console.print("[bold]Review completed[/bold]")
-            self.console.print(f"Findings: [bold]{event.finding_count}[/bold]")
+            if event.finding_label:
+                detail = f" ({event.findings_summary})" if event.findings_summary else ""
+                self.console.print(
+                    f"{event.finding_label}: [bold]{event.finding_count}[/bold]{detail}"
+                )
+            else:
+                self.console.print(f"Findings: [bold]{event.finding_count}[/bold]")
             self.console.print(f"Duration: [dim]{event.duration:.2f}s[/dim]")
             if event.total_usage and event.total_usage.total_tokens is not None:
                 usage = event.total_usage

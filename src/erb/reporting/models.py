@@ -79,11 +79,7 @@ def assign_consolidated_finding_ids(
 
     Preserves existing explicit IDs, avoiding ID collisions.
     """
-    existing_ids = {
-        str(f.id).strip()
-        for f in findings
-        if f.id is not None and str(f.id).strip()
-    }
+    existing_ids = {str(f.id).strip() for f in findings if f.id is not None and str(f.id).strip()}
     category_counters: dict[str, int] = {}
     updated: list[SynthesizedFinding] = []
 
@@ -350,9 +346,7 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
 
             status_enum = a.status
             status_val = (
-                status_enum.value
-                if hasattr(status_enum, "value")
-                else str(status_enum).lower()
+                status_enum.value if hasattr(status_enum, "value") else str(status_enum).lower()
             )
             if status_val == "failed":
                 status = "failed"
@@ -368,14 +362,12 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
                 else:
                     status = "clean"
 
-            duration_s = (
-                round(a.duration_ms / 1000.0, 3)
-                if a.duration_ms is not None
-                else None
-            )
+            duration_s = round(a.duration_ms / 1000.0, 3) if a.duration_ms is not None else None
 
-            usage = a.usage or (a.result.usage if a.result else None) or (
-                state.agent_results[name].usage if name in state.agent_results else None
+            usage = (
+                a.usage
+                or (a.result.usage if a.result else None)
+                or (state.agent_results[name].usage if name in state.agent_results else None)
             )
             input_tokens = getattr(usage, "input_tokens", 0) or 0
             output_tokens = getattr(usage, "output_tokens", 0) or 0
@@ -512,9 +504,15 @@ class PortfolioHiringReport(BaseModel):
     enabled: bool = False
     project_types: list[str] = Field(default_factory=list)
     executive_summary: str = ""
+    executive_brief: str = ""
     technical_perspective: str = ""
+    engineer_lens: str = ""
     nontechnical_perspective: str = ""
+    recruiter_lens: str = ""
     limitations: str = ""
+    context_tokens: int | None = None
+    total_files_analyzed: int | None = None
+    chunks_analyzed: int | None = None
     signals: list[PortfolioSignalItem] = Field(default_factory=list)
     demonstrated_count: int = 0
     potential_count: int = 0
@@ -573,72 +571,374 @@ def _parse_portfolio_summary(summary_text: str) -> tuple[str, str, str, str]:
     return exec_s, tech_s, nontech_s, limit_s
 
 
-def _classify_signal_dimension(title: str, description: str, impact: str) -> str:
-    """Classify a signal into one of ERB's hiring taxonomy dimensions."""
+SIGNAL_STOP_WORDS: set[str] = {
+    "rigorous",
+    "comprehensive",
+    "exceptional",
+    "advanced",
+    "robust",
+    "proactive",
+    "clean",
+    "discipline",
+    "verification",
+    "verified",
+    "handling",
+    "pattern",
+    "patterns",
+    "practice",
+    "practices",
+    "system",
+    "systems",
+    "engine",
+    "layer",
+    "layered",
+    "boundaries",
+    "boundary",
+    "isolation",
+    "signal",
+    "signals",
+    "chunk",
+    "chunks",
+    "repo",
+    "repository",
+    "codebase",
+    "project",
+    "module",
+    "modules",
+    "file",
+    "files",
+    "item",
+    "items",
+    "of",
+    "and",
+    "in",
+    "for",
+    "with",
+    "the",
+    "a",
+    "an",
+    "at",
+    "by",
+    "from",
+    "to",
+    "on",
+    "using",
+    "via",
+    "across",
+    "over",
+    "high",
+    "deep",
+    "strong",
+    "solid",
+    "thorough",
+    "explicit",
+    "consistent",
+    "standard",
+}
+
+
+def _stem_signal_word(word: str) -> str:
+    """Strip common morphological suffixes for robust token-stem similarity."""
+    w = word.lower().strip()
+    w = re.sub(r"[^\w]", "", w)
+    for suffix in ("tion", "sion", "ment", "ing", "ies", "ed", "es", "s", "al"):
+        if len(w) > len(suffix) + 3 and w.endswith(suffix):
+            w = w[: -len(suffix)]
+            break
+    return w
+
+
+def extract_signal_title_stems(title: str) -> set[str]:
+    """Extract significant lowercase word stems from a signal title."""
+    clean = re.sub(
+        r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*",
+        "",
+        title,
+        flags=re.IGNORECASE,
+    )
+    words = re.findall(r"[a-zA-Z0-9]+", clean.lower())
+    stems: set[str] = set()
+    for w in words:
+        if len(w) <= 2 or w in SIGNAL_STOP_WORDS:
+            continue
+        stem = _stem_signal_word(w)
+        if len(stem) >= 3 and stem not in SIGNAL_STOP_WORDS:
+            stems.add(stem)
+    return stems
+
+
+def are_similar_signals(title_a: str, title_b: str) -> bool:
+    """Determine if two signal titles describe the same underlying capability."""
+    clean_a = (
+        re.sub(
+            r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*",
+            "",
+            title_a,
+            flags=re.IGNORECASE,
+        )
+        .strip()
+        .lower()
+    )
+    clean_b = (
+        re.sub(
+            r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*",
+            "",
+            title_b,
+            flags=re.IGNORECASE,
+        )
+        .strip()
+        .lower()
+    )
+
+    if clean_a == clean_b:
+        return True
+
+    stems_a = extract_signal_title_stems(clean_a)
+    stems_b = extract_signal_title_stems(clean_b)
+    if not stems_a or not stems_b:
+        return False
+
+    intersection = stems_a & stems_b
+    union = stems_a | stems_b
+    if not union:
+        return False
+
+    jaccard = len(intersection) / len(union)
+    if jaccard >= 0.45:
+        return True
+
+    if len(intersection) >= 2 and (intersection == stems_a or intersection == stems_b):
+        return True
+
+    if len(intersection) >= 3:
+        return True
+
+    return False
+
+
+def _classify_signal_dimension(
+    title: str,
+    description: str,
+    impact: str,
+    evidence_paths: list[str] | None = None,
+) -> str:
+    """Classify a signal into one of ERB's hiring taxonomy dimensions deterministically."""
     text = f"{title} {description} {impact}".lower()
+    paths_str = " ".join(evidence_paths or []).lower()
+    full_context = f"{text} {paths_str}"
+
+    # Guardrail 1: Frontend components, DOM normalizers, and key factories -> Engineering Craft
     if any(
-        k in text
-        for k in ("ci/cd", "pipeline", "delivery", "release", "github actions", "workflow")
+        k in full_context
+        for k in (
+            "applicationkeys.ts",
+            "docxdomnormalizer.ts",
+            "domnormalizer",
+            "dom normalization",
+            "react query",
+            "query key factory",
+            "react component",
+            "tailwind",
+            "frontend component",
+        )
     ):
+        return "Engineering Craft"
+
+    # Guardrail 2: ADRs and architecture specifications -> Documentation or Architecture
+    if any(
+        k in full_context
+        for k in (
+            "specs/",
+            "/specs",
+            "adr/",
+            "adrs/",
+            "architecture decision",
+            "decision record",
+        )
+    ):
+        if any(k in full_context for k in ("architecture", "boundary", "isolation", "tradeoff")):
+            return "Architecture"
+        return "Documentation"
+
+    if any(k in paths_str for k in ("readme.md", "docs/", "/docs/")) and any(
+        k in text for k in ("readme", "documentation", "guide")
+    ):
+        return "Documentation"
+
+    # Guardrail 3: Strict CI/CD check (disallow bare "workflow" if related to DTO/app flow)
+    is_true_cicd = any(
+        k in full_context
+        for k in (
+            "ci/cd",
+            "github actions",
+            ".github/workflows",
+            ".circleci",
+            ".gitlab-ci",
+            "workflow_dispatch",
+            "dockerfile",
+            "docker-compose",
+            "containerization",
+            "release pipeline",
+            "build pipeline",
+            "semantic-release",
+            "package publishing",
+            "continuous integration",
+            "continuous delivery",
+        )
+    )
+    if is_true_cicd:
         return "CI/CD & Delivery"
-    if any(k in text for k in ("test", "coverage", "mock", "fixture", "assertion", "e2e")):
+
+    # AI / LLM Engineering
+    if any(
+        k in full_context
+        for k in (
+            "anti-hallucination",
+            "antihallucination",
+            "grounding validation",
+            "langgraph",
+            "langchain",
+            "prompt engineering",
+            "embeddings",
+            "vector database",
+            "llm orchestration",
+        )
+    ):
+        if any(k in text for k in ("architecture", "boundary", "isolation")):
+            return "Architecture"
+        return "Engineering Craft"
+
+    # Testing Discipline
+    if any(
+        k in text for k in ("test", "coverage", "mock", "fixture", "assertion", "e2e", "unit test")
+    ):
         return "Testing Discipline"
-    if any(
-        k in text
-        for k in ("security", "secret", "token", "auth", "permission", "vulnerability")
-    ):
-        return "Security & Privacy"
-    if any(
-        k in text
-        for k in ("architecture", "boundary", "isolation", "layer", "adr", "tradeoff", "decision")
-    ):
-        return "Architecture"
-    if any(
-        k in text
-        for k in ("performance", "benchmark", "throughput", "latency", "rps", "cache")
-    ):
-        return "Performance"
+
+    # Security & Privacy
     if any(
         k in text
         for k in (
-            "reliability", "resilience", "timeout", "retry", "graceful", "shutdown",
-            "observability", "metrics",
+            "security",
+            "secret",
+            "token",
+            "auth",
+            "permission",
+            "vulnerability",
+            "encryption",
+            "sanitiz",
+        )
+    ):
+        return "Security & Privacy"
+
+    # Architecture (including DTO, repository isolation, boundaries)
+    if any(
+        k in text
+        for k in (
+            "architecture",
+            "boundary",
+            "isolation",
+            "layer",
+            "dto",
+            "repository pattern",
+            "tradeoff",
+            "decision",
+            "state machine",
+        )
+    ):
+        return "Architecture"
+
+    # Performance
+    if any(
+        k in text for k in ("performance", "benchmark", "throughput", "latency", "rps", "cache")
+    ):
+        return "Performance"
+
+    # Reliability & Operations
+    if any(
+        k in text
+        for k in (
+            "reliability",
+            "resilience",
+            "timeout",
+            "retry",
+            "graceful",
+            "shutdown",
+            "observability",
+            "metrics",
         )
     ):
         return "Reliability & Operations"
+
+    # Documentation
     if any(k in text for k in ("doc", "readme", "explanation", "guide", "diagram")):
         return "Documentation"
-    if any(k in text for k in ("api", "contract", "endpoint", "status code", "payload")):
-        return "API Quality"
+
+    # API Quality
     if any(
         k in text
-        for k in ("database", "sql", "migration", "persistence", "schema", "transaction")
+        for k in ("api contract", "rest api", "endpoint", "status code", "payload validation")
+    ):
+        return "API Quality"
+
+    # Data Architecture
+    if any(
+        k in text for k in ("database", "sql", "migration", "persistence", "schema", "transaction")
     ):
         return "Data Architecture"
+
+    # Tooling & DevEx
     if any(
         k in text
         for k in (
-            "tooling", "devex", "linter", "formatter", "lockfile", "environment", "setup"
+            "tooling",
+            "devex",
+            "linter",
+            "formatter",
+            "lockfile",
+            "environment",
+            "setup",
+            "pre-commit",
         )
     ):
         return "Tooling & DevEx"
+
+    # Repository Organization
     if any(k in text for k in ("organization", "layout", "directory", "clean", "hygiene")):
         return "Repository Organization"
+
+    # Product Thinking
     if any(
         k in text
-        for k in ("product", "user", "workflow", "problem statement", "cli ergonomics")
+        for k in (
+            "product thinking",
+            "user persona",
+            "problem statement",
+            "cli ergonomics",
+            "user workflow",
+        )
     ):
         return "Product Thinking"
+
+    # Team Readiness
     if any(k in text for k in ("collaboration", "onboarding", "contribution", "team")):
         return "Team Readiness"
+
+    # Engineering Judgment
     if any(k in text for k in ("ownership", "initiative", "judgment", "anticipation")):
         return "Engineering Judgment"
+
+    # Portfolio Presentation
     if any(k in text for k in ("portfolio", "presentation", "demo", "sample", "entrypoint")):
         return "Portfolio Presentation"
+
+    # Evidence Credibility
     if any(k in text for k in ("evidence", "credibility", "traceable", "discrepancy")):
         return "Evidence Credibility"
-    if any(k in text for k in ("cli", "service", "frontend", "worker", "library", "ai-llm")):
+
+    # Domain & Project Type
+    if any(k in text for k in ("cli tool", "service", "frontend app", "worker", "library")):
         return "Domain & Project Type"
+
     return "Engineering Craft"
 
 
@@ -662,7 +962,6 @@ class FinalReviewReport(BaseModel):
     agent_executions: list[AgentExecutionReport] = Field(default_factory=list)
     repository_overview: ReportRepositoryOverview | None = None
     portfolio_hiring: PortfolioHiringReport | None = None
-
 
     @model_validator(mode="before")
     @classmethod
@@ -831,50 +1130,127 @@ class FinalReviewReport(BaseModel):
                         else FindingSeverity(str(f.severity).lower())
                     )
 
+                details, combined_ev = resolve_evidence_for_finding(f, state)
                 dim = _classify_signal_dimension(
                     clean_title,
                     getattr(f, "description", "") or "",
                     getattr(f, "impact", "") or "",
+                    evidence_paths=combined_ev,
                 )
-                details, combined_ev = resolve_evidence_for_finding(f, state)
 
-                signal_items.append(
-                    PortfolioSignalItem(
-                        id=str(f.id) if getattr(f, "id", None) else f"hiring:{idx + 1}",
-                        status=status,
-                        signal_dimension=dim,
-                        title=clean_title,
-                        severity=signal_sev,
-                        confidence=float(getattr(f, "confidence", 1.0)),
-                        summary=(
-                            getattr(f, "description", None)
-                            or getattr(f, "summary", None)
-                            or clean_title
-                        ),
-                        hiring_relevance=(
-                            getattr(f, "impact", None)
-                            or "Provides concrete evidence for technical and "
-                            "non-technical hiring evaluation."
-                        ),
-                        recommendation=getattr(f, "recommendation", None) or (
-                            "Highlight this demonstrated strength in technical interviews."
-                            if status == "demonstrated"
-                            else "Address this gap to strengthen portfolio credibility."
-                        ),
-                        evidence_ids=list(getattr(f, "evidence_ids", [])),
-                        evidence=combined_ev,
-                        evidence_details=details,
+                matched_sig_idx: int | None = None
+                for s_idx, existing_sig in enumerate(signal_items):
+                    if existing_sig.status == status and are_similar_signals(
+                        existing_sig.title, clean_title
+                    ):
+                        matched_sig_idx = s_idx
+                        break
+
+                if matched_sig_idx is not None:
+                    existing_sig = signal_items[matched_sig_idx]
+                    merged_ev_ids = list(
+                        dict.fromkeys(
+                            existing_sig.evidence_ids + list(getattr(f, "evidence_ids", []))
+                        )
+                    )[:6]
+                    merged_ev = list(dict.fromkeys(existing_sig.evidence + combined_ev))[:6]
+                    det_map = {d.evidence_id: d for d in existing_sig.evidence_details}
+                    for d in details:
+                        det_map[d.evidence_id] = d
+                    merged_details = list(det_map.values())[:6]
+                    max_c = max(existing_sig.confidence, float(getattr(f, "confidence", 1.0)))
+                    f_desc = getattr(f, "description", None) or getattr(f, "summary", None) or ""
+                    rich_sum = (
+                        f_desc
+                        if len(f_desc) > len(existing_sig.summary or "")
+                        else existing_sig.summary
                     )
-                )
+                    f_imp = getattr(f, "impact", "") or ""
+                    rich_rel = (
+                        f_imp
+                        if len(f_imp) > len(existing_sig.hiring_relevance or "")
+                        else existing_sig.hiring_relevance
+                    )
+                    f_rec = getattr(f, "recommendation", "") or ""
+                    rich_rec = (
+                        f_rec
+                        if len(f_rec) > len(existing_sig.recommendation or "")
+                        else existing_sig.recommendation
+                    )
+
+                    signal_items[matched_sig_idx] = existing_sig.model_copy(
+                        update={
+                            "evidence_ids": merged_ev_ids,
+                            "evidence": merged_ev,
+                            "evidence_details": merged_details,
+                            "confidence": max_c,
+                            "summary": rich_sum,
+                            "hiring_relevance": rich_rel,
+                            "recommendation": rich_rec,
+                        }
+                    )
+                else:
+                    signal_items.append(
+                        PortfolioSignalItem(
+                            id=str(f.id) if getattr(f, "id", None) else f"hiring:{idx + 1}",
+                            status=status,
+                            signal_dimension=dim,
+                            title=clean_title,
+                            severity=signal_sev,
+                            confidence=float(getattr(f, "confidence", 1.0)),
+                            summary=(
+                                getattr(f, "description", None)
+                                or getattr(f, "summary", None)
+                                or clean_title
+                            ),
+                            hiring_relevance=(
+                                getattr(f, "impact", None)
+                                or "Provides concrete evidence for technical and "
+                                "non-technical hiring evaluation."
+                            ),
+                            recommendation=getattr(f, "recommendation", None)
+                            or (
+                                "Highlight this demonstrated strength in technical interviews."
+                                if status == "demonstrated"
+                                else "Address this gap to strengthen portfolio credibility."
+                            ),
+                            evidence_ids=list(getattr(f, "evidence_ids", [])),
+                            evidence=combined_ev,
+                            evidence_details=details,
+                        )
+                    )
 
             detected_ptypes = project_types or ["unknown"]
+            ph_agent_res = state.agent_results.get("portfolio-hiring")
+            ctx_toks = (
+                ph_agent_res.data.get("context_tokens")
+                if (ph_agent_res and ph_agent_res.data)
+                else None
+            )
+            files_analyzed = (
+                ph_agent_res.data.get("total_files_analyzed")
+                if (ph_agent_res and ph_agent_res.data)
+                else None
+            )
+            chunks_cnt = (
+                ph_agent_res.data.get("chunks_analyzed")
+                if (ph_agent_res and ph_agent_res.data)
+                else None
+            )
+
             portfolio_hiring_report = PortfolioHiringReport(
                 enabled=True,
                 project_types=detected_ptypes,
                 executive_summary=exec_s,
+                executive_brief=exec_s,
                 technical_perspective=tech_s,
+                engineer_lens=tech_s,
                 nontechnical_perspective=nontech_s,
+                recruiter_lens=nontech_s,
                 limitations=limit_s,
+                context_tokens=ctx_toks,
+                total_files_analyzed=files_analyzed,
+                chunks_analyzed=chunks_cnt,
                 signals=signal_items,
                 demonstrated_count=sum(1 for s in signal_items if s.status == "demonstrated"),
                 potential_count=sum(1 for s in signal_items if s.status == "potential"),
@@ -885,7 +1261,8 @@ class FinalReviewReport(BaseModel):
             # Prevent positive signals from polluting defect findings & --fail-on gates
             completed_agent_names = set(state.completed_agents())
             other_agents = [
-                name for name in completed_agent_names
+                name
+                for name in completed_agent_names
                 if name not in ("repository-analyst", "portfolio-hiring")
             ]
             is_isolated = len(other_agents) == 0
@@ -895,12 +1272,9 @@ class FinalReviewReport(BaseModel):
                 # report.portfolio_hiring and excluded from defect findings
                 filtered_final: list[SynthesizedFinding] = []
                 for ff in final_findings:
-                    is_ph = (
-                        ff.category == FindingCategory.PORTFOLIO_HIRING
-                        or any(
-                            fid.startswith("portfolio-hiring") or fid.startswith("hiring")
-                            for fid in ff.finding_ids
-                        )
+                    is_ph = ff.category == FindingCategory.PORTFOLIO_HIRING or any(
+                        fid.startswith("portfolio-hiring") or fid.startswith("hiring")
+                        for fid in ff.finding_ids
                     )
                     if is_ph:
                         title_upper = ff.title.upper()
@@ -1007,19 +1381,13 @@ def resolve_evidence_for_finding(
             else:
                 loc = str(item.path)
         else:
-            loc = (
-                getattr(item, "title", None)
-                or getattr(item, "kind", None)
-                or item.evidence_id
-            )
+            loc = getattr(item, "title", None) or getattr(item, "kind", None) or item.evidence_id
 
         # Role (from source_role / kind / evidence_type)
         role: str | None = None
         if hasattr(item, "source_role") and item.source_role:
             role = str(
-                item.source_role.value
-                if hasattr(item.source_role, "value")
-                else item.source_role
+                item.source_role.value if hasattr(item.source_role, "value") else item.source_role
             )
         elif hasattr(item, "role") and item.role:
             role = str(item.role.value if hasattr(item.role, "value") else item.role)

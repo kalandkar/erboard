@@ -612,9 +612,7 @@ class AgentRunner:
             if active_checkpoint and active_checkpoint.completed_agents:
                 completed_count = len(active_checkpoint.completed_agents)
                 current_name = (
-                    current_agent_execution.agent_name
-                    if current_agent_execution
-                    else "next agent"
+                    current_agent_execution.agent_name if current_agent_execution else "next agent"
                 )
                 sys.stderr.write(
                     f"\nProgress saved ({completed_count}/{total_agents} agents "

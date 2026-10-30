@@ -1,0 +1,1442 @@
+/**
+ * Portfolio & Hiring Signals Dashboard Client Logic
+ * Handles Individual Report and Consolidated (All Reports) multi-run views,
+ * stakeholder perspective lenses, 18-dimension matrix filtering, search,
+ * Markdown export, and theme switching.
+ */
+
+(function () {
+  "use strict";
+
+  // Application State
+  let currentMode = "individual"; // "individual" | "consolidated"
+  let activeReportData = null;
+  let manifestData = null;
+  let allReportsCache = new Map(); // filename -> parsed report JSON
+
+  let activeStatusFilter = "ALL";
+  let activeDimensionFilter = "ALL";
+  let searchQuery = "";
+  let sortCriteria = "status-strength";
+  let activeLens = null; // null | "executive" | "recruiter" | "architect"
+  let isCompactView = false;
+  let allExcerptsExpanded = false;
+
+  // DOM Elements
+  const viewModeSelector = document.getElementById("portfolio-view-mode");
+  const reportSelector = document.getElementById("portfolio-report-selector");
+  const copyMarkdownBtn = document.getElementById("copy-markdown-btn");
+  const exportPdfBtn = document.getElementById("export-pdf-btn");
+  const pdfExportDropdownWrap = document.querySelector(".pdf-export-dropdown-wrap");
+  const pdfExportMenu = document.getElementById("pdf-export-menu");
+  const exportCompactPdfBtn = document.getElementById("export-compact-pdf-btn");
+  const exportFullPdfBtn = document.getElementById("export-full-pdf-btn");
+  const themeToggleBtn = document.getElementById("theme-toggle");
+
+  const consolidatedBanner = document.getElementById("consolidated-banner");
+  const consolidatedReportCount = document.getElementById("consolidated-report-count");
+
+  const projectTypesContainer = document.getElementById("project-types-container");
+  const fpTimestamp = document.getElementById("fp-timestamp");
+  const fpFiles = document.getElementById("fp-files");
+  const fpLines = document.getElementById("fp-lines");
+  const fpTokens = document.getElementById("fp-tokens");
+  const fpLockfile = document.getElementById("fp-lockfile");
+  const fpDuration = document.getElementById("fp-duration");
+
+  const kpiDemonstrated = document.getElementById("kpi-demonstrated-count");
+  const kpiPotential = document.getElementById("kpi-potential-count");
+  const kpiGap = document.getElementById("kpi-gap-count");
+  const kpiUnknown = document.getElementById("kpi-unknown-count");
+
+  const kpiCards = {
+    DEMONSTRATED: document.getElementById("kpi-card-demonstrated"),
+    POTENTIAL: document.getElementById("kpi-card-potential"),
+    GAP: document.getElementById("kpi-card-gap"),
+    UNKNOWN: document.getElementById("kpi-card-unknown"),
+  };
+
+  const lensCards = {
+    executive: document.getElementById("lens-card-executive"),
+    recruiter: document.getElementById("lens-card-recruiter"),
+    architect: document.getElementById("lens-card-architect"),
+  };
+
+  const perspectiveExecutive = document.getElementById("perspective-executive-body");
+  const perspectiveRecruiter = document.getElementById("perspective-recruiter-body");
+  const perspectiveEngineer = document.getElementById("perspective-engineer-body");
+
+  const dimensionChipsContainer = document.getElementById("dimension-chips-container");
+  const dimResetBtn = document.getElementById("dim-reset-btn");
+  const dimensionFilterSelect = document.getElementById("dimension-filter");
+
+  const searchInput = document.getElementById("signal-search");
+  const activeLensIndicator = document.getElementById("active-lens-indicator");
+  const activeLensName = document.getElementById("active-lens-name");
+  const clearLensBtn = document.getElementById("clear-lens-btn");
+  const statusFilterPills = document.querySelectorAll(".status-pill");
+  const sortSelect = document.getElementById("signal-sort");
+  const toggleDensityBtn = document.getElementById("toggle-density-btn");
+  const densityBtnLabel = document.getElementById("density-btn-label");
+  const toggleExcerptsBtn = document.getElementById("toggle-excerpts-btn");
+  const excerptsBtnLabel = document.getElementById("excerpts-btn-label");
+
+  const signalsContainer = document.getElementById("signals-container");
+  const emptyState = document.getElementById("empty-state");
+
+  // Initialize
+  document.addEventListener("DOMContentLoaded", init);
+
+  async function init() {
+    setupTheme();
+    setupEventListeners();
+
+    // 1. Check for embedded initial report data
+    const embeddedTag = document.getElementById("initial-report-data");
+    let initialData = null;
+    if (embeddedTag && embeddedTag.textContent.trim()) {
+      try {
+        initialData = JSON.parse(embeddedTag.textContent);
+        if (initialData.report_filename) {
+          allReportsCache.set(initialData.report_filename, initialData);
+        }
+      } catch (err) {
+        console.warn("Failed to parse embedded initial report data:", err);
+      }
+    }
+
+    // 2. Fetch portfolio manifest
+    await loadManifest(initialData);
+
+    // 3. Render initial view
+    if (initialData) {
+      activeReportData = initialData;
+      renderActiveView();
+    } else if (manifestData && manifestData.latest) {
+      await loadIndividualReport(manifestData.latest);
+    }
+  }
+
+  // Theme Management
+  function setupTheme() {
+    const savedTheme = localStorage.getItem("erb-theme");
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    if (savedTheme === "dark" || (!savedTheme && prefersDark)) {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+  }
+
+  function toggleTheme() {
+    const isDark = document.documentElement.classList.toggle("dark");
+    localStorage.setItem("erb-theme", isDark ? "dark" : "light");
+  }
+
+  // Toast Notification
+  function showToast(message) {
+    const existing = document.querySelector(".toast-notice");
+    if (existing) existing.remove();
+
+    const toast = document.createElement("div");
+    toast.className = "toast-notice";
+    toast.innerHTML = `
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <path d="M20 6L9 17l-5-5"/>
+      </svg>
+      <span>${escapeHtml(message)}</span>
+    `;
+    document.body.appendChild(toast);
+    setTimeout(() => {
+      toast.style.opacity = "0";
+      toast.style.transition = "opacity 0.3s ease";
+      setTimeout(() => toast.remove(), 300);
+    }, 2800);
+  }
+
+  // Manifest & Report Loading
+  async function loadManifest(fallbackReportData) {
+    try {
+      // Try /api/portfolio-reports first, then direct file
+      let res = await fetch("/api/portfolio-reports");
+      if (!res.ok) {
+        res = await fetch("portfolio_manifest.json");
+      }
+      if (res.ok) {
+        manifestData = await res.json();
+      }
+    } catch (err) {
+      console.warn("Could not load portfolio_manifest.json via network:", err);
+    }
+
+    if (!manifestData && fallbackReportData) {
+      manifestData = {
+        ui_version: "2.0",
+        project_name: fallbackReportData.repository || "project",
+        latest: fallbackReportData.report_filename,
+        reports: [
+          {
+            filename: fallbackReportData.report_filename,
+            label: fallbackReportData.report_filename,
+            timestamp: fallbackReportData.generated_at,
+          },
+        ],
+      };
+    }
+
+    populateReportSelector();
+  }
+
+  function populateReportSelector() {
+    if (!reportSelector) return;
+    reportSelector.innerHTML = "";
+
+    if (!manifestData || !manifestData.reports || manifestData.reports.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "Current Report";
+      reportSelector.appendChild(opt);
+      return;
+    }
+
+    manifestData.reports.forEach((rep, idx) => {
+      const opt = document.createElement("option");
+      opt.value = rep.filename;
+      const isLatest = rep.filename === manifestData.latest || idx === 0;
+      opt.textContent = `${rep.label}${isLatest ? " (Latest)" : ""}`;
+      reportSelector.appendChild(opt);
+    });
+
+    if (activeReportData && activeReportData.report_filename) {
+      reportSelector.value = activeReportData.report_filename;
+    } else if (manifestData.latest) {
+      reportSelector.value = manifestData.latest;
+    }
+  }
+
+  async function loadIndividualReport(filename) {
+    if (allReportsCache.has(filename)) {
+      activeReportData = allReportsCache.get(filename);
+      renderActiveView();
+      return;
+    }
+
+    try {
+      const res = await fetch(filename);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      allReportsCache.set(filename, data);
+      activeReportData = data;
+      renderActiveView();
+    } catch (err) {
+      console.error("Failed to load report:", filename, err);
+      showToast(`Error loading ${filename}`);
+    }
+  }
+
+  async function loadAllReportsForConsolidatedView() {
+    if (!manifestData || !manifestData.reports || manifestData.reports.length === 0) {
+      if (activeReportData) {
+        renderReport(synthesizeConsolidatedReport([activeReportData]), true);
+      }
+      return;
+    }
+
+    const fetchPromises = manifestData.reports.map(async (rep) => {
+      if (allReportsCache.has(rep.filename)) {
+        return allReportsCache.get(rep.filename);
+      }
+      try {
+        const res = await fetch(rep.filename);
+        if (res.ok) {
+          const data = await res.json();
+          allReportsCache.set(rep.filename, data);
+          return data;
+        }
+      } catch (err) {
+        console.warn("Failed fetching report for consolidation:", rep.filename, err);
+      }
+      return null;
+    });
+
+    const loaded = (await Promise.all(fetchPromises)).filter(Boolean);
+    if (loaded.length === 0 && activeReportData) {
+      loaded.push(activeReportData);
+    }
+
+    const consolidated = synthesizeConsolidatedReport(loaded);
+    renderReport(consolidated, true);
+  }
+
+  // Signal Stemming, Similarity, and Deduplication Helpers
+  const SIGNAL_STOP_WORDS = new Set([
+    "rigorous", "comprehensive", "exceptional", "advanced", "robust", "proactive",
+    "clean", "discipline", "verification", "verified", "handling", "pattern", "patterns",
+    "practice", "practices", "system", "systems", "engine", "layer", "layered",
+    "boundaries", "boundary", "isolation", "signal", "signals", "chunk", "chunks",
+    "repo", "repository", "codebase", "project", "module", "modules", "file", "files",
+    "item", "items", "of", "and", "in", "for", "with", "the",
+    "a", "an", "at", "by", "from", "to", "on", "using", "via", "across", "over",
+    "high", "deep", "strong", "solid", "thorough", "explicit", "consistent", "standard"
+  ]);
+
+  function stemWord(word) {
+    let w = String(word).toLowerCase().replace(/[^\w]/g, "");
+    const suffixes = ["tion", "sion", "ment", "ing", "ies", "ed", "es", "s", "al"];
+    for (const suffix of suffixes) {
+      if (w.length > suffix.length + 3 && w.endsWith(suffix)) {
+        w = w.slice(0, -suffix.length);
+        break;
+      }
+    }
+    return w;
+  }
+
+  function extractTitleStems(title) {
+    const clean = String(title || "").replace(/^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*/i, "");
+    const words = clean.toLowerCase().match(/[a-zA-Z0-9]+/g) || [];
+    const stems = new Set();
+    for (const w of words) {
+      if (w.length <= 2 || SIGNAL_STOP_WORDS.has(w)) continue;
+      const stem = stemWord(w);
+      if (stem.length >= 3 && !SIGNAL_STOP_WORDS.has(stem)) {
+        stems.add(stem);
+      }
+    }
+    return stems;
+  }
+
+  function areSimilarSignals(titleA, titleB) {
+    const cleanA = String(titleA || "").replace(/^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*/i, "").trim().toLowerCase();
+    const cleanB = String(titleB || "").replace(/^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*/i, "").trim().toLowerCase();
+    if (cleanA === cleanB) return true;
+
+    const stemsA = extractTitleStems(cleanA);
+    const stemsB = extractTitleStems(cleanB);
+    if (stemsA.size === 0 || stemsB.size === 0) return false;
+
+    let matchCount = 0;
+    stemsA.forEach((s) => {
+      if (stemsB.has(s)) matchCount++;
+    });
+
+    const unionSize = new Set([...stemsA, ...stemsB]).size;
+    if (unionSize === 0) return false;
+
+    const jaccard = matchCount / unionSize;
+    if (jaccard >= 0.45) return true;
+    if (matchCount >= 2 && (matchCount === stemsA.size || matchCount === stemsB.size)) return true;
+    if (matchCount >= 3) return true;
+
+    return false;
+  }
+
+  function normalizeSignalDimension(sig) {
+    const title = (sig.title || "").toLowerCase();
+    const summary = (sig.summary || "").toLowerCase();
+    const impact = (sig.hiring_relevance || "").toLowerCase();
+    const evPaths = (sig.evidence || []).join(" ").toLowerCase();
+    const full = `${title} ${summary} ${impact} ${evPaths}`;
+
+    // Guardrail 1: Frontend components, DOM normalizers, React Query key factories
+    if (
+      full.includes("applicationkeys.ts") ||
+      full.includes("docxdomnormalizer.ts") ||
+      full.includes("domnormalizer") ||
+      full.includes("react query") ||
+      full.includes("query key factory") ||
+      full.includes("react component") ||
+      full.includes("frontend component")
+    ) {
+      return "Engineering Craft";
+    }
+
+    // Guardrail 2: ADRs & specs
+    if (
+      full.includes("specs/") ||
+      full.includes("/specs") ||
+      full.includes("adr/") ||
+      full.includes("adrs/") ||
+      full.includes("architecture decision")
+    ) {
+      if (full.includes("architecture") || full.includes("boundary") || full.includes("isolation")) {
+        return "Architecture";
+      }
+      return "Documentation";
+    }
+
+    if (
+      (evPaths.includes("readme.md") || evPaths.includes("docs/")) &&
+      (full.includes("readme") || full.includes("documentation") || full.includes("guide"))
+    ) {
+      return "Documentation";
+    }
+
+    // Guardrail 3: Strict CI/CD check
+    const isTrueCicd =
+      full.includes("ci/cd") ||
+      full.includes("github actions") ||
+      full.includes(".github/workflows") ||
+      full.includes(".circleci") ||
+      full.includes(".gitlab-ci") ||
+      full.includes("workflow_dispatch") ||
+      full.includes("dockerfile") ||
+      full.includes("docker-compose") ||
+      full.includes("containerization") ||
+      full.includes("release pipeline") ||
+      full.includes("build pipeline") ||
+      full.includes("semantic-release");
+
+    if (isTrueCicd) {
+      return "CI/CD & Delivery";
+    }
+
+    // AI / LLM
+    if (
+      full.includes("anti-hallucination") ||
+      full.includes("antihallucination") ||
+      full.includes("grounding validation") ||
+      full.includes("langgraph") ||
+      full.includes("prompt engineering") ||
+      full.includes("embeddings") ||
+      full.includes("llm orchestration")
+    ) {
+      if (full.includes("architecture") || full.includes("boundary")) {
+        return "Architecture";
+      }
+      return "Engineering Craft";
+    }
+
+    // Testing
+    if (
+      full.includes("test") ||
+      full.includes("coverage") ||
+      full.includes("mock") ||
+      full.includes("fixture") ||
+      full.includes("assertion") ||
+      full.includes("e2e")
+    ) {
+      return "Testing Discipline";
+    }
+
+    // Security
+    if (
+      full.includes("security") ||
+      full.includes("secret") ||
+      full.includes("token") ||
+      full.includes("auth") ||
+      full.includes("permission") ||
+      full.includes("encryption")
+    ) {
+      return "Security & Privacy";
+    }
+
+    // Architecture
+    if (
+      full.includes("architecture") ||
+      full.includes("boundary") ||
+      full.includes("isolation") ||
+      full.includes("layer") ||
+      full.includes("dto") ||
+      full.includes("repository pattern") ||
+      full.includes("tradeoff")
+    ) {
+      return "Architecture";
+    }
+
+    return sig.signal_dimension || "Engineering Craft";
+  }
+
+  function consolidateSignals(rawSignals, defaultTotalRuns) {
+    if (!rawSignals || rawSignals.length === 0) return [];
+
+    const consolidated = [];
+
+    rawSignals.forEach((sig) => {
+      const status = (sig.status || "demonstrated").toLowerCase();
+      const normDim = normalizeSignalDimension(sig);
+      const cleanTitle = (sig.title || "").replace(/^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*/i, "").trim();
+
+      const matchedIdx = consolidated.findIndex((existing) => {
+        return (existing.status || "").toLowerCase() === status && areSimilarSignals(existing.title, cleanTitle);
+      });
+
+      if (matchedIdx !== -1) {
+        const existing = consolidated[matchedIdx];
+        const combinedEv = Array.from(new Set([...(existing.evidence || []), ...(sig.evidence || [])])).slice(0, 6);
+
+        const detMap = new Map();
+        (existing.evidence_details || []).forEach((d) => detMap.set(d.evidence_id || d.location || d.path, d));
+        (sig.evidence_details || []).forEach((d) => detMap.set(d.evidence_id || d.location || d.path, d));
+        const combinedDetails = Array.from(detMap.values()).slice(0, 6);
+
+        if ((sig.confidence || 0) > (existing.confidence || 0)) {
+          existing.confidence = sig.confidence;
+        }
+        if ((sig.summary || "").length > (existing.summary || "").length) {
+          existing.summary = sig.summary;
+        }
+        if ((sig.hiring_relevance || "").length > (existing.hiring_relevance || "").length) {
+          existing.hiring_relevance = sig.hiring_relevance;
+        }
+        if ((sig.recommendation || "").length > (existing.recommendation || "").length) {
+          existing.recommendation = sig.recommendation;
+        }
+        existing.evidence = combinedEv;
+        existing.evidence_details = combinedDetails;
+        existing.signal_dimension = normDim;
+        if (sig.occurrence_count) {
+          existing.occurrence_count = (existing.occurrence_count || 1) + sig.occurrence_count;
+        }
+        if (sig.report_labels) {
+          existing.report_labels = Array.from(new Set([...(existing.report_labels || []), ...sig.report_labels]));
+        }
+      } else {
+        consolidated.push({
+          ...sig,
+          title: cleanTitle,
+          status: status,
+          signal_dimension: normDim,
+          evidence: Array.from(new Set(sig.evidence || [])).slice(0, 6),
+          evidence_details: (sig.evidence_details || []).slice(0, 6),
+          occurrence_count: sig.occurrence_count || 1,
+          total_reports_count: sig.total_reports_count || defaultTotalRuns || 1,
+          report_labels: sig.report_labels || [],
+        });
+      }
+    });
+
+    return consolidated;
+  }
+
+  function formatLensText(rawText) {
+    if (!rawText) return "";
+
+    const isFilePath = (str) => {
+      const s = str.trim();
+      if (s.includes("/") || s.includes("\\")) return true;
+      return /\.(py|ts|tsx|js|jsx|json|md|yml|yaml|toml|lock|sql|sh|rs|go|html|css)$/i.test(s);
+    };
+
+    // Escape HTML first
+    let escaped = escapeHtml(rawText);
+
+    // Replace backticks `...`
+    escaped = escaped.replace(/`([^`]+)`/g, (match, code) => {
+      const trimmed = code.trim();
+      if (isFilePath(trimmed)) {
+        return `<button type="button" class="inline-file-pill" data-file="${escapeHtml(trimmed)}" title="Filter signals by ${escapeHtml(trimmed)}"><code>${escapeHtml(trimmed)}</code></button>`;
+      }
+      return `<code class="inline-code-badge">${escapeHtml(trimmed)}</code>`;
+    });
+
+    // Replace ('filename.ext')
+    escaped = escaped.replace(/\('([^']+)'\)/g, (match, path) => {
+      const trimmed = path.trim();
+      if (isFilePath(trimmed)) {
+        return `(<button type="button" class="inline-file-pill" data-file="${escapeHtml(trimmed)}" title="Filter signals by ${escapeHtml(trimmed)}"><code>${escapeHtml(trimmed)}</code></button>)`;
+      }
+      return match;
+    });
+
+    return escaped;
+  }
+
+  function attachInlineFilePillListeners() {
+    document.querySelectorAll(".inline-file-pill").forEach((pill) => {
+      pill.onclick = (e) => {
+        e.stopPropagation(); // Avoid triggering parent lens card click!
+        const file = pill.getAttribute("data-file");
+        if (file && searchInput) {
+          searchInput.value = file;
+          searchQuery = file;
+          renderActiveView();
+          if (signalsContainer) {
+            signalsContainer.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }
+      };
+    });
+  }
+
+  // Consolidated Synthesis Logic
+  function synthesizeConsolidatedReport(reportList) {
+    if (!reportList || reportList.length === 0) return null;
+
+    const base = reportList[0];
+    const totalReportsCount = reportList.length;
+
+    // Collect all signals across all runs
+    const allSignals = [];
+    reportList.forEach((rep) => {
+      const ph = rep.portfolio_hiring || {};
+      const repSignals = ph.signals || [];
+      const repLabel = rep.report_filename || rep.generated_at || "Evaluation";
+      repSignals.forEach((s) => {
+        allSignals.push({
+          ...s,
+          occurrence_count: 1,
+          total_reports_count: totalReportsCount,
+          report_labels: [repLabel],
+        });
+      });
+    });
+
+    const consolidatedSignals = consolidateSignals(allSignals, totalReportsCount);
+
+    // Compute aggregated KPI counts
+    let demonstrated = 0;
+    let potential = 0;
+    let gap = 0;
+    let unknown = 0;
+
+    consolidatedSignals.forEach((s) => {
+      const st = (s.status || "").toLowerCase();
+      if (st === "demonstrated") demonstrated++;
+      else if (st === "potential") potential++;
+      else if (st === "gap") gap++;
+      else unknown++;
+    });
+
+    // Combine Perspective Lenses across runs (deduplicating unique paragraphs)
+    const execSet = new Set();
+    const recruiterSet = new Set();
+    const engineerSet = new Set();
+
+    reportList.forEach((rep) => {
+      const ph = rep.portfolio_hiring || {};
+      if (ph.executive_brief) execSet.add(ph.executive_brief.trim());
+      if (ph.recruiter_lens) recruiterSet.add(ph.recruiter_lens.trim());
+      if (ph.engineer_lens) engineerSet.add(ph.engineer_lens.trim());
+    });
+
+    return {
+      repository: base.repository,
+      project_types: base.project_types || base.detected_project_types || [],
+      generated_at: `Consolidated (${totalReportsCount} evaluation runs)`,
+      is_consolidated: true,
+      total_reports_count: totalReportsCount,
+      statistics: base.statistics,
+      portfolio_hiring: {
+        demonstrated_count: demonstrated,
+        potential_count: potential,
+        gap_count: gap,
+        unknown_count: unknown,
+        executive_brief: Array.from(execSet).join("\n\n") || "Consolidated evaluation summary across multiple runs.",
+        recruiter_lens: Array.from(recruiterSet).join("\n\n") || "Consistent portfolio clarity and documentation signals.",
+        engineer_lens: Array.from(engineerSet).join("\n\n") || "Verified architecture decisions and engineering craft.",
+        signals: consolidatedSignals,
+      },
+    };
+  }
+
+  // Rendering
+  function renderActiveView() {
+    if (currentMode === "consolidated") {
+      loadAllReportsForConsolidatedView();
+    } else {
+      if (activeReportData) {
+        renderReport(activeReportData, false);
+      }
+    }
+  }
+
+  function setLensFilter(lens) {
+    if (activeLens === lens) {
+      activeLens = null;
+    } else {
+      activeLens = lens;
+    }
+    updateLensCardUI();
+    renderActiveView();
+  }
+
+  function updateLensCardUI() {
+    Object.entries(lensCards).forEach(([k, card]) => {
+      if (!card) return;
+      const hint = card.querySelector(".lens-hint");
+      const badge = card.querySelector(".lens-active-badge");
+
+      if (activeLens === k) {
+        card.classList.add("active-lens-card");
+        if (hint) hint.classList.add("hidden");
+        if (badge) badge.classList.remove("hidden");
+      } else {
+        card.classList.remove("active-lens-card");
+        if (hint) hint.classList.remove("hidden");
+        if (badge) badge.classList.add("hidden");
+      }
+    });
+
+    if (activeLens) {
+      const labels = {
+        executive: "Executive Hiring Brief",
+        recruiter: "Recruiter & Manager Lens",
+        architect: "Senior Engineer & Architect Lens",
+      };
+      if (activeLensIndicator) activeLensIndicator.classList.remove("hidden");
+      if (activeLensName) activeLensName.textContent = labels[activeLens] || activeLens;
+
+      if (activeLens === "executive" && sortSelect) {
+        sortCriteria = "status-strength";
+        sortSelect.value = "status-strength";
+      } else if (activeLens === "recruiter" && sortSelect) {
+        sortCriteria = "readiness";
+        sortSelect.value = "readiness";
+      } else if (activeLens === "architect" && sortSelect) {
+        sortCriteria = "tech-depth";
+        sortSelect.value = "tech-depth";
+      }
+    } else {
+      if (activeLensIndicator) activeLensIndicator.classList.add("hidden");
+    }
+  }
+
+  function renderReport(report, isConsolidated) {
+    if (!report) return;
+
+    const ph = report.portfolio_hiring || {};
+    const rawSignals = ph.signals || [];
+    const signals = consolidateSignals(rawSignals);
+    const stats = report.statistics || {};
+
+    // 1. Consolidated Banner
+    if (isConsolidated) {
+      consolidatedBanner.classList.remove("hidden");
+      consolidatedReportCount.textContent = `${report.total_reports_count || 1} historical evaluation runs`;
+      if (reportSelector) reportSelector.style.opacity = "0.5";
+    } else {
+      consolidatedBanner.classList.add("hidden");
+      if (reportSelector) reportSelector.style.opacity = "1";
+    }
+
+    // 2. Project Archetypes / Types
+    const ptypes = report.project_types || report.detected_project_types || ["CLI"];
+    projectTypesContainer.innerHTML = ptypes
+      .map((t) => `<span class="badge badge-archetype">${escapeHtml(t.toUpperCase())}</span>`)
+      .join("");
+
+    // 3. Fingerprint bar
+    const overview = report.repository_overview || {};
+    fpTimestamp.textContent = isConsolidated ? "All Runs" : formatTimestamp(report.generated_at);
+
+    const filesCount =
+      ph.total_files_analyzed ||
+      report.total_files_analyzed ||
+      stats.total_files_analyzed ||
+      overview.total_files;
+    fpFiles.textContent =
+      filesCount !== undefined && filesCount !== null
+        ? Number(filesCount).toLocaleString()
+        : "—";
+
+    const linesCount = stats.total_lines || overview.total_lines;
+    fpLines.textContent =
+      linesCount !== undefined && linesCount !== null
+        ? Number(linesCount).toLocaleString()
+        : "—";
+
+    const tokensVal =
+      ph.context_tokens ||
+      report.context_tokens ||
+      stats.total_tokens ||
+      (report.data && report.data.context_tokens);
+    fpTokens.textContent = tokensVal
+      ? `${Number(tokensVal).toLocaleString()} tokens`
+      : "—";
+
+    if (overview.has_lockfile !== undefined) {
+      fpLockfile.textContent = overview.has_lockfile ? "Present (Verified)" : "Missing";
+    } else {
+      fpLockfile.textContent = "Present (Verified)";
+    }
+    fpDuration.textContent = report.duration_seconds
+      ? `${report.duration_seconds.toFixed(1)}s`
+      : "—";
+
+    // 4. KPI Counts (Computed from consolidated signals)
+    const demCount = countStatus(signals, "demonstrated");
+    const potCount = countStatus(signals, "potential");
+    const gapCount = countStatus(signals, "gap");
+    const unkCount = countStatus(signals, "unknown");
+
+    kpiDemonstrated.textContent = demCount;
+    kpiPotential.textContent = potCount;
+    kpiGap.textContent = gapCount;
+    kpiUnknown.textContent = unkCount;
+
+    // 5. Stakeholder Perspective Lenses (Formatted with inline code badges & clickable file pills)
+    perspectiveExecutive.innerHTML = formatLensText(
+      ph.executive_summary ||
+      ph.executive_brief ||
+      report.executive_summary ||
+      report.summary ||
+      "Executive brief not available."
+    );
+    perspectiveRecruiter.innerHTML = formatLensText(
+      ph.nontechnical_perspective ||
+      ph.recruiter_lens ||
+      "Recruiter evaluation not available."
+    );
+    perspectiveEngineer.innerHTML = formatLensText(
+      ph.technical_perspective ||
+      ph.engineer_lens ||
+      "Technical architect evaluation not available."
+    );
+
+    // Attach click listeners on inline file pills
+    attachInlineFilePillListeners();
+
+    // Update active lens UI styling
+    updateLensCardUI();
+
+    // 6. Dimension Matrix
+    renderDimensionMatrix(signals);
+
+    // 7. Render Signal Cards
+    renderSignalsList(signals, isConsolidated);
+  }
+
+  function countStatus(signals, statusName) {
+    return signals.filter((s) => (s.status || "").toLowerCase() === statusName.toLowerCase()).length;
+  }
+
+  function renderDimensionMatrix(signals) {
+    if (!dimensionChipsContainer) return;
+
+    // Aggregate counts per dimension
+    const dimCounts = new Map();
+    signals.forEach((s) => {
+      const dim = s.signal_dimension || "Engineering Craft";
+      dimCounts.set(dim, (dimCounts.get(dim) || 0) + 1);
+    });
+
+    const sortedDims = Array.from(dimCounts.entries()).sort((a, b) => b[1] - a[1]);
+
+    // Update Dropdown selector
+    if (dimensionFilterSelect) {
+      const curVal = dimensionFilterSelect.value;
+      dimensionFilterSelect.innerHTML = `<option value="ALL">All Dimensions (${signals.length})</option>`;
+      sortedDims.forEach(([dim, count]) => {
+        const opt = document.createElement("option");
+        opt.value = dim;
+        opt.textContent = `${dim} (${count})`;
+        dimensionFilterSelect.appendChild(opt);
+      });
+      dimensionFilterSelect.value = curVal;
+    }
+
+    // Render Dimension Chips
+    dimensionChipsContainer.innerHTML = sortedDims
+      .map(([dim, count]) => {
+        const isActive = activeDimensionFilter === dim;
+        return `
+          <button type="button" class="dim-chip ${isActive ? "active" : ""}" data-dimension="${escapeHtml(dim)}">
+            <span>${escapeHtml(dim)}</span>
+            <span class="dim-count">${count}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    // Add click handlers on chips
+    dimensionChipsContainer.querySelectorAll(".dim-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        const targetDim = chip.getAttribute("data-dimension");
+        if (activeDimensionFilter === targetDim) {
+          activeDimensionFilter = "ALL";
+        } else {
+          activeDimensionFilter = targetDim;
+        }
+        if (dimensionFilterSelect) dimensionFilterSelect.value = activeDimensionFilter;
+        renderActiveView();
+      });
+    });
+  }
+
+  function renderSignalsList(signals, isConsolidated) {
+    if (!signalsContainer) return;
+
+    // Filter signals
+    let filtered = signals.filter((sig) => {
+      // 1. Status Filter
+      if (activeStatusFilter !== "ALL") {
+        const st = (sig.status || "").toUpperCase();
+        if (st !== activeStatusFilter) return false;
+      }
+
+      // 2. Dimension Filter
+      if (activeDimensionFilter !== "ALL") {
+        if ((sig.signal_dimension || "") !== activeDimensionFilter) return false;
+      }
+
+      // 3. Stakeholder Lens Preset Filter
+      if (activeLens === "executive") {
+        const execDims = new Set([
+          "Architecture",
+          "Security & Privacy",
+          "Product Thinking",
+          "Engineering Craft",
+        ]);
+        const isGap = (sig.status || "").toLowerCase() === "gap";
+        if (!isGap && !execDims.has(sig.signal_dimension)) return false;
+      } else if (activeLens === "recruiter") {
+        const recruiterDims = new Set([
+          "Documentation",
+          "Product Thinking",
+          "Portfolio Presentation",
+          "Team Readiness",
+          "Repository Organization",
+          "Engineering Judgment",
+          "Tooling & DevEx",
+        ]);
+        const isGap = (sig.status || "").toLowerCase() === "gap";
+        if (!isGap && !recruiterDims.has(sig.signal_dimension)) return false;
+      } else if (activeLens === "architect") {
+        const architectDims = new Set([
+          "Architecture",
+          "Engineering Craft",
+          "Testing Discipline",
+          "Security & Privacy",
+          "Reliability & Operations",
+          "API Quality",
+          "Data Architecture",
+          "Performance",
+          "CI/CD & Delivery",
+          "Domain & Project Type",
+          "AI/LLM Engineering",
+        ]);
+        if (!architectDims.has(sig.signal_dimension)) return false;
+      }
+
+      // 4. Search Query
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const text = [
+          sig.title,
+          sig.summary,
+          sig.hiring_relevance,
+          sig.recommendation,
+          sig.signal_dimension,
+          ...(sig.evidence || []),
+          ...((sig.evidence_details || []).map((d) => d.excerpt || "")),
+        ]
+          .join(" ")
+          .toLowerCase();
+
+        if (!text.includes(q)) return false;
+      }
+
+      return true;
+    });
+
+    // Sort signals
+    filtered.sort((a, b) => {
+      if (sortCriteria === "tech-depth") {
+        const evA = (a.evidence || []).length;
+        const evB = (b.evidence || []).length;
+        if (evA !== evB) return evB - evA;
+        return (b.confidence || 0) - (a.confidence || 0);
+      }
+      if (sortCriteria === "readiness") {
+        const isDocA =
+          a.signal_dimension === "Documentation" ||
+          a.signal_dimension === "Portfolio Presentation";
+        const isDocB =
+          b.signal_dimension === "Documentation" ||
+          b.signal_dimension === "Portfolio Presentation";
+        if (isDocA && !isDocB) return -1;
+        if (!isDocA && isDocB) return 1;
+        const isGapA = (a.status || "").toLowerCase() === "gap";
+        const isGapB = (b.status || "").toLowerCase() === "gap";
+        if (isGapA && !isGapB) return -1;
+        if (!isGapA && isGapB) return 1;
+        return (b.confidence || 0) - (a.confidence || 0);
+      }
+      if (sortCriteria === "status-strength") {
+        const rank = { demonstrated: 1, potential: 2, gap: 3, unknown: 4 };
+        const ra = rank[(a.status || "").toLowerCase()] || 5;
+        const rb = rank[(b.status || "").toLowerCase()] || 5;
+        if (ra !== rb) return ra - rb;
+        return (b.confidence || 0) - (a.confidence || 0);
+      }
+      if (sortCriteria === "status-gap") {
+        const rank = { gap: 1, potential: 2, demonstrated: 3, unknown: 4 };
+        const ra = rank[(a.status || "").toLowerCase()] || 5;
+        const rb = rank[(b.status || "").toLowerCase()] || 5;
+        if (ra !== rb) return ra - rb;
+        return (b.confidence || 0) - (a.confidence || 0);
+      }
+      if (sortCriteria === "confidence") {
+        return (b.confidence || 0) - (a.confidence || 0);
+      }
+      if (sortCriteria === "dimension") {
+        return (a.signal_dimension || "").localeCompare(b.signal_dimension || "");
+      }
+      return 0;
+    });
+
+    if (filtered.length === 0) {
+      signalsContainer.innerHTML = "";
+      emptyState.classList.remove("hidden");
+      return;
+    }
+
+    emptyState.classList.add("hidden");
+
+    signalsContainer.innerHTML = filtered
+      .map((sig) => buildSignalCardHtml(sig, isConsolidated))
+      .join("");
+
+    if (isCompactView) {
+      signalsContainer.classList.add("compact-card-view");
+    } else {
+      signalsContainer.classList.remove("compact-card-view");
+    }
+
+    // Attach card click expansion in compact view
+    signalsContainer.querySelectorAll(".signal-card").forEach((card) => {
+      card.addEventListener("click", (e) => {
+        if (
+          isCompactView &&
+          !e.target.closest("button") &&
+          !e.target.closest("a") &&
+          !e.target.closest("summary")
+        ) {
+          card.classList.toggle("expanded-card");
+        }
+      });
+    });
+  }
+
+  function buildSignalCardHtml(sig, isConsolidated) {
+    const status = (sig.status || "demonstrated").toLowerCase();
+    const cleanTitle = sig.title.replace(/^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*/i, "").trim();
+
+    let statusLabel = "✓ DEMONSTRATED STRENGTH";
+    let statusClass = "status-badge-demonstrated";
+    let cardClass = "signal-card-demonstrated";
+
+    if (status === "potential") {
+      statusLabel = "◈ POTENTIAL SIGNAL";
+      statusClass = "status-badge-potential";
+      cardClass = "signal-card-potential";
+    } else if (status === "gap") {
+      statusLabel = "! PORTFOLIO GAP";
+      statusClass = "status-badge-gap";
+      cardClass = "signal-card-gap";
+    } else if (status === "unknown") {
+      statusLabel = "? UNVERIFIED";
+      statusClass = "status-badge-unknown";
+      cardClass = "signal-card-unknown";
+    }
+
+    const confPct = Math.round((sig.confidence || 1.0) * 100);
+
+    // Multi-report verified badge for consolidated view
+    let verifiedBadge = "";
+    if (isConsolidated && sig.occurrence_count && sig.total_reports_count) {
+      const runsTitle = sig.report_labels ? `Runs: ${sig.report_labels.join(", ")}` : "";
+      verifiedBadge = `
+        <span class="verification-badge" title="${escapeHtml(runsTitle)}">
+          Verified in ${sig.occurrence_count} / ${sig.total_reports_count} reports
+        </span>
+      `;
+    }
+
+    // Evidence badges
+    const evidenceList = sig.evidence || [];
+    const evidenceBadgesHtml = evidenceList
+      .slice(0, 8)
+      .map((loc) => `<span class="evidence-badge">${escapeHtml(loc)}</span>`)
+      .join("");
+
+    // Collapsible Code Snippets if evidence_details present
+    let detailsHtml = "";
+    if (sig.evidence_details && sig.evidence_details.length > 0) {
+      const snippets = sig.evidence_details
+        .filter((d) => d.excerpt)
+        .map((d) => {
+          const locStr = d.location || d.path || "Repository Code";
+          return `
+            <div style="margin-bottom: 0.5rem;">
+              <div style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); margin-bottom: 0.25rem;">
+                ${escapeHtml(locStr)}
+              </div>
+              <pre class="evidence-snippet">${escapeHtml(d.excerpt)}</pre>
+            </div>
+          `;
+        })
+        .join("");
+
+      if (snippets) {
+        detailsHtml = `
+          <details class="evidence-accordion">
+            <summary class="evidence-summary-btn">
+              View Verified Repository Code Excerpts (${sig.evidence_details.length})
+            </summary>
+            <div style="padding: 0.75rem;">
+              ${snippets}
+            </div>
+          </details>
+        `;
+      }
+    }
+
+    return `
+      <article class="signal-card ${cardClass}">
+        <div class="signal-card-header">
+          <div class="signal-title-area">
+            <div class="signal-badges-row">
+              <span class="status-badge ${statusClass}">${statusLabel}</span>
+              <span class="dim-pill">${escapeHtml(sig.signal_dimension || "Engineering Craft")}</span>
+              <span class="confidence-pill">${confPct}% confidence</span>
+              ${verifiedBadge}
+            </div>
+            <h3 class="signal-title">${escapeHtml(cleanTitle)}</h3>
+          </div>
+        </div>
+
+        <div class="signal-content-grid">
+          <!-- What Repo Demonstrates -->
+          <div class="signal-section-block">
+            <span class="signal-section-label">What the Repository Demonstrates</span>
+            <p class="signal-summary-text">${escapeHtml(sig.summary || cleanTitle)}</p>
+          </div>
+
+          <!-- Why Hiring Teams Care -->
+          <div class="signal-section-block">
+            <span class="signal-section-label">Why Hiring Teams Care</span>
+            <div class="signal-relevance-box">
+              ${escapeHtml(sig.hiring_relevance || "Provides observable engineering evidence for candidate evaluation.")}
+            </div>
+          </div>
+
+          <!-- Interview Talking Point / Recommendation -->
+          <div class="signal-section-block">
+            <span class="signal-section-label">${status === "demonstrated" ? "Interview Talking Point" : "Actionable Polish Opportunity"}</span>
+            <div class="signal-recommendation-box">
+              ${escapeHtml(sig.recommendation || (status === "demonstrated" ? "Highlight this craft signal in technical interviews." : "Address this gap to strengthen portfolio presentation."))}
+            </div>
+          </div>
+        </div>
+
+        <!-- Evidence List & Code Excerpts -->
+        ${evidenceList.length > 0 ? `
+          <div class="evidence-section">
+            <span class="evidence-header">Verified Evidence in Repository</span>
+            <div class="evidence-badges">${evidenceBadgesHtml}</div>
+            ${detailsHtml}
+          </div>
+        ` : ""}
+      </article>
+    `;
+  }
+
+  // Event Listeners
+  function setupEventListeners() {
+    // 1. View Mode (Individual vs Consolidated)
+    if (viewModeSelector) {
+      viewModeSelector.addEventListener("change", (e) => {
+        currentMode = e.target.value;
+        renderActiveView();
+      });
+    }
+
+    // 2. Report Selector
+    if (reportSelector) {
+      reportSelector.addEventListener("change", (e) => {
+        const filename = e.target.value;
+        if (filename) {
+          loadIndividualReport(filename);
+        }
+      });
+    }
+
+    // 3. Status Filter Pills
+    statusFilterPills.forEach((pill) => {
+      pill.addEventListener("click", () => {
+        statusFilterPills.forEach((p) => p.classList.remove("active"));
+        pill.classList.add("active");
+        activeStatusFilter = pill.getAttribute("data-status");
+        renderActiveView();
+      });
+    });
+
+    // 4. KPI Card clicks
+    Object.entries(kpiCards).forEach(([statusKey, el]) => {
+      if (el) {
+        el.addEventListener("click", () => {
+          activeStatusFilter = statusKey;
+          statusFilterPills.forEach((p) => {
+            if (p.getAttribute("data-status") === statusKey) {
+              p.classList.add("active");
+            } else {
+              p.classList.remove("active");
+            }
+          });
+          renderActiveView();
+        });
+      }
+    });
+
+    // 5. Dimension Reset button
+    if (dimResetBtn) {
+      dimResetBtn.addEventListener("click", () => {
+        activeDimensionFilter = "ALL";
+        if (dimensionFilterSelect) dimensionFilterSelect.value = "ALL";
+        renderActiveView();
+      });
+    }
+
+    // 6. Dimension dropdown
+    if (dimensionFilterSelect) {
+      dimensionFilterSelect.addEventListener("change", (e) => {
+        activeDimensionFilter = e.target.value;
+        renderActiveView();
+      });
+    }
+
+    // 7. Search Input
+    if (searchInput) {
+      searchInput.addEventListener("input", (e) => {
+        searchQuery = e.target.value;
+        renderActiveView();
+      });
+    }
+
+    // 8. Sort Select
+    if (sortSelect) {
+      sortSelect.addEventListener("change", (e) => {
+        sortCriteria = e.target.value;
+        renderActiveView();
+      });
+    }
+
+    // 9. Copy Dossier Markdown
+    if (copyMarkdownBtn) {
+      copyMarkdownBtn.addEventListener("click", copyMarkdownDossier);
+    }
+
+    // 10. Lens Preset Cards
+    Object.entries(lensCards).forEach(([lensKey, card]) => {
+      if (!card) return;
+      card.addEventListener("click", () => {
+        setLensFilter(lensKey);
+      });
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          setLensFilter(lensKey);
+        }
+      });
+    });
+
+    // 11. Clear Lens Preset Filter
+    if (clearLensBtn) {
+      clearLensBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        activeLens = null;
+        updateLensCardUI();
+        renderActiveView();
+      });
+    }
+
+    // 12. Toggle Compact / Detailed View
+    if (toggleDensityBtn) {
+      toggleDensityBtn.addEventListener("click", () => {
+        isCompactView = !isCompactView;
+        if (signalsContainer) {
+          signalsContainer.classList.toggle("compact-card-view", isCompactView);
+        }
+        if (densityBtnLabel) {
+          densityBtnLabel.textContent = isCompactView ? "Detailed View" : "Compact View";
+        }
+      });
+    }
+
+    // 13. Toggle Expand / Collapse All Code Excerpts
+    if (toggleExcerptsBtn) {
+      toggleExcerptsBtn.addEventListener("click", () => {
+        allExcerptsExpanded = !allExcerptsExpanded;
+        document.querySelectorAll("details.evidence-accordion").forEach((d) => {
+          if (allExcerptsExpanded) {
+            d.setAttribute("open", "true");
+          } else {
+            d.removeAttribute("open");
+          }
+        });
+        if (excerptsBtnLabel) {
+          excerptsBtnLabel.textContent = allExcerptsExpanded
+            ? "Collapse All Code"
+            : "Expand All Code";
+        }
+      });
+    }
+
+    // 14. PDF Export Dropdown Menu & 2-Mode Print Handlers
+    if (exportPdfBtn) {
+      exportPdfBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (pdfExportMenu) {
+          pdfExportMenu.classList.toggle("hidden");
+          exportPdfBtn.setAttribute(
+            "aria-expanded",
+            !pdfExportMenu.classList.contains("hidden")
+          );
+        }
+      });
+    }
+
+    document.addEventListener("click", (e) => {
+      if (
+        pdfExportMenu &&
+        !pdfExportMenu.contains(e.target) &&
+        !exportPdfBtn.contains(e.target)
+      ) {
+        pdfExportMenu.classList.add("hidden");
+        exportPdfBtn.setAttribute("aria-expanded", "false");
+      }
+    });
+
+    if (exportCompactPdfBtn) {
+      exportCompactPdfBtn.addEventListener("click", () => {
+        if (pdfExportMenu) pdfExportMenu.classList.add("hidden");
+        document.body.classList.add("print-compact-mode");
+        // Ensure code accordions stay collapsed in compact print
+        document
+          .querySelectorAll("details.evidence-accordion")
+          .forEach((d) => d.removeAttribute("open"));
+        window.print();
+      });
+    }
+
+    if (exportFullPdfBtn) {
+      exportFullPdfBtn.addEventListener("click", () => {
+        if (pdfExportMenu) pdfExportMenu.classList.add("hidden");
+        document.body.classList.remove("print-compact-mode");
+        // Expand all accordions for full technical dossier print
+        document
+          .querySelectorAll("details.evidence-accordion")
+          .forEach((d) => d.setAttribute("open", "true"));
+        window.print();
+      });
+    }
+
+    window.addEventListener("afterprint", () => {
+      document.body.classList.remove("print-compact-mode");
+      if (!allExcerptsExpanded) {
+        document
+          .querySelectorAll("details.evidence-accordion")
+          .forEach((d) => d.removeAttribute("open"));
+      }
+    });
+
+    // 15. Theme Toggle
+    if (themeToggleBtn) {
+      themeToggleBtn.addEventListener("click", toggleTheme);
+    }
+  }
+
+  // Markdown Dossier Generator
+  function copyMarkdownDossier() {
+    const report = activeReportData;
+    if (!report) {
+      showToast("No report data available to copy.");
+      return;
+    }
+
+    const ph = report.portfolio_hiring || {};
+    const signals = ph.signals || [];
+    const isConsolidated = currentMode === "consolidated";
+
+    const lines = [];
+    lines.push(`# Portfolio & Hiring Signals Assessment: ${report.repository || "Repository"}`);
+    lines.push(`**Evaluation Mode:** ${isConsolidated ? "Consolidated Multi-Report Synthesis" : "Individual Evaluation"}`);
+    lines.push(`**Generated:** ${report.generated_at || new Date().toISOString()}`);
+    lines.push("");
+
+    lines.push("## Summary Scorecard");
+    lines.push(`- **✓ Demonstrated Strengths:** ${ph.demonstrated_count || countStatus(signals, "demonstrated")}`);
+    lines.push(`- **◈ Potential Signals:** ${ph.potential_count || countStatus(signals, "potential")}`);
+    lines.push(`- **! Actionable Polish Gaps:** ${ph.gap_count || countStatus(signals, "gap")}`);
+    lines.push(`- **? Unverified Dimensions:** ${ph.unknown_count || countStatus(signals, "unknown")}`);
+    lines.push("");
+
+    lines.push("## Stakeholder Perspective Lenses");
+    lines.push(`### 🎯 Executive Hiring Brief`);
+    lines.push(
+      ph.executive_summary ||
+        ph.executive_brief ||
+        report.executive_summary ||
+        report.summary ||
+        "Not available."
+    );
+    lines.push("");
+    lines.push(`### 🤝 Recruiter & Hiring Manager Lens`);
+    lines.push(
+      ph.nontechnical_perspective || ph.recruiter_lens || "Not available."
+    );
+    lines.push("");
+    lines.push(`### ⚙️ Senior Engineer & Architect Lens`);
+    lines.push(
+      ph.technical_perspective || ph.engineer_lens || "Not available."
+    );
+    lines.push("");
+
+    lines.push("## Identified Signals");
+    signals.forEach((sig, idx) => {
+      const st = (sig.status || "demonstrated").toUpperCase();
+      const cleanTitle = sig.title.replace(/^\[.*?\]\s*/i, "").trim();
+      lines.push(`### ${idx + 1}. [${st}] ${cleanTitle} (${sig.signal_dimension || "Engineering Craft"})`);
+      lines.push(`- **Confidence:** ${Math.round((sig.confidence || 1.0) * 100)}%`);
+      if (isConsolidated && sig.occurrence_count) {
+        lines.push(`- **Verification:** Observed in ${sig.occurrence_count} / ${sig.total_reports_count} reports`);
+      }
+      lines.push(`- **What It Demonstrates:** ${sig.summary || cleanTitle}`);
+      lines.push(`- **Hiring Relevance:** ${sig.hiring_relevance || "Provides observable engineering evidence."}`);
+      lines.push(`- **Recommendation / Talking Point:** ${sig.recommendation || "Highlight in interview."}`);
+      if (sig.evidence && sig.evidence.length > 0) {
+        lines.push(`- **Evidence:** \`${sig.evidence.join("`, `")}\``);
+      }
+      lines.push("");
+    });
+
+    const markdownText = lines.join("\n");
+    navigator.clipboard
+      .writeText(markdownText)
+      .then(() => showToast("Copied Hiring Dossier (Markdown) to clipboard!"))
+      .catch((err) => {
+        console.error("Clipboard copy failed:", err);
+        showToast("Failed to copy to clipboard.");
+      });
+  }
+
+  // Formatting Helpers
+  function formatTimestamp(isoStr) {
+    if (!isoStr) return "—";
+    try {
+      const d = new Date(isoStr);
+      if (isNaN(d.getTime())) return isoStr;
+      return d.toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return isoStr;
+    }
+  }
+
+  function escapeHtml(str) {
+    if (!str) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+})();

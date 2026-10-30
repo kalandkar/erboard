@@ -17,4 +17,3 @@ __all__ = [
     "FindingValidator",
     "coerce_finding_evidence_ids",
 ]
-

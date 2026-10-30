@@ -230,8 +230,12 @@ def list_available_projects(base_dir: Path | None = None) -> list[dict[str, Any]
             continue
 
         has_manifest = (item / "manifest.json").is_file()
-        report_files = list(item.glob("*_report_*.json"))
-        if not (has_manifest or report_files):
+        report_files = [
+            f for f in item.glob("*_report_*.json") if "_portfolio-hiring_report_" not in f.name
+        ]
+        has_port_manifest = (item / "portfolio_manifest.json").is_file()
+        portfolio_files = list(item.glob("*_portfolio-hiring_report_*.json"))
+        if not (has_manifest or report_files or has_port_manifest or portfolio_files):
             continue
 
         reports: list[dict[str, Any]] = []
@@ -250,12 +254,23 @@ def list_available_projects(base_dir: Path | None = None) -> list[dict[str, Any]
             data = scan_reports_dir(item, project_name=item.name)
             reports = data.get("reports", [])
 
+        if not reports and has_port_manifest:
+            try:
+                pdata = json.loads((item / "portfolio_manifest.json").read_text(encoding="utf-8"))
+                reports = pdata.get("reports", [])
+                project_name = pdata.get("project_name", item.name)
+            except Exception:
+                reports = []
+
+        if not reports and portfolio_files:
+            pdata = scan_portfolio_reports_dir(item, project_name=item.name)
+            reports = pdata.get("reports", [])
+
+        all_matching_files = report_files + portfolio_files
         if reports:
             latest_label = reports[0].get("label", "")
             try:
-                newest_file = max(
-                    item.glob("*_report_*.json"), key=lambda f: f.stat().st_mtime, default=item
-                )
+                newest_file = max(all_matching_files, key=lambda f: f.stat().st_mtime, default=item)
                 sort_timestamp = newest_file.stat().st_mtime
             except OSError:
                 sort_timestamp = item.stat().st_mtime
@@ -283,6 +298,10 @@ REPORT_FILENAME_REGEX = re.compile(
     r"^(.*)_report_(\d{2})(\d{2})(\d{4})_(\d{2})(\d{2})(\d{2})\.json$"
 )
 
+PORTFOLIO_REPORT_FILENAME_REGEX = re.compile(
+    r"^(.*)_portfolio-hiring_report_(\d{2})(\d{2})(\d{4})_(\d{2})(\d{2})(\d{2})(?:_(\d+))?\.json$"
+)
+
 
 DASHBOARD_UI_VERSION = "2.0"
 
@@ -292,7 +311,9 @@ def scan_reports_dir(
     project_name: str | None = None,
     project_types: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Scan a project's report directory for all *_report_*.json files, sorted newest-first."""
+    """Scan a project's report directory for all standard *_report_*.json files,
+    sorted newest-first.
+    """
     resolved_dir = Path(directory)
     name = project_name or resolved_dir.name or "engineering-review-board"
     types = list(project_types) if project_types else []
@@ -302,6 +323,8 @@ def scan_reports_dir(
     if resolved_dir.is_dir():
         for file_path in resolved_dir.glob("*_report_*.json"):
             filename = file_path.name
+            if "_portfolio-hiring_report_" in filename:
+                continue
             match = REPORT_FILENAME_REGEX.match(filename)
             if match:
                 _pname, dd, mm, yyyy, hh, minute, ss = match.groups()
@@ -381,6 +404,189 @@ def scan_reports_dir(
         "latest": latest,
         "reports": cleaned_reports,
     }
+
+
+def scan_portfolio_reports_dir(
+    directory: Path,
+    project_name: str | None = None,
+    project_types: list[str] | None = None,
+) -> dict[str, Any]:
+    """Scan a project's report directory for all *_portfolio-hiring_report_*.json files,
+    sorted newest-first.
+    """
+    resolved_dir = Path(directory)
+    name = project_name or resolved_dir.name or "engineering-review-board"
+    types = list(project_types) if project_types else []
+
+    report_entries: list[dict[str, Any]] = []
+
+    if resolved_dir.is_dir():
+        for file_path in resolved_dir.glob("*_portfolio-hiring_report_*.json"):
+            filename = file_path.name
+            match = PORTFOLIO_REPORT_FILENAME_REGEX.match(filename)
+            if match:
+                _pname, dd, mm, yyyy, hh, minute, ss, seq = match.groups()
+                seq_int = int(seq) if seq else 0
+                sort_key = (int(yyyy), int(mm), int(dd), int(hh), int(minute), int(ss), seq_int)
+                seq_suffix = f" ({seq_int})" if seq_int else ""
+                label = f"{dd}-{mm}-{yyyy} {hh}:{minute}:{ss}{seq_suffix}"
+                ts_suffix = f"_{seq_int}" if seq_int else ""
+                timestamp_str = f"{dd}{mm}{yyyy}_{hh}{minute}{ss}{ts_suffix}"
+            else:
+                try:
+                    mtime = datetime.fromtimestamp(file_path.stat().st_mtime)
+                    sort_key = (
+                        mtime.year,
+                        mtime.month,
+                        mtime.day,
+                        mtime.hour,
+                        mtime.minute,
+                        mtime.second,
+                        0,
+                    )
+                    label = mtime.strftime("%d-%m-%Y %H:%M:%S")
+                    timestamp_str = mtime.strftime("%d%m%Y_%H%M%S")
+                except OSError:
+                    sort_key = (0, 0, 0, 0, 0, 0, 0)
+                    label = filename
+                    timestamp_str = ""
+
+            report_entries.append(
+                {
+                    "filename": filename,
+                    "label": label,
+                    "timestamp": timestamp_str,
+                    "_sort_key": sort_key,
+                }
+            )
+
+    report_entries.sort(key=lambda r: r["_sort_key"], reverse=True)
+
+    cleaned_reports = [
+        {
+            "filename": r["filename"],
+            "label": r["label"],
+            "timestamp": r["timestamp"],
+        }
+        for r in report_entries
+    ]
+
+    latest = cleaned_reports[0]["filename"] if cleaned_reports else None
+
+    # Try reading project types from portfolio manifest or standard manifest
+    if not types and resolved_dir.is_dir():
+        port_manifest = resolved_dir / "portfolio_manifest.json"
+        if port_manifest.is_file():
+            try:
+                m_data = json.loads(port_manifest.read_text(encoding="utf-8"))
+                if m_data.get("project_types"):
+                    types = m_data["project_types"]
+            except Exception:
+                pass
+        if not types:
+            std_manifest = resolved_dir / "manifest.json"
+            if std_manifest.is_file():
+                try:
+                    m_data = json.loads(std_manifest.read_text(encoding="utf-8"))
+                    if m_data.get("project_types"):
+                        types = m_data["project_types"]
+                except Exception:
+                    pass
+
+    return {
+        "ui_version": DASHBOARD_UI_VERSION,
+        "project_name": name,
+        "project_types": types,
+        "latest": latest,
+        "reports": cleaned_reports,
+    }
+
+
+def update_portfolio_manifest(
+    directory: Path,
+    project_name: str,
+    project_types: list[str],
+) -> Path:
+    """Generate or update portfolio_manifest.json in the project report directory."""
+    manifest_data = scan_portfolio_reports_dir(
+        directory=directory,
+        project_name=project_name,
+        project_types=project_types,
+    )
+    manifest_path = directory / "portfolio_manifest.json"
+    manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+    return manifest_path
+
+
+def generate_portfolio_css() -> str:
+    """Read the dedicated portfolio.css stylesheet bundle."""
+    return (TEMPLATES_DIR / "portfolio.css").read_text(encoding="utf-8")
+
+
+def generate_portfolio_js() -> str:
+    """Read the dedicated portfolio.js client logic bundle."""
+    return (TEMPLATES_DIR / "portfolio.js").read_text(encoding="utf-8")
+
+
+def generate_hiring_signals_html(
+    project_name: str,
+    initial_report_json: str | None = None,
+) -> str:
+    """Generate self-contained HTML5 hiring signals dashboard markup."""
+    clean_name = sanitize_project_name(project_name)
+    embedded_json_tag = ""
+    if initial_report_json:
+        safe_json = initial_report_json.replace("</script>", "<\\/script>")
+        embedded_json_tag = (
+            f'<script id="initial-report-data" type="application/json">\n{safe_json}\n</script>'
+        )
+
+    html_template_file = TEMPLATES_DIR / "hiring-signals-report.html"
+    content = html_template_file.read_text(encoding="utf-8")
+    return content.replace("{{PROJECT_NAME}}", clean_name).replace(
+        "{{EMBEDDED_INITIAL_DATA}}", embedded_json_tag
+    )
+
+
+def refresh_portfolio_dashboard_ui(
+    directory: Path,
+    project_name: str | None = None,
+    project_types: list[str] | None = None,
+) -> tuple[Path, Path, Path, Path]:
+    """Regenerate hiring-signals-report.html, portfolio.css, portfolio.js,
+    and portfolio_manifest.json.
+    """
+    resolved_dir = Path(directory)
+    resolved_dir.mkdir(parents=True, exist_ok=True)
+    manifest_data = scan_portfolio_reports_dir(
+        resolved_dir,
+        project_name=project_name,
+        project_types=project_types,
+    )
+    pname = manifest_data["project_name"]
+
+    initial_json: str | None = None
+    latest_file = manifest_data.get("latest")
+    if latest_file and (resolved_dir / latest_file).is_file():
+        try:
+            initial_json = (resolved_dir / latest_file).read_text(encoding="utf-8")
+        except Exception:
+            initial_json = None
+
+    html_path = resolved_dir / "hiring-signals-report.html"
+    css_path = resolved_dir / "portfolio.css"
+    js_path = resolved_dir / "portfolio.js"
+    manifest_path = resolved_dir / "portfolio_manifest.json"
+
+    html_path.write_text(
+        generate_hiring_signals_html(project_name=pname, initial_report_json=initial_json),
+        encoding="utf-8",
+    )
+    css_path.write_text(generate_portfolio_css(), encoding="utf-8")
+    js_path.write_text(generate_portfolio_js(), encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+
+    return html_path, css_path, js_path, manifest_path
 
 
 def refresh_dashboard_ui(
@@ -595,9 +801,7 @@ def persist_html_dashboard(
                 mode="json"
             )
         if getattr(report, "portfolio_hiring", None) is not None:
-            report_payload["portfolio_hiring"] = report.portfolio_hiring.model_dump(
-                mode="json"
-            )
+            report_payload["portfolio_hiring"] = report.portfolio_hiring.model_dump(mode="json")
 
         # Write current report JSON
         serialized_json = json.dumps(report_payload, indent=2) + "\n"
@@ -638,4 +842,147 @@ def persist_html_dashboard(
 
     except (OSError, PermissionError):
         # Read-only home guard: gracefully ignore errors in read-only environments
+        return None, None
+
+
+def persist_portfolio_hiring_dashboard(
+    report: FinalReviewReport,
+    review_config: Any,
+    base_dir: Path | None = None,
+    timestamp: datetime | None = None,
+    refresh_ui: bool = False,
+) -> tuple[Path | None, Path | None]:
+    """Persist dedicated portfolio-hiring JSON report, UI assets, and portfolio_manifest.json.
+
+    Contract:
+    1. <project_name>_portfolio-hiring_report_<ddmmyyyy_hhmmss>.json written on EVERY run.
+       If duplicate second occurs, appends sequence suffix (_2, etc.) to guarantee distinct file.
+    2. hiring-signals-report.html, portfolio.css, portfolio.js created ONCE; refreshed on demand.
+    3. portfolio_manifest.json updated on every run, indexed newest-first.
+    4. Does NOT create or overwrite report.html, style.css, main.js, or manifest.json.
+    5. Gracefully handles read-only filesystems returning (None, None).
+    """
+    try:
+        project_name = sanitize_project_name(report.repository)
+        target_dir = get_project_reports_dir(project_name, base_dir=base_dir)
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        now = timestamp or datetime.now()
+        base_ts = now.strftime("%d%m%Y_%H%M%S")
+        json_filename = f"{project_name}_portfolio-hiring_report_{base_ts}.json"
+        json_path = target_dir / json_filename
+
+        # If file already exists in same second, increment with sequence suffix
+        seq = 1
+        while json_path.exists():
+            seq += 1
+            json_filename = f"{project_name}_portfolio-hiring_report_{base_ts}_{seq}.json"
+            json_path = target_dir / json_filename
+
+        detected_types = list(report.project_types) if report.project_types else ["unknown"]
+        primary_type = resolve_primary_project_type(detected_types)
+        archetype = get_archetype_profile(primary_type)
+
+        provider_val = getattr(review_config, "provider", "gemini")
+        provider_str = str(getattr(provider_val, "value", provider_val))
+        profile_str = getattr(review_config, "profile_str", "portfolio-hiring")
+        model_str = getattr(review_config, "model", None)
+
+        ph_data = (
+            report.portfolio_hiring.model_dump(mode="json")
+            if getattr(report, "portfolio_hiring", None) is not None
+            else None
+        )
+
+        stats_payload: dict[str, Any] = {
+            "agents_executed": getattr(report.statistics, "agents_executed", 1),
+            "raw_findings": getattr(report.statistics, "raw_findings", 0),
+            "consolidated_findings": getattr(report.statistics, "consolidated_findings", 0),
+            "themes": getattr(report.statistics, "themes", 0),
+        }
+        if report.statistics.total_tokens is not None:
+            stats_payload["total_tokens"] = report.statistics.total_tokens
+        if report.statistics.prompt_tokens is not None:
+            stats_payload["prompt_tokens"] = report.statistics.prompt_tokens
+        if report.statistics.completion_tokens is not None:
+            stats_payload["completion_tokens"] = report.statistics.completion_tokens
+
+        report_payload: dict[str, Any] = {
+            "repository": report.repository,
+            "project_name": project_name,
+            "project_types": detected_types,
+            "detected_project_types": detected_types,
+            "archetype": {
+                "project_type": archetype.project_type,
+                "title": archetype.title,
+                "subtitle": archetype.subtitle,
+                "accent_name": archetype.accent_name,
+                "primary_color": archetype.primary_color,
+                "primary_hover": archetype.primary_hover,
+                "accent_color": archetype.accent_color,
+                "bg_gradient": archetype.bg_gradient,
+                "focus_categories": archetype.focus_categories,
+            },
+            "summary": report.summary or report.executive_summary or "",
+            "executive_summary": report.executive_summary or report.summary or "",
+            "portfolio_hiring": ph_data,
+            "statistics": stats_payload,
+            "generated_at": now.isoformat(),
+            "report_filename": json_filename,
+            "profile": profile_str,
+            "provider": provider_str,
+            "model": model_str,
+        }
+
+        if report.duration_seconds is not None:
+            report_payload["duration_seconds"] = report.duration_seconds
+        if report.total_usage is not None:
+            report_payload["total_usage"] = report.total_usage.model_dump(mode="json")
+        if getattr(report, "repository_overview", None) is not None:
+            report_payload["repository_overview"] = report.repository_overview.model_dump(
+                mode="json"
+            )
+        if getattr(report, "portfolio_hiring", None) is not None:
+            if report.portfolio_hiring.context_tokens is not None:
+                report_payload["context_tokens"] = report.portfolio_hiring.context_tokens
+            if report.portfolio_hiring.total_files_analyzed is not None:
+                report_payload["total_files_analyzed"] = (
+                    report.portfolio_hiring.total_files_analyzed
+                )
+
+        serialized_json = json.dumps(report_payload, indent=2) + "\n"
+        json_path.write_text(serialized_json, encoding="utf-8")
+
+        # 2. UI Assets: hiring-signals-report.html, portfolio.css, portfolio.js
+        html_path = target_dir / "hiring-signals-report.html"
+        css_path = target_dir / "portfolio.css"
+        js_path = target_dir / "portfolio.js"
+
+        should_refresh = refresh_ui or getattr(review_config, "refresh_ui", False)
+        all_ui_exist = html_path.exists() and css_path.exists() and js_path.exists()
+
+        if should_refresh or not all_ui_exist:
+            if should_refresh or not html_path.exists():
+                html_path.write_text(
+                    generate_hiring_signals_html(
+                        project_name=project_name,
+                        initial_report_json=serialized_json,
+                    ),
+                    encoding="utf-8",
+                )
+            if should_refresh or not css_path.exists():
+                css_path.write_text(generate_portfolio_css(), encoding="utf-8")
+            if should_refresh or not js_path.exists():
+                js_path.write_text(generate_portfolio_js(), encoding="utf-8")
+
+        # 3. Update portfolio_manifest.json
+        update_portfolio_manifest(
+            directory=target_dir,
+            project_name=project_name,
+            project_types=detected_types,
+        )
+
+        return target_dir, json_path
+
+    except (OSError, PermissionError):
         return None, None

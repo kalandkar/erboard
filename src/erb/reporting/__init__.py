@@ -4,12 +4,19 @@ from erb.reporting.formatter import DIVIDER, ReportFormatter
 from erb.reporting.html_dashboard import (
     DASHBOARD_UI_VERSION,
     ArchetypeProfile,
+    generate_hiring_signals_html,
+    generate_portfolio_css,
+    generate_portfolio_js,
     get_project_reports_dir,
     get_reports_root_dir,
     list_available_projects,
     persist_html_dashboard,
+    persist_portfolio_hiring_dashboard,
     refresh_dashboard_ui,
+    refresh_portfolio_dashboard_ui,
+    scan_portfolio_reports_dir,
     scan_reports_dir,
+    update_portfolio_manifest,
 )
 from erb.reporting.models import (
     AgentExecutionReport,
@@ -22,7 +29,7 @@ from erb.reporting.models import (
     ReviewReport,
     ReviewStatistics,
 )
-from erb.reporting.server import run_dashboard_server
+from erb.reporting.server import run_dashboard_server, serve_project_dashboard
 
 __all__ = [
     "DASHBOARD_UI_VERSION",
@@ -38,11 +45,19 @@ __all__ = [
     "ResolvedEvidence",
     "ReviewReport",
     "ReviewStatistics",
+    "generate_hiring_signals_html",
+    "generate_portfolio_css",
+    "generate_portfolio_js",
     "get_project_reports_dir",
     "get_reports_root_dir",
     "list_available_projects",
     "persist_html_dashboard",
+    "persist_portfolio_hiring_dashboard",
     "refresh_dashboard_ui",
+    "refresh_portfolio_dashboard_ui",
     "run_dashboard_server",
+    "scan_portfolio_reports_dir",
     "scan_reports_dir",
+    "serve_project_dashboard",
+    "update_portfolio_manifest",
 ]

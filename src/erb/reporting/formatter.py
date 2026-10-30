@@ -188,9 +188,8 @@ class ReportFormatter:
                 if sources:
                     f_lines.append(f"  Sources:     {', '.join(sources)}")
 
-                if (
-                    getattr(finding, "corroboration_count", 1) > 1
-                    and getattr(finding, "source_agents", None)
+                if getattr(finding, "corroboration_count", 1) > 1 and getattr(
+                    finding, "source_agents", None
                 ):
                     agents_str = ", ".join(finding.source_agents)
                     f_lines.append(
@@ -235,17 +234,13 @@ class ReportFormatter:
             if ph.executive_summary:
                 ph_lines.append(f"Executive Summary:\n{ph.executive_summary}\n")
             if ph.technical_perspective:
-                ph_lines.append(
-                    f"Technical Reviewer Perspective:\n{ph.technical_perspective}\n"
-                )
+                ph_lines.append(f"Technical Reviewer Perspective:\n{ph.technical_perspective}\n")
             if ph.nontechnical_perspective:
                 ph_lines.append(
                     f"Non-Technical Hiring Perspective:\n{ph.nontechnical_perspective}\n"
                 )
             if ph.limitations:
-                ph_lines.append(
-                    f"Assessment Limitations & Verification Notes:\n{ph.limitations}\n"
-                )
+                ph_lines.append(f"Assessment Limitations & Verification Notes:\n{ph.limitations}\n")
 
             counts_str = (
                 f"Summary Counts: {ph.demonstrated_count} Demonstrated Strengths | "

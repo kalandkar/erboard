@@ -424,7 +424,8 @@ def test_cli_review_profile_full_explicit(tmp_path: Path) -> None:
             else mock_runner_cls.call_args[0][0]
         )
         passed_names = [a.name for a in passed_agents]
-        assert len(passed_names) == 25
+        assert len(passed_names) == 24
+        assert "portfolio-hiring" not in passed_names
         assert mock_runner_cls.call_args[1].get("profile") == "full"
         assert "scalability" in passed_names
         assert "distributed-systems" in passed_names
@@ -436,23 +437,47 @@ def test_cli_review_profile_full_explicit(tmp_path: Path) -> None:
 
 
 def test_cli_review_portfolio_hiring_explicit_enable(tmp_path: Path) -> None:
-    mock_state = _mock_review_state(tmp_path)
     with (
         patch("erb.cli.create_llm_provider"),
+        patch("erb.cli._run_portfolio_hiring_workflow") as mock_ph_workflow,
         patch("erb.cli.AgentRunner") as mock_runner_cls,
     ):
-        mock_runner_instance = mock_runner_cls.return_value
-        mock_runner_instance.run_review.return_value = mock_state
-
         result = runner.invoke(
             app,
             ["review", str(tmp_path), "--portfolio-hiring"],
         )
 
         assert result.exit_code == 0
-        passed_agents = mock_runner_cls.call_args[1].get("agents")
-        passed_names = [a.name for a in passed_agents]
-        assert "portfolio-hiring" in passed_names
+        mock_ph_workflow.assert_called_once()
+        # Defect specialist AgentRunner must NOT be invoked
+        mock_runner_cls.assert_not_called()
+
+
+def test_cli_review_portfolio_hiring_generates_dedicated_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "main.py").write_text("print('hello world')\n", encoding="utf-8")
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    from erb.llm.mock import MockLLMProvider
+
+    mock_provider = MockLLMProvider()
+    with patch("erb.cli.create_llm_provider", return_value=mock_provider):
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--portfolio-hiring", "--no-serve"],
+        )
+        assert result.exit_code == 0
+        project_dir = tmp_path / ".erb" / "reports" / tmp_path.name
+        assert project_dir.is_dir()
+        assert (project_dir / "hiring-signals-report.html").is_file()
+        assert (project_dir / "portfolio.js").is_file()
+        assert (project_dir / "portfolio.css").is_file()
+        assert (project_dir / "portfolio_manifest.json").is_file()
+        assert len(list(project_dir.glob("*_portfolio-hiring_report_*.json"))) >= 1
+        # Ensure standard defect files are not created
+        assert not (project_dir / "manifest.json").exists()
+        assert not (project_dir / "report.html").exists()
 
 
 def test_cli_review_portfolio_hiring_explicit_disable(tmp_path: Path) -> None:
@@ -476,7 +501,7 @@ def test_cli_review_portfolio_hiring_explicit_disable(tmp_path: Path) -> None:
         assert "portfolio-hiring" not in passed_names
 
 
-def test_cli_review_portfolio_hiring_interactive_prompt_yes(
+def test_cli_review_never_prompts_interactive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     mock_state = _mock_review_state(tmp_path)
@@ -491,6 +516,7 @@ def test_cli_review_portfolio_hiring_interactive_prompt_yes(
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
 
+        # Standard erb review never asks and never runs portfolio-hiring
         result = runner.invoke(
             app,
             ["review", str(tmp_path)],
@@ -498,60 +524,7 @@ def test_cli_review_portfolio_hiring_interactive_prompt_yes(
         )
 
         assert result.exit_code == 0
-        passed_agents = mock_runner_cls.call_args[1].get("agents")
-        passed_names = [a.name for a in passed_agents]
-        assert "portfolio-hiring" in passed_names
-
-
-def test_cli_review_portfolio_hiring_interactive_prompt_no(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    mock_state = _mock_review_state(tmp_path)
-    monkeypatch.setenv("ERB_TEST_INTERACTIVE_PROMPT", "1")
-    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
-    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
-
-    with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
-    ):
-        mock_runner_instance = mock_runner_cls.return_value
-        mock_runner_instance.run_review.return_value = mock_state
-
-        result = runner.invoke(
-            app,
-            ["review", str(tmp_path)],
-            input="n\n",
-        )
-
-        assert result.exit_code == 0
-        passed_agents = mock_runner_cls.call_args[1].get("agents")
-        passed_names = [a.name for a in passed_agents]
-        assert "portfolio-hiring" not in passed_names
-
-
-def test_cli_review_portfolio_hiring_interactive_prompt_empty_enter(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    mock_state = _mock_review_state(tmp_path)
-    monkeypatch.setenv("ERB_TEST_INTERACTIVE_PROMPT", "1")
-    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
-    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
-
-    with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
-    ):
-        mock_runner_instance = mock_runner_cls.return_value
-        mock_runner_instance.run_review.return_value = mock_state
-
-        result = runner.invoke(
-            app,
-            ["review", str(tmp_path)],
-            input="\n",
-        )
-
-        assert result.exit_code == 0
+        assert "Include Portfolio & Hiring Signals assessment?" not in result.output
         passed_agents = mock_runner_cls.call_args[1].get("agents")
         passed_names = [a.name for a in passed_agents]
         assert "portfolio-hiring" not in passed_names
@@ -575,6 +548,30 @@ def test_cli_review_portfolio_hiring_non_interactive_never_prompts(tmp_path: Pat
         passed_agents = mock_runner_cls.call_args[1].get("agents")
         passed_names = [a.name for a in passed_agents]
         assert "portfolio-hiring" not in passed_names
+
+
+def test_cli_dashboard_portfolio_hiring_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    project_dir = tmp_path / ".erb" / "reports" / "sample-repo"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "sample-repo_portfolio-hiring_report_24102026_165314.json").write_text(
+        "{}", encoding="utf-8"
+    )
+    (project_dir / "portfolio_manifest.json").write_text(
+        '{"reports": [{"filename": "sample-repo_portfolio-hiring_report_24102026_165314.json"}]}',
+        encoding="utf-8",
+    )
+
+    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+        result = runner.invoke(
+            app,
+            ["dashboard", "sample-repo", "--portfolio-hiring", "--serve"],
+        )
+        assert result.exit_code == 0
+        mock_server.assert_called_once()
+        assert mock_server.call_args[1].get("entry_page") == "hiring-signals-report.html"
 
 
 def test_cli_review_profile_invalid(tmp_path: Path) -> None:
@@ -968,7 +965,7 @@ def test_cli_review_skip_comma_separated(tmp_path: Path) -> None:
         assert result.exit_code == 0
         passed_agents = mock_runner_cls.call_args[1].get("agents")
         passed_names = [a.name for a in passed_agents]
-        assert len(passed_names) == 23
+        assert len(passed_names) == 22
         assert "architecture" not in passed_names
         assert "performance" not in passed_names
         assert "code-quality" in passed_names
@@ -1000,7 +997,7 @@ def test_cli_review_skip_repeatable(tmp_path: Path) -> None:
         assert result.exit_code == 0
         passed_agents = mock_runner_cls.call_args[1].get("agents")
         passed_names = [a.name for a in passed_agents]
-        assert len(passed_names) == 23
+        assert len(passed_names) == 22
         assert "architecture" not in passed_names
         assert "performance" not in passed_names
 
@@ -1831,4 +1828,3 @@ def test_cli_review_help_documents_portfolio_hiring() -> None:
     assert "--portfolio-hiring" in plain
     assert "--no-portfolio-hiring" in plain
     assert "optional" in plain.lower()
-

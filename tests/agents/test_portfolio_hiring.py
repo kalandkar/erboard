@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -341,3 +342,328 @@ def test_portfolio_hiring_agent_registry_and_dependency_resolution():
     assert "product-engineering" not in agent.dependencies
     assert "frontend-engineering" not in agent.dependencies
     assert "ai-llm-engineering" not in agent.dependencies
+
+
+def test_portfolio_hiring_agent_multi_chunk_execution_and_deduplication(tmp_path: Path):
+    """Verify run_chunked parses repository into multiple chunks and deduplicates signals."""
+    for i in range(3):
+        (tmp_path / f"module_{i}.py").write_text(
+            f"# Module {i}\ndef process_{i}():\n    pass\n",
+            encoding="utf-8",
+        )
+
+    state = ReviewState(
+        repository=RepositoryAnalyzer(tmp_path).analyze(),
+    )
+    context = _create_context(tmp_path, state)
+
+    call_count = 0
+
+    class MultiChunkMockLLM:
+        def generate_structured(self, system_prompt, user_prompt, response_model):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                return AgentResult(
+                    agent_name="portfolio-hiring",
+                    summary="Chunk 1 summary.",
+                    findings=[
+                        Finding(
+                            category=FindingCategory.PORTFOLIO_HIRING,
+                            severity=FindingSeverity.INFO,
+                            title="[DEMONSTRATED] Modular Layering",
+                            description="Clear separation in modules.",
+                            impact="Helps code maintainability.",
+                            recommendation="Highlight in interview.",
+                            confidence=0.92,
+                            evidence_ids=["module_0.py"],
+                        ),
+                        Finding(
+                            category=FindingCategory.PORTFOLIO_HIRING,
+                            severity=FindingSeverity.MEDIUM,
+                            title="[GAP] Missing CI Workflow",
+                            description="No automated GitHub actions.",
+                            impact="Reduces release maturity.",
+                            recommendation="Add .github/workflows/ci.yml.",
+                            confidence=0.88,
+                            evidence_ids=["module_0.py"],
+                        ),
+                    ],
+                )
+            else:
+                return AgentResult(
+                    agent_name="portfolio-hiring",
+                    summary="Chunk 2 summary.",
+                    findings=[
+                        # Same signal as chunk 1 with new file evidence -> must be merged
+                        Finding(
+                            category=FindingCategory.PORTFOLIO_HIRING,
+                            severity=FindingSeverity.INFO,
+                            title="[DEMONSTRATED] Modular Layering",
+                            description="Clear separation in modules.",
+                            impact="Helps code maintainability.",
+                            recommendation="Highlight in interview.",
+                            confidence=0.95,
+                            evidence_ids=["module_1.py"],
+                        ),
+                        # New signal
+                        Finding(
+                            category=FindingCategory.PORTFOLIO_HIRING,
+                            severity=FindingSeverity.LOW,
+                            title="[POTENTIAL] Fast Processing Pipeline",
+                            description="High throughput potential.",
+                            impact="Candidate for live benchmark demo.",
+                            recommendation="Run live benchmarks in demo.",
+                            confidence=0.85,
+                            evidence_ids=["module_1.py"],
+                        ),
+                    ],
+                )
+
+    agent = PortfolioHiringAgent(llm=MultiChunkMockLLM(), chunk_wait_seconds=0.0)
+
+    # Force multi-chunk execution by setting a very small chunk token limit
+    result = agent.run_chunked(context, max_chunk_tokens=40, chunk_wait_seconds=0.0)
+
+    assert result.agent_name == "portfolio-hiring"
+    assert call_count >= 2
+    assert result.data["chunks_analyzed"] >= 2
+    assert result.data["total_files_analyzed"] == 3
+
+    # Deduplicated signals count: 3 unique signals (Modular Layering, Missing CI, Fast Pipeline)
+    clean_titles = [
+        f.title.replace("[DEMONSTRATED] ", "").replace("[GAP] ", "").replace("[POTENTIAL] ", "")
+        for f in result.findings
+    ]
+    assert len(clean_titles) == 3
+    assert "Modular Layering" in clean_titles
+    assert "Missing CI Workflow" in clean_titles
+    assert "Fast Processing Pipeline" in clean_titles
+
+    # Verify Modular Layering merged evidence from both chunks
+    modular_finding = next(f for f in result.findings if "Modular Layering" in f.title)
+    # Both module_0 and module_1 evidence IDs should be present
+    assert len(modular_finding.evidence_ids) >= 2
+
+
+def test_portfolio_hiring_run_chunked_resumes_from_checkpoint(tmp_path: Path):
+    from erb.reporting.html_dashboard import sanitize_project_name
+    from erb.review.checkpoint import (
+        PortfolioCheckpoint,
+        PortfolioChunkEntry,
+        save_portfolio_checkpoint,
+    )
+
+    for i in range(2):
+        (tmp_path / f"part_{i}.py").write_text(f"x_{i} = 1\n", encoding="utf-8")
+
+    state = ReviewState()
+    context = AgentContext(
+        repository_path=str(tmp_path),
+        repository_name=tmp_path.name,
+        files=["part_0.py", "part_1.py"],
+        review_state=state,
+    )
+
+    proj_name = sanitize_project_name(tmp_path.name)
+    # Pre-save checkpoint where chunk 1 is already completed
+    chk = PortfolioCheckpoint(
+        project_name=proj_name,
+        repository_path=str(tmp_path.resolve()),
+        total_chunks=2,
+        total_files=2,
+        total_tokens=100,
+        last_llm_call_timestamp=1000.0,
+        completed_chunks={
+            "1": PortfolioChunkEntry(
+                chunk_index=1,
+                result={
+                    "agent_name": "portfolio-hiring",
+                    "summary": "Chunk 1 summary",
+                    "findings": [
+                        {
+                            "category": "portfolio-hiring",
+                            "severity": "info",
+                            "title": "[DEMONSTRATED] Chunk 1 Signal",
+                            "description": "Signal in chunk 1.",
+                            "impact": "Good.",
+                            "recommendation": "Mention.",
+                            "confidence": 0.9,
+                            "evidence_ids": ["part_0.py"],
+                        }
+                    ],
+                },
+                duration_seconds=1.5,
+                timestamp=1000.0,
+            )
+        },
+    )
+    save_portfolio_checkpoint(chk)
+
+    call_count = 0
+
+    class OnlyChunk2LLM(MockLLMProvider):
+        def generate_structured(self, system_prompt, user_prompt, response_model):
+            nonlocal call_count
+            call_count += 1
+            return AgentResult(
+                agent_name="portfolio-hiring",
+                summary="Chunk 2 summary",
+                findings=[
+                    Finding(
+                        category=FindingCategory.PORTFOLIO_HIRING,
+                        severity=FindingSeverity.INFO,
+                        title="[DEMONSTRATED] Chunk 2 Signal",
+                        description="Signal in chunk 2.",
+                        impact="Good.",
+                        recommendation="Mention.",
+                        confidence=0.9,
+                        evidence_ids=["part_1.py"],
+                    )
+                ],
+            )
+
+    agent = PortfolioHiringAgent(llm=OnlyChunk2LLM(), chunk_wait_seconds=0.0)
+    result = agent.run_chunked(context, max_chunk_tokens=30, chunk_wait_seconds=0.0, resume=True)
+
+    # Chunk 1 was restored from checkpoint, so LLM was only called once for chunk 2!
+    assert call_count == 1
+    titles = [f.title for f in result.findings]
+    assert "[DEMONSTRATED] Chunk 1 Signal" in titles
+    assert "[DEMONSTRATED] Chunk 2 Signal" in titles
+
+
+def test_portfolio_hiring_progress_events_emitted(tmp_path: Path):
+    from erb.progress import (
+        AgentCompleted,
+        AgentStarted,
+        ContextDumpGenerated,
+        ReviewPlanResolved,
+    )
+
+    (tmp_path / "app.py").write_text("print('hello')", encoding="utf-8")
+    state = ReviewState()
+    context = AgentContext(
+        repository_path=str(tmp_path),
+        repository_name=tmp_path.name,
+        files=["app.py"],
+        review_state=state,
+    )
+
+    events: list[Any] = []
+
+    class MockProgress:
+        def on_event(self, event: Any) -> None:
+            events.append(event)
+
+    agent = PortfolioHiringAgent(llm=MockLLMProvider(), chunk_wait_seconds=0.0)
+    result = agent.run_chunked(
+        context,
+        chunk_wait_seconds=0.0,
+        progress=MockProgress(),
+    )
+
+    assert result.agent_name == "portfolio-hiring"
+    event_types = [type(e) for e in events]
+    assert ContextDumpGenerated in event_types
+    assert ReviewPlanResolved in event_types
+    assert AgentStarted in event_types
+    assert AgentCompleted in event_types
+
+
+def test_are_similar_signals_similarity_and_stems():
+    from erb.agents.portfolio_hiring.agent import are_similar_signals, extract_signal_title_stems
+
+    stems = extract_signal_title_stems(
+        "[DEMONSTRATED] Secure Credential Handling and Encryption at Rest"
+    )
+    assert "credenti" in stems
+    assert "encryp" in stems
+    assert "rest" in stems
+    # Stop/filler words are removed
+    assert "handling" not in stems
+    assert "and" not in stems
+
+    assert are_similar_signals(
+        "Secure Credential Handling and Encryption at Rest",
+        "Secure Credential Encryption at Rest",
+    )
+    assert are_similar_signals(
+        "Multi-Layer Anti-Hallucination Factual Validation Engine",
+        "Advanced Anti-Hallucination and Grounding Validation Engine",
+    )
+    assert not are_similar_signals(
+        "Rigorous Layered Architecture & Abstraction Boundaries",
+        "Strict Database Connection Pooling and Migration Discipline",
+    )
+
+
+def test_portfolio_hiring_chunked_merges_near_duplicate_signals(tmp_path: Path):
+    from erb.agents.portfolio_hiring.agent import PortfolioHiringAgent
+
+    (tmp_path / "mod_a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "mod_b.py").write_text("y = 2\n", encoding="utf-8")
+
+    state = ReviewState()
+    context = AgentContext(
+        repository_path=str(tmp_path),
+        repository_name=tmp_path.name,
+        files=["mod_a.py", "mod_b.py"],
+        review_state=state,
+    )
+
+    call_index = 0
+
+    class ChunkMergingLLM(MockLLMProvider):
+        def generate_structured(self, system_prompt, user_prompt, response_model):
+            nonlocal call_index
+            call_index += 1
+            if call_index == 1:
+                return AgentResult(
+                    agent_name="portfolio-hiring",
+                    summary="Chunk 1 summary",
+                    findings=[
+                        Finding(
+                            category=FindingCategory.PORTFOLIO_HIRING,
+                            severity=FindingSeverity.INFO,
+                            title=(
+                                "[DEMONSTRATED] Secure Credential Handling and Encryption at Rest"
+                            ),
+                            description="AES-256-GCM encryption in mod_a.",
+                            impact="Prevents secret leakage.",
+                            recommendation="Highlight in security review.",
+                            confidence=0.85,
+                            evidence_ids=["mod_a.py"],
+                        )
+                    ],
+                )
+            else:
+                return AgentResult(
+                    agent_name="portfolio-hiring",
+                    summary="Chunk 2 summary",
+                    findings=[
+                        Finding(
+                            category=FindingCategory.PORTFOLIO_HIRING,
+                            severity=FindingSeverity.INFO,
+                            title="[DEMONSTRATED] Secure Credential Encryption at Rest",
+                            description="Key rotation and masked logging in mod_b.",
+                            impact="Prevents secret leakage across boundaries.",
+                            recommendation="Highlight in security review.",
+                            confidence=0.95,
+                            evidence_ids=["mod_b.py"],
+                        )
+                    ],
+                )
+
+    agent = PortfolioHiringAgent(llm=ChunkMergingLLM(), chunk_wait_seconds=0.0)
+    result = agent.run_chunked(context, max_chunk_tokens=25, chunk_wait_seconds=0.0)
+
+    # 2 calls executed
+    assert call_index == 2
+    # The two near-duplicate findings were consolidated into 1 finding!
+    assert len(result.findings) == 1
+    merged = result.findings[0]
+    assert "Secure Credential" in merged.title
+    assert merged.confidence == 0.95
+    # Evidence from both chunks was merged!
+    assert len(merged.evidence_ids) == 2

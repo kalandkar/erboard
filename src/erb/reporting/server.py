@@ -10,13 +10,20 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-from erb.reporting.html_dashboard import scan_reports_dir
+from erb.reporting.html_dashboard import scan_portfolio_reports_dir, scan_reports_dir
 
 
 class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
-    """HTTP request handler serving static dashboard files and dynamic /api/reports endpoint."""
+    """HTTP request handler serving static dashboard files and dynamic /api endpoints."""
 
-    def __init__(self, *args: Any, directory: str | None = None, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        directory: str | None = None,
+        entry_page: str = "report.html",
+        **kwargs: Any,
+    ) -> None:
+        self.entry_page = entry_page
         super().__init__(*args, directory=directory, **kwargs)
 
     def do_GET(self) -> None:
@@ -27,8 +34,21 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_api_reports()
             return
 
+        if path in ("/api/portfolio-reports", "/api/portfolio-reports/"):
+            self.send_api_portfolio_reports()
+            return
+
         if path == "/":
-            self.path = "/report.html"
+            dir_path = Path(self.directory) if self.directory else Path.cwd()
+            if hasattr(self, "entry_page") and self.entry_page:
+                self.path = f"/{self.entry_page}"
+            elif (
+                not (dir_path / "report.html").is_file()
+                and (dir_path / "hiring-signals-report.html").is_file()
+            ):
+                self.path = "/hiring-signals-report.html"
+            else:
+                self.path = "/report.html"
 
         super().do_GET()
 
@@ -39,8 +59,8 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def send_api_reports(self) -> None:
-        """Serve dynamic list of available JSON reports."""
-        dir_path = Path(self.directory)
+        """Serve dynamic list of available JSON engineering defect reports."""
+        dir_path = Path(self.directory) if self.directory else Path.cwd()
         manifest_file = dir_path / "manifest.json"
         if manifest_file.is_file():
             try:
@@ -49,6 +69,26 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
                 data = scan_reports_dir(dir_path)
         else:
             data = scan_reports_dir(dir_path)
+
+        payload = json.dumps(data, indent=2).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def send_api_portfolio_reports(self) -> None:
+        """Serve dynamic list of available portfolio-hiring JSON reports."""
+        dir_path = Path(self.directory) if self.directory else Path.cwd()
+        manifest_file = dir_path / "portfolio_manifest.json"
+        if manifest_file.is_file():
+            try:
+                data = json.loads(manifest_file.read_text(encoding="utf-8"))
+            except Exception:
+                data = scan_portfolio_reports_dir(dir_path)
+        else:
+            data = scan_portfolio_reports_dir(dir_path)
 
         payload = json.dumps(data, indent=2).encode("utf-8")
         self.send_response(200)
@@ -67,12 +107,17 @@ def create_dashboard_server(
     directory: Path,
     preferred_port: int = 8765,
     host: str = "0.0.0.0",
+    entry_page: str = "report.html",
 ) -> tuple[http.server.ThreadingHTTPServer, int]:
     """Create a ThreadingHTTPServer bound to host (default 0.0.0.0).
 
     Tries preferred_port first then port 0.
     """
-    handler_factory = functools.partial(DashboardRequestHandler, directory=str(directory))
+    handler_factory = functools.partial(
+        DashboardRequestHandler,
+        directory=str(directory),
+        entry_page=entry_page,
+    )
     try:
         server = http.server.ThreadingHTTPServer((host, preferred_port), handler_factory)
         return server, server.server_address[1]
@@ -87,20 +132,22 @@ def run_dashboard_server(
     host: str = "0.0.0.0",
     open_browser: bool = True,
     block: bool = True,
+    entry_page: str = "report.html",
 ) -> tuple[http.server.ThreadingHTTPServer, int]:
     """Run local HTTP server and optionally open the user's default browser."""
-    server, actual_port = create_dashboard_server(directory, preferred_port=port, host=host)
-    url = f"http://{host}:{actual_port}/report.html"
+    server, actual_port = create_dashboard_server(
+        directory,
+        preferred_port=port,
+        host=host,
+        entry_page=entry_page,
+    )
+    url = f"http://{host}:{actual_port}/{entry_page}"
 
     sys.stderr.write(f"\nServing HTML dashboard at {url}\nPress Ctrl+C to stop.\n\n")
     sys.stderr.flush()
 
     if open_browser:
-        browser_url = (
-            f"http://127.0.0.1:{actual_port}/report.html"
-            if host == "0.0.0.0"
-            else url
-        )
+        browser_url = f"http://127.0.0.1:{actual_port}/{entry_page}" if host == "0.0.0.0" else url
         try:
             webbrowser.open(browser_url)
         except Exception:
@@ -119,3 +166,7 @@ def run_dashboard_server(
         server_thread.start()
 
     return server, actual_port
+
+
+# Alias for backward and cross-module compatibility
+serve_project_dashboard = run_dashboard_server

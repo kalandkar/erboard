@@ -169,3 +169,120 @@ def hydrate_state_from_checkpoint(
             pass
 
     return restored_agents
+
+
+class PortfolioChunkEntry(BaseModel):
+    """Serialized checkpoint entry for a completed repository context chunk."""
+
+    chunk_index: int
+    result: dict[str, Any]
+    duration_seconds: float = 0.0
+    usage: dict[str, Any] | None = None
+    timestamp: float = 0.0
+
+
+class PortfolioCheckpoint(BaseModel):
+    """Incremental progress checkpoint for a portfolio-hiring chunked review session."""
+
+    project_name: str
+    repository_path: str
+    total_chunks: int = 0
+    total_files: int = 0
+    total_tokens: int = 0
+    last_llm_call_timestamp: float = 0.0
+    updated_at: str = Field(
+        default_factory=lambda: datetime.now(UTC).isoformat(),
+    )
+    completed_chunks: dict[str, PortfolioChunkEntry] = Field(default_factory=dict)
+
+
+def get_portfolio_checkpoint_path(
+    project_name: str,
+    base_dir: Path | None = None,
+) -> Path:
+    """Return the absolute path to the project's portfolio_checkpoint.json file."""
+    return get_project_reports_dir(project_name, base_dir=base_dir) / "portfolio_checkpoint.json"
+
+
+def load_portfolio_checkpoint(
+    project_name: str,
+    repository_path: str | Path,
+    base_dir: Path | None = None,
+) -> PortfolioCheckpoint | None:
+    """Load and validate an existing portfolio checkpoint if it matches the target repository."""
+    path = get_portfolio_checkpoint_path(project_name, base_dir=base_dir)
+    if not path.is_file():
+        return None
+
+    try:
+        raw_data = json.loads(path.read_text(encoding="utf-8"))
+        checkpoint = PortfolioCheckpoint.model_validate(raw_data)
+
+        target_resolved = str(Path(repository_path).resolve())
+        chk_resolved = str(Path(checkpoint.repository_path).resolve())
+        if (
+            target_resolved != chk_resolved
+            and Path(repository_path).name != Path(checkpoint.repository_path).name
+        ):
+            return None
+
+        return checkpoint
+    except Exception:
+        return None
+
+
+def save_portfolio_checkpoint(
+    checkpoint: PortfolioCheckpoint,
+    base_dir: Path | None = None,
+) -> Path | None:
+    """Save portfolio checkpoint to disk, gracefully handling read-only environments."""
+    checkpoint.updated_at = datetime.now(UTC).isoformat()
+    path = get_portfolio_checkpoint_path(checkpoint.project_name, base_dir=base_dir)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = path.with_suffix(".tmp")
+        temp_path.write_text(
+            checkpoint.model_dump_json(indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temp_path.replace(path)
+        return path
+    except (OSError, PermissionError):
+        return None
+
+
+def delete_portfolio_checkpoint(
+    project_name: str,
+    base_dir: Path | None = None,
+) -> bool:
+    """Delete the portfolio checkpoint file if present."""
+    path = get_portfolio_checkpoint_path(project_name, base_dir=base_dir)
+    try:
+        if path.is_file():
+            path.unlink()
+            return True
+        return False
+    except (OSError, PermissionError):
+        return False
+
+
+def record_portfolio_chunk_in_checkpoint(
+    checkpoint: PortfolioCheckpoint,
+    chunk_index: int,
+    result: AgentResult,
+    duration_seconds: float,
+    usage: LLMUsage | None,
+    call_timestamp: float,
+    base_dir: Path | None = None,
+) -> None:
+    """Record a chunk analysis completion in the portfolio checkpoint and persist."""
+    entry = PortfolioChunkEntry(
+        chunk_index=chunk_index,
+        result=result.model_dump(mode="json"),
+        duration_seconds=duration_seconds,
+        usage=usage.model_dump(mode="json") if usage else None,
+        timestamp=call_timestamp,
+    )
+    checkpoint.completed_chunks[str(chunk_index)] = entry
+    checkpoint.last_llm_call_timestamp = call_timestamp
+    save_portfolio_checkpoint(checkpoint, base_dir=base_dir)

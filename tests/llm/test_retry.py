@@ -166,3 +166,106 @@ def test_retry_extracts_suggested_delay() -> None:
     assert result == "success"
     assert len(slept_delays) == 1
     assert slept_delays[0] == 35.5
+
+
+def test_retry_rate_limit_respects_suggested_delay_with_buffer() -> None:
+    calls = 0
+    slept_delays: list[float] = []
+
+    def op() -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError(
+                "429 RESOURCE_EXHAUSTED: Generate content input tokens per minute limit "
+                "exceeded on Free Tier, limit: 250000. Please retry in 48.33667532s."
+            )
+        return "success"
+
+    result = execute_with_retry(
+        op,
+        max_retries=1,
+        sleeper=slept_delays.append,
+    )
+
+    assert result == "success"
+    assert len(slept_delays) == 1
+    # ceil(48.33667532) + 2.0 = 51.0s
+    assert slept_delays[0] == 51.0
+
+
+def test_retry_rate_limit_extracts_from_details_retry_delay() -> None:
+    calls = 0
+    slept_delays: list[float] = []
+
+    class GeminiRpcError(Exception):
+        def __init__(self) -> None:
+            super().__init__("429 RESOURCE_EXHAUSTED")
+            self.code = 429
+            self.details = [
+                {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "48s"}
+            ]
+
+    def op() -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise GeminiRpcError()
+        return "success"
+
+    result = execute_with_retry(
+        op,
+        max_retries=1,
+        sleeper=slept_delays.append,
+    )
+
+    assert result == "success"
+    assert len(slept_delays) == 1
+    # ceil(48) + 2.0 = 50.0s
+    assert slept_delays[0] == 50.0
+
+
+def test_retry_rate_limit_defaults_to_65s_when_no_delay_specified() -> None:
+    calls = 0
+    slept_delays: list[float] = []
+
+    def op() -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED: Quota exceeded for model.")
+        return "success"
+
+    result = execute_with_retry(
+        op,
+        max_retries=1,
+        sleeper=slept_delays.append,
+    )
+
+    assert result == "success"
+    assert len(slept_delays) == 1
+    assert slept_delays[0] == 65.0
+
+
+def test_retry_rate_limit_allows_extra_attempts_for_429() -> None:
+    calls = 0
+    slept_delays: list[float] = []
+
+    def op() -> str:
+        nonlocal calls
+        calls += 1
+        if calls < 4:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED: Please retry in 10.0s.")
+        return "success"
+
+    # max_retries is 1, but rate limit allows up to 5 total attempts
+    result = execute_with_retry(
+        op,
+        max_retries=1,
+        sleeper=slept_delays.append,
+    )
+
+    assert result == "success"
+    assert calls == 4
+    assert len(slept_delays) == 3
+    assert all(d == 12.0 for d in slept_delays)

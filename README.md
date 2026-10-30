@@ -82,6 +82,20 @@ cd engineering-review-board
 uv sync
 ```
 
+To link your local development build globally to `~/.local/bin/erb` in **editable mode** (so any changes you make in this repository take effect immediately everywhere in your shell):
+
+```bash
+# Install / link locally in editable mode
+uv tool install --reinstall --editable .
+```
+
+You can now run `erb` globally anywhere on your system:
+
+```bash
+cd /path/to/any-repo
+erb review .
+```
+
 ### Uninstallation
 
 To cleanly remove ERB from your system:
@@ -174,8 +188,11 @@ The ERB CLI entry point is `erb` (run with `uv run erb` or installed directly).
 | Command | Arguments | Description |
 | :--- | :--- | :--- |
 | `erb review` | `<repository>` | Execute an AI engineering review on the target directory. |
+| `erb dashboard` | `[repository]` | Open or serve the local HTML report dashboard (`report.html` or `hiring-signals-report.html`). |
+| `erb reports` | `[repository]` | Alias for `erb dashboard` — view and compare historical evaluation reports. |
 | `erb analyze` | `<repository>` | Perform static repository analysis and output structure intelligence as JSON. |
 | `erb evidence` | `<repository>` | Extract and display structured repository evidence items as JSON. |
+| `erb setup` | *None* | Interactive first-time setup for LLM provider API keys and default models. |
 | `erb hello` | *None* | Verify CLI availability and configuration. |
 | `erb version` | *None* | Display the installed ERB version. |
 
@@ -189,8 +206,9 @@ uv run erb review [OPTIONS] {repository}
 
 | Option | Flag(s) | Allowed Values | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| **Profile** | `--profile` | `auto`, `full`, `quality`, or any domain profile | `auto` | Review profile to execute. `auto` selects agents based on repository context. `full` runs all 25 agents. Can be passed multiple times. |
-| **Skip Agents** | `--skip` | Agent name(s) | *None* | Skip individual agents. Accepts a comma-separated list or can be repeated (e.g., `--skip devops --skip caching`). |
+| **Profile** | `--profile` | `auto`, `full`, `quality`, or domain profile | `auto` | Review profile to execute. `auto` selects agents based on repository context. `full` runs all 24 defect specialist agents. |
+| **Portfolio & Hiring** | `--portfolio-hiring`, `--no-portfolio-hiring` | *Flag* | *Disabled by default* | Run the isolated full-repository Portfolio & Hiring Signals workflow (generates `context.md`, chunked analysis, and opens `hiring-signals-report.html`). |
+| **Skip Agents** | `--skip` | Agent name(s) | *None* | Skip individual agents. Accepts a comma-separated list or repeatable flag (e.g., `--skip devops --skip caching`). |
 | **Agent Config** | `--agent-config` | File path | *See hierarchy* | Path to a custom `agent_config.json`. Overrides the automatic config lookup hierarchy. |
 | **Quality Gate** | `--fail-on` | `none`, `info`, `low`, `medium`, `high`, `critical` | `none` | Fail with exit code 1 when findings meet or exceed this severity. |
 | **Format** | `--format`, `--output-format` | `terminal`, `json`, `text` | `terminal` | Output report format. |
@@ -199,7 +217,11 @@ uv run erb review [OPTIONS] {repository}
 | | `--openrouter` | *Flag* | *False* | Use OpenRouter provider. |
 | | `--ollama` | *Flag* | *False* | Use local Ollama provider. |
 | **Model** | `--model` | String | *Provider default* | Override the default LLM model name. |
-| **Portfolio & Hiring** | `--portfolio-hiring`, `--no-portfolio-hiring` | *Flag* | *Prompt in terminal / skipped in CI* | Include or skip the optional portfolio-hiring agent (evaluates engineering professionalism, code organization, and hiring craft signals; asked interactively in terminal mode when omitted). |
+| **Serve Dashboard** | `--serve`, `--open` / `--no-serve`, `--no-open` | *Flag* | *Interactive terminal* | Serve the HTML dashboard locally via HTTP and open in the default browser. |
+| **Refresh UI** | `--refresh-ui` | *Flag* | `False` | Force regenerate HTML/CSS/JS dashboard assets without re-running LLM review. |
+| **Resume Checkpoint**| `--resume` / `--no-resume` | *Flag* | `True` | Resume review from a previous checkpoint if available. |
+| **Fresh Start** | `--fresh` | *Flag* | `False` | Discard existing checkpoint and start a completely fresh review. |
+| **Fail Fast** | `--fail-fast` | *Flag* | `False` | Abort review immediately if any specialist agent fails. |
 | **Debug** | `--debug` | *Flag* | `False` | Emit diagnostics (provider timing, retry events, Ollama thinking trace) to stderr. |
 
 *(Note: Provider flags, `--model`, and `--debug` can also be specified before the subcommand, e.g., `erb --debug review .`)*
@@ -269,7 +291,7 @@ uv run erb --ollama review .
 | `product-engineering`| Domain & Workflows | `product-engineering` |
 | `frontend-engineering`| Frontend Systems | `frontend-engineering` |
 | `ai-llm-engineering`  | AI/LLM Integration | `ai-llm-engineering` |
-| `portfolio-hiring`    | Code Signals (Optional) | `portfolio-hiring` (Optional agent; prompted interactively on `erb review <repo>` or enabled via `--portfolio-hiring`) |
+| `portfolio-hiring`    | Hiring & Craft Signals  | Dedicated isolated workflow running `portfolio-hiring` across the full repo context dump (triggered via `--portfolio-hiring` or `--profile portfolio-hiring`) |
 
 ### Multiple Profiles
 
@@ -374,7 +396,7 @@ ERB currently implements **25 review agents** registered in the default registry
 | `product-engineering`| `product-engineering`| `repository-analyst` | Domain rules, workflow completeness, edge cases, and state machines. |
 | `frontend-engineering`| `frontend-engineering`| `repository-analyst` | Component architecture, state management, bundle size, and web performance. |
 | `ai-llm-engineering` | `ai-llm-engineering`| `repository-analyst` | Prompt injection, output validation, token usage, and model fallbacks. |
-| `portfolio-hiring` | `portfolio-hiring` | `repository-analyst` | Engineering professionalism, code organization, and craft signals (optional agent; prompted interactively on `erb review <repo>` or enabled via `--portfolio-hiring`). |
+| `portfolio-hiring` | `portfolio-hiring` | `repository-analyst` | Engineering professionalism, code organization, and craft signals (dedicated workflow triggered via `--portfolio-hiring` or `--profile portfolio-hiring`). |
 
 ---
 
@@ -503,6 +525,106 @@ uv run erb review . --format json
   "duration_seconds": 18.42
 }
 ```
+
+---
+
+## Interactive HTML Dashboards & Reports
+
+ERB generates rich, self-contained, offline HTML dashboards stored in `~/.erb/reports/<project-name>/`:
+
+- **Defect Review Dashboard (`report.html`, `style.css`, `main.js`)**: Focuses on triage, root-cause themes, severity prioritization, file grouping, consensus provenance, and delta diff comparison between historical evaluation runs.
+- **Report Manifest (`manifest.json`)**: Automatically indexes all `<project>_report_<ddmmyyyy_hhmmss>.json` files newest-first.
+
+To view or serve your dashboards locally at any time without re-running an LLM review:
+
+```bash
+# Open dashboard for the current project
+erb dashboard .
+# or by alias:
+erb reports .
+
+# Specify port or host
+erb dashboard . --port 9000
+
+# Refresh UI assets (report.html, main.js, style.css) to latest templates
+erb dashboard . --refresh-ui
+```
+
+---
+
+## Portfolio & Hiring Signals Assessment (`--portfolio-hiring`)
+
+The **Portfolio & Hiring Signals Assessment** is completely separated from the standard defect review flow:
+
+- **No Interactive Interruption**: Running `erb review .` focuses 100% on standard engineering defects and **never** asks interactively whether to include portfolio hiring.
+- **Explicit Trigger**: To assess engineering craft, architectural maturity, and hiring signals, explicitly pass `--portfolio-hiring`:
+
+```bash
+# Run isolated full-repo portfolio assessment on current repo:
+erb review . --portfolio-hiring
+
+# Or analyze another repository:
+erb review /path/to/my-repo --portfolio-hiring
+```
+
+### 3-Step Execution Architecture
+
+```text
+┌─────────────────────────┐     ┌─────────────────────────────┐     ┌──────────────────────────────┐
+│  Step 1: context.md     │ ──> │  Step 2: Token Chunker      │ ──> │  Step 3: Sequential Agent   │
+│  Dump full repository   │     │  Split into <= 175k tokens  │     │  65s TPM rate-limit pacing   │
+│  (skip noise, summarize │     │  along file boundaries      │     │  Feed prior signals forward  │
+│   massive lockfiles)    │     │                             │     │  Merge & deduplicate findings│
+└─────────────────────────┘     └─────────────────────────────┘     └──────────────────────────────┘
+```
+
+1. **Step 1 — Full Repository Context Dump (`context.md`)**:
+   - Walks the target codebase, skipping noise directories (`.git`, `node_modules`, `venv`, `__pycache__`, `.pytest_cache`, `.ruff_cache`, `htmlcov`, `reports`, `dist`, `build`, etc.) and binary files.
+   - Summarizes massive dependency lockfiles (`uv.lock`, `package-lock.json`, `Cargo.lock`, `poetry.lock`, etc.) with line/byte metadata and a 30-line excerpt, proving lockfile discipline without blowing token quotas.
+   - Deterministically registers `ev-...` evidence IDs for every included file so all code citations resolve cleanly.
+2. **Step 2 — Token Estimation & Safe Chunking**:
+   - Estimates token count ($\approx 4\text{ chars/token}$ BPE ratio).
+   - Partitions the repository into chunks of at most **175,000 tokens** along file boundaries, safely under Gemini's 250,000 TPM limit.
+3. **Step 3 — Sequential Analysis with 65s TPM Reset**:
+   - The single `portfolio-hiring` agent analyzes each chunk sequentially.
+   - When more than one chunk is needed, the CLI pauses for **65 seconds** between chunks with a live countdown on `stderr` to respect rate limits.
+   - Passes previously identified signal summaries forward to subsequent chunks to avoid duplicate findings.
+   - Merges findings and summaries across all chunks into a unified dossier.
+
+### Dedicated Report Artifacts (`~/.erb/reports/<project-name>/`)
+
+When running `--portfolio-hiring`, ERB writes dedicated files separate from the defect review files:
+
+| Artifact | File Name | Description |
+| :--- | :--- | :--- |
+| **JSON Report** | `<project>_portfolio-hiring_report_<ddmmyyyy_hhmmss>.json` | Structured JSON containing executive summaries, perspective lenses, and categorized signals. |
+| **Hiring UI** | `hiring-signals-report.html` | Stakeholder-friendly executive dashboard (100% offline, zero CDN). |
+| **UI Logic** | `portfolio.js` | Client-side search, filtering, and cross-run synthesis engine. |
+| **UI Styles** | `portfolio.css` | Light/Dark theme styles and print layout rules. |
+| **Portfolio Manifest** | `portfolio_manifest.json` | Index of all historical portfolio evaluation runs sorted newest-first (kept separate from standard `manifest.json`). |
+
+### Stakeholder Dashboard Features
+
+Open the dedicated hiring signals dashboard directly at any time:
+
+```bash
+erb dashboard . --portfolio-hiring
+# or
+erb reports . --portfolio-hiring
+```
+
+- **Dual View Modes**:
+  - **Individual Report View**: Inspect any historical run via the report selector dropdown.
+  - **Consolidated (All Reports) View**: Fetches all runs listed in `portfolio_manifest.json`, merges signals, tracks occurrence counts across runs, and displays **"Verified in X / Y reports"** badges.
+- **Hero Scorecard & 4 KPI Cards**: Clickable filters for *Demonstrated Strengths* (emerald), *Potential Signals* (cyan/indigo), *Actionable Polish Gaps* (amber/rose), and *Unknowns* (slate).
+- **3 Stakeholder Perspective Lenses**:
+  - 🎯 **Executive Brief**: High-level synthesis of candidate engineering maturity.
+  - 🤝 **Recruiter & Hiring Manager Lens**: Non-technical summary of project purpose, documentation clarity, and work-sample readiness.
+  - ⚙️ **Senior Engineer & Architect Lens**: Technical deep-dive into modularity, testing discipline, error handling, and reliability.
+- **18-Category Dimension Matrix**: Interactive chips for *Architecture*, *Engineering Craft*, *Testing Discipline*, *CI/CD*, *Developer Experience*, *Reliability*, *Security*, etc.
+- **Export Capabilities**:
+  - **Copy Hiring Dossier (Markdown)**: Generates clean markdown formatted for recruitment panels and interview loops.
+  - **Export as PDF**: Print-ready formatting with code evidence expanded.
 
 ---
 
