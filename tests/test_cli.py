@@ -385,9 +385,9 @@ def test_cli_review_profile_auto_default(tmp_path: Path) -> None:
         )
         passed_names = [a.name for a in passed_agents]
         # Auto profile on empty directory resolves always_include (9) + unknown (3) = 12 agents
-        # (portfolio-hiring is optional opt-in)
+        # (hiring-signals is optional opt-in)
         assert len(passed_names) == 12
-        assert "portfolio-hiring" not in passed_names
+        assert "hiring-signals" not in passed_names
         assert mock_runner_cls.call_args[1].get("profile") == "auto"
         assert "architecture" in passed_names
         assert "code-quality" in passed_names
@@ -425,7 +425,7 @@ def test_cli_review_profile_full_explicit(tmp_path: Path) -> None:
         )
         passed_names = [a.name for a in passed_agents]
         assert len(passed_names) == 24
-        assert "portfolio-hiring" not in passed_names
+        assert "hiring-signals" not in passed_names
         assert mock_runner_cls.call_args[1].get("profile") == "full"
         assert "scalability" in passed_names
         assert "distributed-systems" in passed_names
@@ -436,15 +436,15 @@ def test_cli_review_profile_full_explicit(tmp_path: Path) -> None:
         assert "architecture" in passed_names
 
 
-def test_cli_review_portfolio_hiring_explicit_enable(tmp_path: Path) -> None:
+def test_cli_review_hiring_signals_explicit_enable(tmp_path: Path) -> None:
     with (
         patch("erb.cli.create_llm_provider"),
-        patch("erb.cli._run_portfolio_hiring_workflow") as mock_ph_workflow,
+        patch("erb.cli._run_hiring_signals_workflow") as mock_ph_workflow,
         patch("erb.cli.AgentRunner") as mock_runner_cls,
     ):
         result = runner.invoke(
             app,
-            ["review", str(tmp_path), "--portfolio-hiring"],
+            ["review", str(tmp_path), "--hiring-signals"],
         )
 
         assert result.exit_code == 0
@@ -453,7 +453,7 @@ def test_cli_review_portfolio_hiring_explicit_enable(tmp_path: Path) -> None:
         mock_runner_cls.assert_not_called()
 
 
-def test_cli_review_portfolio_hiring_generates_dedicated_files(
+def test_cli_review_hiring_signals_generates_dedicated_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "main.py").write_text("print('hello world')\n", encoding="utf-8")
@@ -465,7 +465,7 @@ def test_cli_review_portfolio_hiring_generates_dedicated_files(
     with patch("erb.cli.create_llm_provider", return_value=mock_provider):
         result = runner.invoke(
             app,
-            ["review", str(tmp_path), "--portfolio-hiring", "--no-serve"],
+            ["review", str(tmp_path), "--hiring-signals", "--no-serve"],
         )
         assert result.exit_code == 0
         project_dir = tmp_path / ".erb" / "reports" / tmp_path.name
@@ -474,13 +474,13 @@ def test_cli_review_portfolio_hiring_generates_dedicated_files(
         assert (project_dir / "portfolio.js").is_file()
         assert (project_dir / "portfolio.css").is_file()
         assert (project_dir / "portfolio_manifest.json").is_file()
-        assert len(list(project_dir.glob("*_portfolio-hiring_report_*.json"))) >= 1
+        assert len(list(project_dir.glob("*_hiring-signals_report_*.json"))) >= 1
         # Ensure standard defect files are not created
         assert not (project_dir / "manifest.json").exists()
         assert not (project_dir / "report.html").exists()
 
 
-def test_cli_review_portfolio_hiring_explicit_disable(tmp_path: Path) -> None:
+def test_cli_review_hiring_signals_explicit_disable(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
         patch("erb.cli.create_llm_provider"),
@@ -489,16 +489,16 @@ def test_cli_review_portfolio_hiring_explicit_disable(tmp_path: Path) -> None:
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
 
-        # Even with --profile full, --no-portfolio-hiring explicitly disables it
+        # Even with --profile full, --no-hiring-signals explicitly disables it
         result = runner.invoke(
             app,
-            ["review", str(tmp_path), "--profile", "full", "--no-portfolio-hiring"],
+            ["review", str(tmp_path), "--profile", "full", "--no-hiring-signals"],
         )
 
         assert result.exit_code == 0
         passed_agents = mock_runner_cls.call_args[1].get("agents")
         passed_names = [a.name for a in passed_agents]
-        assert "portfolio-hiring" not in passed_names
+        assert "hiring-signals" not in passed_names
 
 
 def test_cli_review_never_prompts_interactive(
@@ -516,7 +516,7 @@ def test_cli_review_never_prompts_interactive(
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
 
-        # Standard erb review never asks and never runs portfolio-hiring
+        # Standard erb review never asks and never runs hiring-signals
         result = runner.invoke(
             app,
             ["review", str(tmp_path)],
@@ -527,10 +527,10 @@ def test_cli_review_never_prompts_interactive(
         assert "Include Portfolio & Hiring Signals assessment?" not in result.output
         passed_agents = mock_runner_cls.call_args[1].get("agents")
         passed_names = [a.name for a in passed_agents]
-        assert "portfolio-hiring" not in passed_names
+        assert "hiring-signals" not in passed_names
 
 
-def test_cli_review_portfolio_hiring_non_interactive_never_prompts(tmp_path: Path) -> None:
+def test_cli_review_hiring_signals_non_interactive_never_prompts(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
         patch("erb.cli.create_llm_provider"),
@@ -547,27 +547,27 @@ def test_cli_review_portfolio_hiring_non_interactive_never_prompts(tmp_path: Pat
         assert result.exit_code == 0
         passed_agents = mock_runner_cls.call_args[1].get("agents")
         passed_names = [a.name for a in passed_agents]
-        assert "portfolio-hiring" not in passed_names
+        assert "hiring-signals" not in passed_names
 
 
-def test_cli_dashboard_portfolio_hiring_flag(
+def test_cli_dashboard_hiring_signals_flag(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
     project_dir = tmp_path / ".erb" / "reports" / "sample-repo"
     project_dir.mkdir(parents=True, exist_ok=True)
-    (project_dir / "sample-repo_portfolio-hiring_report_24102026_165314.json").write_text(
+    (project_dir / "sample-repo_hiring-signals_report_24102026_165314.json").write_text(
         "{}", encoding="utf-8"
     )
     (project_dir / "portfolio_manifest.json").write_text(
-        '{"reports": [{"filename": "sample-repo_portfolio-hiring_report_24102026_165314.json"}]}',
+        '{"reports": [{"filename": "sample-repo_hiring-signals_report_24102026_165314.json"}]}',
         encoding="utf-8",
     )
 
     with patch("erb.reporting.server.run_dashboard_server") as mock_server:
         result = runner.invoke(
             app,
-            ["dashboard", "sample-repo", "--portfolio-hiring", "--serve"],
+            ["dashboard", "sample-repo", "--hiring-signals", "--serve"],
         )
         assert result.exit_code == 0
         mock_server.assert_called_once()
@@ -1814,8 +1814,8 @@ def test_rich_help_suggestion_style() -> None:
     assert "[white]'{command_path} {help_option}'[/]" in typer.rich_utils.RICH_HELP
 
 
-def test_cli_review_help_documents_portfolio_hiring() -> None:
-    """Verify erb review --help explicitly documents --portfolio-hiring as an optional agent."""
+def test_cli_review_help_documents_hiring_signals() -> None:
+    """Verify erb review --help explicitly documents --hiring-signals as an optional agent."""
     import re
 
     wide_runner = CliRunner(env={"COLUMNS": "160"})
@@ -1825,6 +1825,6 @@ def test_cli_review_help_documents_portfolio_hiring() -> None:
     ansi_escape = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
     plain = ansi_escape.sub("", result.output)
 
-    assert "--portfolio-hiring" in plain
-    assert "--no-portfolio-hiring" in plain
+    assert "--hiring-signals" in plain
+    assert "--no-hiring-signals" in plain
     assert "optional" in plain.lower()

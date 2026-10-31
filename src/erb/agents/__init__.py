@@ -11,11 +11,11 @@ from erb.agents.distributed_systems import DistributedSystemsAgent
 from erb.agents.documentation import DocumentationAgent
 from erb.agents.event_driven_systems import EventDrivenSystemsAgent
 from erb.agents.frontend_engineering import FrontendEngineeringAgent
+from erb.agents.hiring_signals import HiringSignalAgent
 from erb.agents.infrastructure_cost import InfrastructureCostAgent
 from erb.agents.maintainability import MaintainabilityAgent
 from erb.agents.observability import ObservabilityAgent
 from erb.agents.performance import PerformanceAgent
-from erb.agents.portfolio_hiring import PortfolioHiringAgent
 from erb.agents.product_engineering import ProductEngineeringAgent
 from erb.agents.production_readiness import ProductionReadinessAgent
 from erb.agents.registry import AgentRegistry
@@ -39,11 +39,11 @@ __all__ = [
     "DocumentationAgent",
     "EventDrivenSystemsAgent",
     "FrontendEngineeringAgent",
+    "HiringSignalAgent",
     "InfrastructureCostAgent",
     "MaintainabilityAgent",
     "ObservabilityAgent",
     "PerformanceAgent",
-    "PortfolioHiringAgent",
     "ProductEngineeringAgent",
     "ProductionReadinessAgent",
     "ReliabilityAgent",

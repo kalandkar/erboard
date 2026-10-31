@@ -10,7 +10,7 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-from erb.reporting.html_dashboard import scan_portfolio_reports_dir, scan_reports_dir
+from erb.reporting.html_dashboard import scan_hiring_signals_reports_dir, scan_reports_dir
 
 
 class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
@@ -34,8 +34,13 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_api_reports()
             return
 
-        if path in ("/api/portfolio-reports", "/api/portfolio-reports/"):
-            self.send_api_portfolio_reports()
+        if path in (
+            "/api/hiring-signals-reports",
+            "/api/hiring-signals-reports/",
+            "/api/portfolio-reports",
+            "/api/portfolio-reports/",
+        ):
+            self.send_api_hiring_signals_reports()
             return
 
         if path == "/":
@@ -78,17 +83,17 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    def send_api_portfolio_reports(self) -> None:
-        """Serve dynamic list of available portfolio-hiring JSON reports."""
+    def send_api_hiring_signals_reports(self) -> None:
+        """Serve dynamic list of available hiring-signals JSON reports."""
         dir_path = Path(self.directory) if self.directory else Path.cwd()
         manifest_file = dir_path / "portfolio_manifest.json"
         if manifest_file.is_file():
             try:
                 data = json.loads(manifest_file.read_text(encoding="utf-8"))
             except Exception:
-                data = scan_portfolio_reports_dir(dir_path)
+                data = scan_hiring_signals_reports_dir(dir_path)
         else:
-            data = scan_portfolio_reports_dir(dir_path)
+            data = scan_hiring_signals_reports_dir(dir_path)
 
         payload = json.dumps(data, indent=2).encode("utf-8")
         self.send_response(200)
@@ -97,6 +102,10 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         self.end_headers()
         self.wfile.write(payload)
+
+    def send_api_portfolio_reports(self) -> None:
+        """Backward-compatible alias for send_api_hiring_signals_reports."""
+        self.send_api_hiring_signals_reports()
 
     def log_message(self, format: str, *args: Any) -> None:
         # Silence default access logs so stdout and stderr remain clean

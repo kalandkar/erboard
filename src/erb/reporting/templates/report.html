@@ -60,23 +60,34 @@
       </div>
 
       <!-- 4. Historical Report Selector & Compare Baseline Selector -->
-      <div class="header-item-select flex items-center gap-2 sm:gap-3 justify-end no-print shrink-0 flex-wrap">
-        <div class="flex items-center gap-1.5">
-          <label for="report-selector"
-            class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider hidden sm:inline">
-            Report:
+      <div class="header-item-select flex items-center gap-2 sm:gap-3.5 justify-end no-print shrink-0 flex-wrap">
+        <div class="header-select-group" title="Select historical evaluation run to inspect">
+          <label for="report-selector" class="header-select-label">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>Run:</span>
           </label>
-          <select id="report-selector" name="report-select" class="filter-select text-xs sm:text-sm h-8 sm:h-9 max-w-[160px] sm:max-w-none">
+          <select id="report-selector" name="report-select"
+            class="filter-select text-xs sm:text-sm h-8 sm:h-9 max-w-[160px] sm:max-w-none"
+            title="Select historical evaluation run">
             <option value="">Loading reports...</option>
           </select>
         </div>
 
-        <div class="flex items-center gap-1.5">
-          <label for="compare-report-selector"
-            class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider hidden sm:inline">
-            Compare with:
+        <div class="header-select-group"
+          title="Select baseline run to compare against active run (inspect delta new vs resolved)">
+          <label for="compare-report-selector" class="header-select-label">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+            </svg>
+            <span>Compare:</span>
           </label>
-          <select id="compare-report-selector" class="filter-select text-xs sm:text-sm h-8 sm:h-9 max-w-[170px] sm:max-w-none">
+          <select id="compare-report-selector"
+            class="filter-select text-xs sm:text-sm h-8 sm:h-9 max-w-[170px] sm:max-w-none"
+            title="Select baseline run for delta comparison">
             <option value="">None (Single Run View)</option>
             <option value="__PREVIOUS__">Previous Run (Auto)</option>
           </select>
@@ -109,41 +120,73 @@
   <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 flex-1 w-full">
 
     <!-- System & Git Fingerprint Bar -->
-    <section id="repo-fingerprint-bar" class="hidden repo-fingerprint-card p-3 sm:p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 shadow-sm backdrop-blur">
+    <section id="repo-fingerprint-bar"
+      class="hidden repo-fingerprint-card p-3 sm:p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 shadow-sm backdrop-blur space-y-2.5">
+      <!-- Section Title & Scope Header -->
+      <div class="flex items-center justify-between pb-2 border-b border-slate-200/80 dark:border-slate-800">
+        <div class="flex items-center gap-2 min-w-0">
+          <svg class="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0" fill="none" viewBox="0 0 24 24"
+            stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+          </svg>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 truncate">
+            Target Codebase Snapshot
+          </h2>
+          <span class="text-slate-300 dark:text-slate-700 hidden sm:inline">&bull;</span>
+          <span class="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline truncate">
+            Git state, detected stack &amp; codebase footprint evaluated during review
+          </span>
+        </div>
+        <span
+          class="text-[10px] font-mono font-semibold uppercase px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shrink-0">
+          Audit Scope
+        </span>
+      </div>
+
       <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs sm:text-sm">
-        
+
         <!-- Left: Git state + Tech stack -->
         <div class="flex items-center gap-3 flex-wrap">
-          <div class="flex items-center gap-1.5 font-mono text-xs px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200" id="fingerprint-git-state">
+          <div
+            class="flex items-center gap-1.5 font-mono text-xs px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200"
+            id="fingerprint-git-state" title="Git branch, commit SHA, and working tree cleanliness">
             <svg class="w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
             </svg>
             <span id="fingerprint-git-branch-commit">main @ 0000000</span>
-            <span id="fingerprint-git-dirty" class="hidden ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">dirty</span>
-            <span id="fingerprint-git-clean" class="hidden ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">clean</span>
+            <span id="fingerprint-git-dirty"
+              class="hidden ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
+              title="Uncommitted changes in repository during review">dirty</span>
+            <span id="fingerprint-git-clean"
+              class="hidden ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+              title="Working tree clean at commit">clean</span>
           </div>
 
-          <div class="flex items-center gap-1.5 flex-wrap" id="fingerprint-tech-stack">
+          <div class="flex items-center gap-1.5 flex-wrap" id="fingerprint-tech-stack"
+            title="Detected languages and frameworks">
             <!-- Detected Languages & Frameworks pills rendered dynamically -->
           </div>
         </div>
 
         <!-- Right: Supply chain / lockfile + test/ci counts -->
         <div class="flex items-center gap-3 flex-wrap text-slate-600 dark:text-slate-400">
-          <div id="fingerprint-lockfile-badge" class="flex items-center gap-1 font-medium">
+          <div id="fingerprint-lockfile-badge" class="fingerprint-lockfile-badge verified"
+            title="Supply chain lockfile verification status">
             <!-- Lockfile badge rendered dynamically -->
           </div>
           <span class="text-slate-300 dark:text-slate-700">&bull;</span>
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5" title="Analyzed source files and total lines of code">
             <span class="font-semibold text-slate-700 dark:text-slate-300" id="fingerprint-files-stat">0 files</span>
             <span class="text-slate-400 dark:text-slate-500">(<span id="fingerprint-lines-stat">0</span> LOC)</span>
           </div>
           <span class="text-slate-300 dark:text-slate-700">&bull;</span>
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5" title="Detected test files">
             <span class="font-semibold text-slate-700 dark:text-slate-300" id="fingerprint-tests-stat">0</span> tests
           </div>
           <span class="text-slate-300 dark:text-slate-700">&bull;</span>
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5" title="Detected CI/CD workflows and infrastructure configs">
             <span class="font-semibold text-slate-700 dark:text-slate-300" id="fingerprint-ci-stat">0</span> CI/Infra
           </div>
         </div>
@@ -175,31 +218,37 @@
           <div class="p-1.5 rounded-lg prio-card" style="border-color: #10b981;"
             title="Noise filtered out through AI consolidation">
             <div class="text-xs font-bold text-emerald-600 dark:text-emerald-400">Noise Filtered</div>
-            <div id="stat-noise-filtered" class="text-base font-extrabold text-emerald-700 dark:text-emerald-300">0%</div>
+            <div id="stat-noise-filtered" class="text-base font-extrabold text-emerald-700 dark:text-emerald-300">0%
+            </div>
           </div>
         </div>
 
         <!-- Compact Micro-List: Confidence, Domains, Themes, Actionable -->
-        <div class="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-slate-600 dark:text-slate-400">
+        <div
+          class="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-slate-600 dark:text-slate-400">
           <div class="sev-guide-row">
             <span class="sev-badge-mini ratio-badge" style="color: #a855f7;">CONFIDENCE</span>
             <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc"><span id="stat-confidence" class="font-semibold text-slate-700 dark:text-slate-200">0%</span> mean certainty</span>
+            <span class="sev-desc"><span id="stat-confidence"
+                class="font-semibold text-slate-700 dark:text-slate-200">0%</span> mean certainty</span>
           </div>
           <div class="sev-guide-row">
             <span class="sev-badge-mini ratio-badge" style="color: #06b6d4;">DOMAINS</span>
             <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc"><span id="stat-domains" class="font-semibold text-slate-700 dark:text-slate-200">0</span> areas impacted</span>
+            <span class="sev-desc"><span id="stat-domains"
+                class="font-semibold text-slate-700 dark:text-slate-200">0</span> areas impacted</span>
           </div>
           <div class="sev-guide-row">
             <span class="sev-badge-mini ratio-badge" style="color: #f59e0b;">THEMES</span>
             <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc"><span id="stat-themes" class="font-semibold text-slate-700 dark:text-slate-200">0</span> cross-cutting clusters</span>
+            <span class="sev-desc"><span id="stat-themes"
+                class="font-semibold text-slate-700 dark:text-slate-200">0</span> cross-cutting clusters</span>
           </div>
           <div class="sev-guide-row">
             <span class="sev-badge-mini ratio-badge" style="color: #10b981;">ACTIONABLE</span>
             <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc"><span id="stat-actionable" class="font-semibold text-slate-700 dark:text-slate-200">0</span> items to remediate</span>
+            <span class="sev-desc"><span id="stat-actionable"
+                class="font-semibold text-slate-700 dark:text-slate-200">0</span> items to remediate</span>
           </div>
         </div>
       </div>
@@ -416,8 +465,11 @@
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div class="flex items-center gap-2">
-            <h2 class="text-lg font-bold text-slate-900 dark:text-slate-100">Engineering Discipline Coverage Scorecard</h2>
-            <span id="scorecard-total-badge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">25 Disciplines</span>
+            <h2 class="text-lg font-bold text-slate-900 dark:text-slate-100">Engineering Discipline Coverage Scorecard
+            </h2>
+            <span id="scorecard-total-badge"
+              class="px-2 py-0.5 rounded text-[11px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">25
+              Disciplines</span>
           </div>
           <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Full audit status matrix: domains actively verified clean vs. issues identified vs. out-of-scope/skipped
@@ -426,16 +478,16 @@
 
         <!-- Summary Counter Pills & Filter Tabs -->
         <div class="flex items-center gap-2 flex-wrap" id="scorecard-counter-pills">
-          <button type="button" data-scorecard-filter="ALL" class="scorecard-tab active px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-sm">
+          <button type="button" data-scorecard-filter="ALL" class="scorecard-tab scorecard-tab-all active">
             All (<span id="scorecard-count-all">25</span>)
           </button>
-          <button type="button" data-scorecard-filter="CLEAN" class="scorecard-tab px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800">
+          <button type="button" data-scorecard-filter="CLEAN" class="scorecard-tab scorecard-tab-clean">
             <span id="scorecard-count-clean">0</span> Verified Clean &check;
           </button>
-          <button type="button" data-scorecard-filter="FINDINGS" class="scorecard-tab px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800">
+          <button type="button" data-scorecard-filter="FINDINGS" class="scorecard-tab scorecard-tab-findings">
             <span id="scorecard-count-findings">0</span> With Findings !
           </button>
-          <button type="button" data-scorecard-filter="SKIPPED" class="scorecard-tab px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/60 border-slate-300 dark:border-slate-700">
+          <button type="button" data-scorecard-filter="SKIPPED" class="scorecard-tab scorecard-tab-skipped">
             <span id="scorecard-count-skipped">0</span> Skipped / Out of Scope &mdash;
           </button>
         </div>
@@ -448,15 +500,18 @@
     </section>
 
     <!-- Agent Execution & Cost Telemetry Panel -->
-    <section id="telemetry-panel-section" class="card rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
+    <section id="telemetry-panel-section"
+      class="card rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
       <div class="flex items-center justify-between">
         <div>
-          <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">Agent Execution &amp; Token Telemetry</h2>
+          <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">Agent Execution &amp; Token
+            Telemetry</h2>
           <p class="text-xs text-slate-500 dark:text-slate-400">
             Per-agent latency, rate-limit backoff distribution, and input/output token allocation
           </p>
         </div>
-        <button id="toggle-telemetry-btn" type="button" class="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition no-print cursor-pointer">
+        <button id="toggle-telemetry-btn" type="button"
+          class="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition no-print cursor-pointer">
           Collapse
         </button>
       </div>
@@ -464,7 +519,8 @@
       <div id="telemetry-table-wrapper" class="overflow-x-auto">
         <table class="w-full text-left text-xs">
           <thead>
-            <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase tracking-wider font-semibold">
+            <tr
+              class="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase tracking-wider font-semibold">
               <th class="py-2.5 px-3">Agent / Discipline</th>
               <th class="py-2.5 px-3">Status</th>
               <th class="py-2.5 px-3 text-center">Findings</th>
@@ -477,7 +533,7 @@
           <tbody id="telemetry-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
             <!-- Rendered dynamically -->
           </tbody>
-          <tfoot id="telemetry-table-foot" class="border-t-2 border-slate-200 dark:border-slate-800 font-semibold font-mono text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-900/40">
+          <tfoot id="telemetry-table-foot" class="border-t-2 font-semibold font-mono">
             <!-- Rendered dynamically with totals -->
           </tfoot>
         </table>
@@ -495,11 +551,14 @@
     </section>
 
     <!-- Run Comparison Delta Banner -->
-    <section id="run-comparison-banner" class="hidden run-comparison-card p-4 sm:p-5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-gradient-to-r from-indigo-50/80 via-white to-purple-50/80 dark:from-indigo-950/40 dark:via-slate-900 dark:to-purple-950/30 shadow-sm backdrop-blur space-y-3">
+    <section id="run-comparison-banner"
+      class="hidden run-comparison-card p-4 sm:p-5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-gradient-to-r from-indigo-50/80 via-white to-purple-50/80 dark:from-indigo-950/40 dark:via-slate-900 dark:to-purple-950/30 shadow-sm backdrop-blur space-y-3">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
           <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider bg-indigo-600 text-white shadow-xs">Run Comparison</span>
+            <span
+              class="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider bg-indigo-600 text-white shadow-xs">Run
+              Comparison</span>
             <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
               Run-over-Run Delta Analysis
             </h2>
@@ -515,19 +574,23 @@
 
         <!-- Delta KPI Badges -->
         <div class="flex items-center gap-2 flex-wrap" id="delta-kpis">
-          <div class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+          <div
+            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
             <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Findings</span>
             <span id="delta-kpi-total" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
           </div>
-          <div class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+          <div
+            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
             <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Crit / High</span>
             <span id="delta-kpi-crithigh" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
           </div>
-          <div class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+          <div
+            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
             <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Duration</span>
             <span id="delta-kpi-duration" class="font-mono font-bold text-slate-800 dark:text-slate-200">0.0s</span>
           </div>
-          <div class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+          <div
+            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
             <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Tokens</span>
             <span id="delta-kpi-tokens" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
           </div>
@@ -535,30 +598,39 @@
       </div>
 
       <!-- Delta Filter Pills -->
-      <div class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-200 dark:border-slate-800 text-xs" id="delta-filter-pills">
-        <span class="font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px]">Filter Delta:</span>
-        <button type="button" data-delta-filter="ALL_ACTIVE" class="delta-pill active px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+      <div class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-200 dark:border-slate-800 text-xs"
+        id="delta-filter-pills">
+        <span class="font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px]">Filter
+          Delta:</span>
+        <button type="button" data-delta-filter="ALL_ACTIVE"
+          class="delta-pill active px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
           All Active (<span id="delta-count-active">0</span>)
         </button>
-        <button type="button" data-delta-filter="NEW" class="delta-pill delta-pill-new px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+        <button type="button" data-delta-filter="NEW"
+          class="delta-pill delta-pill-new px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
           + New Issues (<span id="delta-count-new">0</span>)
         </button>
-        <button type="button" data-delta-filter="UNCHANGED" class="delta-pill delta-pill-unchanged px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+        <button type="button" data-delta-filter="UNCHANGED"
+          class="delta-pill delta-pill-unchanged px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
           = Unchanged (<span id="delta-count-unchanged">0</span>)
         </button>
-        <button type="button" data-delta-filter="RESOLVED" class="delta-pill delta-pill-resolved px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+        <button type="button" data-delta-filter="RESOLVED"
+          class="delta-pill delta-pill-resolved px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
           &check; Resolved Since Baseline (<span id="delta-count-resolved">0</span>)
         </button>
       </div>
     </section>
 
     <!-- Portfolio & Hiring Signals Assessment Showcase -->
-    <section id="portfolio-hiring-section" class="hidden space-y-6 card p-6 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 shadow-sm">
+    <section id="hiring-signals-section"
+      class="hidden space-y-6 card p-6 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 shadow-sm">
       <!-- Section Header -->
-      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+      <div
+        class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
           <div class="flex items-center gap-2.5 flex-wrap">
-            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+            <span
+              class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
               Specialist Review
             </span>
             <h2 class="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
@@ -566,7 +638,8 @@
             </h2>
           </div>
           <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Evaluation of engineering craft, architecture, and team readiness across senior technical and non-technical hiring lenses.
+            Evaluation of engineering craft, architecture, and team readiness across senior technical and non-technical
+            hiring lenses.
           </p>
         </div>
 
@@ -590,44 +663,51 @@
       <!-- 3 Perspective Callout Cards -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <!-- Card 1: Executive Hiring Brief -->
-        <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
+        <div
+          class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
           <div class="flex items-center gap-2">
             <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
             <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
               Executive Hiring Brief
             </h3>
           </div>
-          <p id="ph-executive-summary" class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+          <p id="ph-executive-summary"
+            class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
           </p>
         </div>
 
         <!-- Card 2: Technical Reviewer Lens -->
-        <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
+        <div
+          class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
           <div class="flex items-center gap-2">
             <span class="w-2.5 h-2.5 rounded-full bg-cyan-500"></span>
             <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
               Technical Reviewer Lens (Senior Eng / EM)
             </h3>
           </div>
-          <p id="ph-technical-perspective" class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+          <p id="ph-technical-perspective"
+            class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
           </p>
         </div>
 
         <!-- Card 3: Recruiter & Hiring Manager Lens -->
-        <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
+        <div
+          class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
           <div class="flex items-center gap-2">
             <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
             <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
               Recruiter &amp; Hiring Manager Lens (Non-Technical)
             </h3>
           </div>
-          <p id="ph-nontechnical-perspective" class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+          <p id="ph-nontechnical-perspective"
+            class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
           </p>
         </div>
       </div>
 
       <!-- Assessment Limitations & Verification Notes (Collapsible or Box) -->
-      <div id="ph-limitations-box" class="hidden p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-amber-50/40 dark:bg-amber-950/20 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+      <div id="ph-limitations-box"
+        class="hidden p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-amber-50/40 dark:bg-amber-950/20 text-xs text-slate-700 dark:text-slate-300 space-y-1">
         <span class="font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider text-[11px] block">
           Assessment Limitations &amp; Verification Notes
         </span>
@@ -635,21 +715,29 @@
       </div>
 
       <!-- 4-State Interactive Filter Bar -->
-      <div class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-200 dark:border-slate-800 text-xs no-print" id="ph-filter-bar">
-        <span class="font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px] mr-1">Filter Signals:</span>
-        <button type="button" data-ph-filter="ALL" class="ph-filter-pill active px-3 py-1 rounded-full font-semibold border transition cursor-pointer bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-sm">
+      <div
+        class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-200 dark:border-slate-800 text-xs no-print"
+        id="ph-filter-bar">
+        <span class="font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px] mr-1">Filter
+          Signals:</span>
+        <button type="button" data-ph-filter="ALL"
+          class="ph-filter-pill active px-3 py-1 rounded-full font-semibold border transition cursor-pointer bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-sm">
           All Signals (<span id="ph-count-all">0</span>)
         </button>
-        <button type="button" data-ph-filter="demonstrated" class="ph-filter-pill ph-pill-demonstrated px-3 py-1 rounded-full font-semibold border transition cursor-pointer text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800">
+        <button type="button" data-ph-filter="demonstrated"
+          class="ph-filter-pill ph-pill-demonstrated px-3 py-1 rounded-full font-semibold border transition cursor-pointer text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800">
           &check; Demonstrated Strengths (<span id="ph-count-demonstrated">0</span>)
         </button>
-        <button type="button" data-ph-filter="potential" class="ph-filter-pill ph-pill-potential px-3 py-1 rounded-full font-semibold border transition cursor-pointer text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/40 border-cyan-300 dark:border-cyan-800">
+        <button type="button" data-ph-filter="potential"
+          class="ph-filter-pill ph-pill-potential px-3 py-1 rounded-full font-semibold border transition cursor-pointer text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/40 border-cyan-300 dark:border-cyan-800">
           &#9672; Potential / Needs Verification (<span id="ph-count-potential">0</span>)
         </button>
-        <button type="button" data-ph-filter="gap" class="ph-filter-pill ph-pill-gap px-3 py-1 rounded-full font-semibold border transition cursor-pointer text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800">
+        <button type="button" data-ph-filter="gap"
+          class="ph-filter-pill ph-pill-gap px-3 py-1 rounded-full font-semibold border transition cursor-pointer text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800">
           ! Actionable Hiring Gaps (<span id="ph-count-gap">0</span>)
         </button>
-        <button type="button" data-ph-filter="unknown" class="ph-filter-pill ph-pill-unknown px-3 py-1 rounded-full font-semibold border transition cursor-pointer text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/60 border-slate-300 dark:border-slate-700">
+        <button type="button" data-ph-filter="unknown"
+          class="ph-filter-pill ph-pill-unknown px-3 py-1 rounded-full font-semibold border transition cursor-pointer text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/60 border-slate-300 dark:border-slate-700">
           ? Unknown / Unverified (<span id="ph-count-unknown">0</span>)
         </button>
       </div>
@@ -673,14 +761,21 @@
           </div>
 
           <!-- View Mode Switcher -->
-          <div id="view-mode-switcher" class="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-xs no-print">
-            <button type="button" data-view-mode="card" class="view-mode-btn active px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer" title="Detailed Cards View">
+          <div id="view-mode-switcher"
+            class="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-xs no-print">
+            <button type="button" data-view-mode="card"
+              class="view-mode-btn active px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer"
+              title="Detailed Cards View">
               Cards
             </button>
-            <button type="button" data-view-mode="file" class="view-mode-btn px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer" title="Group Findings by File">
+            <button type="button" data-view-mode="file"
+              class="view-mode-btn px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer"
+              title="Group Findings by File">
               By File
             </button>
-            <button type="button" data-view-mode="table" class="view-mode-btn px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer" title="Compact Table View">
+            <button type="button" data-view-mode="table"
+              class="view-mode-btn px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer"
+              title="Compact Table View">
               Table
             </button>
           </div>
@@ -747,13 +842,16 @@
       </div>
 
       <!-- Active Theme Filter Banner -->
-      <div id="active-theme-banner" class="hidden active-theme-banner p-3 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 flex items-center justify-between gap-3 flex-wrap no-print">
+      <div id="active-theme-banner"
+        class="hidden active-theme-banner p-3 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 flex items-center justify-between gap-3 flex-wrap no-print">
         <div class="flex items-center gap-2 text-xs sm:text-sm text-indigo-900 dark:text-indigo-200">
           <span class="font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Theme Filter:</span>
           <span id="active-theme-name" class="font-semibold"></span>
-          <span id="active-theme-count" class="text-xs px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300 font-mono"></span>
+          <span id="active-theme-count"
+            class="text-xs px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300 font-mono"></span>
         </div>
-        <button id="clear-theme-filter-btn" type="button" class="px-2.5 py-1 rounded-md text-xs font-semibold bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 hover:bg-indigo-100 dark:hover:bg-slate-700 transition cursor-pointer">
+        <button id="clear-theme-filter-btn" type="button"
+          class="px-2.5 py-1 rounded-md text-xs font-semibold bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 hover:bg-indigo-100 dark:hover:bg-slate-700 transition cursor-pointer">
           Clear Theme Filter
         </button>
       </div>

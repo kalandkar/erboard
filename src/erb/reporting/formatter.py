@@ -224,11 +224,11 @@ class ReportFormatter:
             findings_lines.append("No findings identified.")
         sections.append("\n".join(findings_lines))
 
-        # 5. Portfolio & Hiring Signals Assessment
-        if getattr(report, "portfolio_hiring", None) and report.portfolio_hiring.enabled:
-            ph = report.portfolio_hiring
+        # 5. Hiring Signals Assessment
+        if getattr(report, "hiring_signals", None) and report.hiring_signals.enabled:
+            ph = report.hiring_signals
             ph_lines = [
-                "Portfolio & Hiring Signals Assessment",
+                "Hiring Signals Assessment",
                 DIVIDER,
             ]
             if ph.executive_summary:
@@ -387,8 +387,8 @@ class ReportFormatter:
         if getattr(report, "repository_overview", None) is not None:
             payload["repository_overview"] = report.repository_overview.model_dump(mode="json")
 
-        if getattr(report, "portfolio_hiring", None) is not None:
-            payload["portfolio_hiring"] = report.portfolio_hiring.model_dump(mode="json")
+        if getattr(report, "hiring_signals", None) is not None:
+            payload["hiring_signals"] = report.hiring_signals.model_dump(mode="json")
 
         return json.dumps(payload, indent=2, sort_keys=True)
 

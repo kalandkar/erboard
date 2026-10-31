@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from erb.agents.portfolio_hiring.prompt import (
+from erb.agents.hiring_signals.prompt import (
     SYSTEM_PROMPT,
     USER_INSTRUCTIONS,
 )
@@ -20,6 +20,7 @@ from erb.evidence.policy import EvidencePolicy
 from erb.evidence.source_roles import SourceRole
 from erb.llm.models import LLMUsage
 from erb.llm.provider import LLMProvider
+from erb.llm.rate_pacer import AdaptiveRatePacer, get_global_rate_pacer
 from erb.llm.service import LLMService
 from erb.progress import (
     AgentCompleted,
@@ -36,10 +37,10 @@ from erb.repository.context_dump import (
     generate_repo_context_dump,
 )
 from erb.review.checkpoint import (
-    PortfolioCheckpoint,
-    delete_portfolio_checkpoint,
-    load_portfolio_checkpoint,
-    record_portfolio_chunk_in_checkpoint,
+    HiringSignalsCheckpoint,
+    delete_hiring_signals_checkpoint,
+    load_hiring_signals_checkpoint,
+    record_hiring_signals_chunk_in_checkpoint,
 )
 
 
@@ -153,71 +154,34 @@ def extract_signal_title_stems(title: str) -> set[str]:
 
 
 def are_similar_signals(title_a: str, title_b: str) -> bool:
-    """Determine if two signal titles describe the same underlying capability."""
-    clean_a = (
-        re.sub(
-            r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*",
-            "",
-            title_a,
-            flags=re.IGNORECASE,
-        )
-        .strip()
-        .lower()
-    )
-    clean_b = (
-        re.sub(
-            r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*",
-            "",
-            title_b,
-            flags=re.IGNORECASE,
-        )
-        .strip()
-        .lower()
-    )
-
-    if clean_a == clean_b:
-        return True
-
-    stems_a = extract_signal_title_stems(clean_a)
-    stems_b = extract_signal_title_stems(clean_b)
+    """Check if two signal titles refer to the same underlying topic."""
+    stems_a = extract_signal_title_stems(title_a)
+    stems_b = extract_signal_title_stems(title_b)
     if not stems_a or not stems_b:
         return False
-
-    intersection = stems_a & stems_b
-    union = stems_a | stems_b
-    if not union:
-        return False
-
-    jaccard = len(intersection) / len(union)
-    if jaccard >= 0.45:
-        return True
-
-    if len(intersection) >= 2 and (intersection == stems_a or intersection == stems_b):
-        return True
-
-    if len(intersection) >= 3:
-        return True
-
-    return False
+    overlap = len(stems_a & stems_b)
+    min_len = min(len(stems_a), len(stems_b))
+    return overlap >= 2 or (min_len == 1 and overlap == 1)
 
 
 def _extract_finding_status(finding: Finding) -> str:
-    """Extract normalized status (demonstrated, potential, gap, unknown) from finding."""
-    m = re.match(
-        r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]",
-        finding.title,
-        flags=re.IGNORECASE,
-    )
+    """Extract evidence state category (demonstrated, potential, gap, unknown)."""
+    m = re.match(r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]", finding.title, flags=re.IGNORECASE)
     if m:
         return m.group(1).lower()
-    sev = str(finding.severity).lower()
-    if sev == "info":
-        return "demonstrated"
-    if sev in ("high", "critical", "medium"):
-        return "gap"
-    if sev == "low":
-        return "potential"
-    return "demonstrated"
+    sev = str(getattr(finding, "severity", "")).lower()
+    return "gap" if sev in ("low", "medium", "high", "critical") else "demonstrated"
+
+
+def _extract_path_candidate_from_finding(finding: Finding) -> str | None:
+    """Attempt to discover a referenced repository file path inside title/description."""
+    combined = f"{finding.title} {finding.description or ''}"
+    m = re.search(r"[`'\"]([a-zA-Z0-9_./-]+\.[a-zA-Z0-9_-]+)[`'\"]", combined)
+    if m:
+        cand = m.group(1).strip()
+        if not cand.startswith("http") and "/" in cand:
+            return cand
+    return None
 
 
 def coerce_finding_evidence_ids(
@@ -226,72 +190,47 @@ def coerce_finding_evidence_ids(
     allowed_evidence_ids: set[str],
     fallback_ev_id: str | None = None,
 ) -> Finding:
-    """Coerce finding evidence references (paths or opaque IDs) into valid registered IDs."""
-    new_ids: list[str] = []
+    """Strictly coerce all finding evidence IDs to verified registered item IDs."""
+    existing_ids = list(getattr(finding, "evidence_ids", []))
+    valid_ids: list[str] = [eid for eid in existing_ids if eid in allowed_evidence_ids]
 
-    for raw_id in finding.evidence_ids:
-        raw_id_clean = str(raw_id).strip()
+    if not valid_ids:
+        # Check if the model put file paths in evidence_ids instead of Evidence IDs
+        for raw in existing_ids:
+            if raw in evidence_map and evidence_map[raw] in allowed_evidence_ids:
+                valid_ids.append(evidence_map[raw])
+            else:
+                for path_str, eid in evidence_map.items():
+                    matches_path = path_str.endswith(raw) or raw.endswith(path_str)
+                    if matches_path and eid in allowed_evidence_ids:
+                        valid_ids.append(eid)
+                        break
 
-        # 1. Direct match in allowed IDs
-        if raw_id_clean in allowed_evidence_ids:
-            if raw_id_clean not in new_ids:
-                new_ids.append(raw_id_clean)
-            continue
+    if not valid_ids:
+        cand_path = _extract_path_candidate_from_finding(finding)
+        if cand_path:
+            for path_str, eid in evidence_map.items():
+                matches_cand = cand_path in path_str or path_str.endswith(cand_path)
+                if matches_cand and eid in allowed_evidence_ids:
+                    valid_ids.append(eid)
+                    break
 
-        # 2. Match in path-to-ID map
-        if raw_id_clean in evidence_map:
-            mapped = evidence_map[raw_id_clean]
-            if mapped not in new_ids and mapped in allowed_evidence_ids:
-                new_ids.append(mapped)
-                continue
+    if not valid_ids and fallback_ev_id and fallback_ev_id in allowed_evidence_ids:
+        valid_ids.append(fallback_ev_id)
 
-        # 3. Clean path variations (strip leading ./ or /)
-        norm_path = raw_id_clean.lstrip("./").replace("\\", "/")
-        if norm_path in evidence_map:
-            mapped = evidence_map[norm_path]
-            if mapped not in new_ids and mapped in allowed_evidence_ids:
-                new_ids.append(mapped)
-                continue
-
-        # 4. Basename search
-        matched = [
-            ev
-            for p, ev in evidence_map.items()
-            if (p.endswith(norm_path) or Path(p).name == norm_path) and ev in allowed_evidence_ids
-        ]
-        if matched:
-            mapped = matched[0]
-            if mapped not in new_ids:
-                new_ids.append(mapped)
-            continue
-
-        # 5. Fallback if available
-        target_fallback = fallback_ev_id or (
-            next(iter(allowed_evidence_ids)) if allowed_evidence_ids else None
-        )
-        if target_fallback and target_fallback not in new_ids:
-            new_ids.append(target_fallback)
-
-    if not new_ids:
-        if fallback_ev_id:
-            new_ids = [fallback_ev_id]
-        elif allowed_evidence_ids:
-            new_ids = [next(iter(allowed_evidence_ids))]
-        else:
-            new_ids = ["ev-0000000000000000"]
-
+    unique_sorted = list(dict.fromkeys(valid_ids))
     return finding.model_copy(
         update={
-            "evidence_ids": new_ids,
-            "category": FindingCategory.PORTFOLIO_HIRING,
+            "evidence_ids": unique_sorted,
+            "category": FindingCategory.HIRING_SIGNALS,
         }
     )
 
 
-class PortfolioHiringAgent(Agent):
+class HiringSignalAgent(Agent):
     """Review repository portfolio and hiring signals for engineering ability and credibility."""
 
-    name = "portfolio-hiring"
+    name = "hiring-signals"
     description = (
         "Evaluates portfolio presentation, hiring signals, engineering ability, "
         "technical depth, architecture decisions, reproducibility, and credibility "
@@ -305,7 +244,8 @@ class PortfolioHiringAgent(Agent):
         llm_service: LLMService | None = None,
         full_repo_chunked: bool = False,
         max_chunk_tokens: int = DEFAULT_MAX_TOKENS_PER_CHUNK,
-        chunk_wait_seconds: float = 65.0,
+        chunk_wait_seconds: float = 0.0,
+        rate_pacer: AdaptiveRatePacer | None = None,
     ) -> None:
         provider = llm if llm is not None else llm_service
         self.llm = provider
@@ -314,9 +254,16 @@ class PortfolioHiringAgent(Agent):
         self.max_chunk_tokens = max_chunk_tokens
         self.chunk_wait_seconds = chunk_wait_seconds
 
+        if rate_pacer is not None:
+            self.rate_pacer = rate_pacer
+        elif hasattr(provider, "rate_pacer"):
+            self.rate_pacer = provider.rate_pacer
+        else:
+            self.rate_pacer = get_global_rate_pacer()
+
     @property
     def group(self) -> AgentGroup:
-        return AgentGroup.PORTFOLIO_HIRING
+        return AgentGroup.HIRING_SIGNALS
 
     @property
     def dependencies(self) -> tuple[str, ...]:
@@ -326,9 +273,9 @@ class PortfolioHiringAgent(Agent):
     def tags(self) -> frozenset[str]:
         return frozenset(
             {
-                "portfolio-hiring",
-                "portfolio",
                 "hiring-signals",
+                "hiring",
+                "portfolio",
                 "technical-depth",
                 "reproducibility",
                 "credibility",
@@ -340,7 +287,7 @@ class PortfolioHiringAgent(Agent):
     def allowed_finding_categories(
         self,
     ) -> frozenset[FindingCategory]:
-        return frozenset({FindingCategory.PORTFOLIO_HIRING})
+        return frozenset({FindingCategory.HIRING_SIGNALS})
 
     @property
     def allowed_categories(self) -> frozenset[FindingCategory]:
@@ -430,7 +377,7 @@ class PortfolioHiringAgent(Agent):
         findings = [
             (
                 finding.model_copy(
-                    update={"category": FindingCategory.PORTFOLIO_HIRING},
+                    update={"category": FindingCategory.HIRING_SIGNALS},
                 )
                 if finding.category not in self.allowed_finding_categories
                 else finding
@@ -454,7 +401,7 @@ class PortfolioHiringAgent(Agent):
         resume: bool = True,
         progress: ProgressReporter | None = None,
     ) -> AgentResult:
-        """Run sequential TPM-safe multi-chunk portfolio review across the repository."""
+        """Run sequential TPM-safe multi-chunk hiring signals review across the repository."""
         review_state = context.review_state
         if review_state is None:
             raise ValueError(
@@ -471,10 +418,6 @@ class PortfolioHiringAgent(Agent):
             )
 
         max_tokens = max_chunk_tokens or self.max_chunk_tokens
-        wait_seconds = (
-            chunk_wait_seconds if chunk_wait_seconds is not None else self.chunk_wait_seconds
-        )
-
         repo_path = Path(context.repository_path).resolve()
         proj_name = sanitize_project_name(context.repository_name or repo_path.name)
 
@@ -505,7 +448,7 @@ class PortfolioHiringAgent(Agent):
                 ReviewPlanResolved(
                     total_agents=1,
                     plan_text=(
-                        f"1 agent (portfolio-hiring across {len(dump.chunks)} TPM-safe chunks)"
+                        f"1 agent (hiring-signals across {len(dump.chunks)} TPM-safe chunks)"
                     ),
                 )
             )
@@ -522,20 +465,18 @@ class PortfolioHiringAgent(Agent):
 
         is_mock = _is_mock_provider(self.llm) or "PYTEST_CURRENT_TEST" in os.environ
 
-        checkpoint: PortfolioCheckpoint | None = None
+        checkpoint: HiringSignalsCheckpoint | None = None
         if resume:
-            checkpoint = load_portfolio_checkpoint(proj_name, repo_path)
+            checkpoint = load_hiring_signals_checkpoint(proj_name, repo_path)
 
         if checkpoint is None or checkpoint.total_chunks != len(dump.chunks):
-            checkpoint = PortfolioCheckpoint(
+            checkpoint = HiringSignalsCheckpoint(
                 project_name=proj_name,
                 repository_path=str(repo_path),
                 total_chunks=len(dump.chunks),
                 total_files=dump.total_files,
                 total_tokens=dump.total_tokens,
             )
-
-        last_llm_call_timestamp = checkpoint.last_llm_call_timestamp
 
         all_findings: list[Finding] = []
         all_strengths: list[str] = []
@@ -562,7 +503,7 @@ class PortfolioHiringAgent(Agent):
                     lbl = f"{sig_cnt} signals (resumed)"
                     progress.on_event(
                         AgentCompleted(
-                            agent_name=f"portfolio-hiring (Chunk {chunk_idx}/{total_chunks})",
+                            agent_name=f"hiring-signals (Chunk {chunk_idx}/{total_chunks})",
                             index=chunk_idx,
                             total=total_chunks,
                             duration=saved_entry.duration_seconds,
@@ -572,34 +513,44 @@ class PortfolioHiringAgent(Agent):
                         )
                     )
             else:
-                # LLM call needed: enforce TPM cooldown
-                if last_llm_call_timestamp > 0 and wait_seconds > 0 and not is_mock:
-                    elapsed = time.time() - last_llm_call_timestamp
-                    rem_seconds = wait_seconds - elapsed
-                    if rem_seconds > 0:
-                        total_wait = int(math.ceil(rem_seconds))
-                        for rem in range(total_wait, 0, -1):
-                            msg = (
-                                f"⏳ Waiting {rem}s for API TPM quota reset before chunk "
-                                f"{chunk_idx}/{total_chunks}..."
-                            )
-                            if progress is not None and hasattr(progress, "update_status"):
-                                progress.update_status(msg)
-                            else:
-                                sys.stderr.write(f"\r{msg}")
-                                sys.stderr.flush()
-                            time.sleep(1.0)
-                        if progress is not None and hasattr(progress, "_stop_status"):
-                            progress._stop_status()
+                # LLM call needed: dynamic adaptive sliding-window pacing
+                wait_sec = (
+                    chunk_wait_seconds
+                    if chunk_wait_seconds is not None
+                    else self.chunk_wait_seconds
+                )
+                if wait_sec > 0 and not is_mock:
+                    # Explicit manual override if specified
+                    total_wait = int(math.ceil(wait_sec))
+                    for rem in range(total_wait, 0, -1):
+                        msg = (
+                            f"⏳ Waiting {rem}s before chunk "
+                            f"{chunk_idx}/{total_chunks}..."
+                        )
+                        if progress is not None and hasattr(progress, "update_status"):
+                            progress.update_status(msg)
                         else:
-                            sys.stderr.write(" " * 110 + "\r")
+                            sys.stderr.write(f"\r{msg}")
                             sys.stderr.flush()
+                        time.sleep(1.0)
+                    if progress is not None and hasattr(progress, "_stop_status"):
+                        progress._stop_status()
+                    else:
+                        sys.stderr.write(" " * 110 + "\r")
+                        sys.stderr.flush()
+                elif not is_mock:
+                    # Zero-config adaptive rate pacing: 0s for Paid keys;
+                    # exact needed wait for Free Tier
+                    self.rate_pacer.wait_before_request(
+                        estimated_input_tokens=chunk.estimated_tokens,
+                        progress=progress,
+                    )
 
                 if progress is not None:
                     progress.on_event(
                         AgentStarted(
                             agent_name=(
-                                f"portfolio-hiring (Chunk {chunk_idx}/{total_chunks}, "
+                                f"hiring-signals (Chunk {chunk_idx}/{total_chunks}, "
                                 f"{chunk_tokens_formatted} tokens)"
                             ),
                             index=chunk_idx,
@@ -659,7 +610,6 @@ class PortfolioHiringAgent(Agent):
                 )
 
                 chunk_call_time = time.time()
-                last_llm_call_timestamp = chunk_call_time
                 chunk_duration = time.monotonic() - chunk_start_monotonic
 
                 chunk_usage = getattr(chunk_result, "usage", None)
@@ -668,8 +618,20 @@ class PortfolioHiringAgent(Agent):
                 elif chunk_usage is None and hasattr(self.llm, "last_usage"):
                     chunk_usage = getattr(self.llm, "last_usage", None)
 
+                # Record request usage in adaptive rate pacer
+                actual_input_tokens = (
+                    chunk_usage.input_tokens
+                    if chunk_usage and getattr(chunk_usage, "input_tokens", None)
+                    else chunk.estimated_tokens
+                )
+                self.rate_pacer.record_request(
+                    call_start_time=chunk_start_monotonic,
+                    call_end_time=time.monotonic(),
+                    actual_input_tokens=actual_input_tokens,
+                )
+
                 # Save checkpoint immediately
-                record_portfolio_chunk_in_checkpoint(
+                record_hiring_signals_chunk_in_checkpoint(
                     checkpoint=checkpoint,
                     chunk_index=chunk_idx,
                     result=chunk_result,
@@ -683,7 +645,7 @@ class PortfolioHiringAgent(Agent):
                     lbl = "1 signal" if sig_cnt == 1 else f"{sig_cnt} signals"
                     progress.on_event(
                         AgentCompleted(
-                            agent_name=f"portfolio-hiring (Chunk {chunk_idx}/{total_chunks})",
+                            agent_name=f"hiring-signals (Chunk {chunk_idx}/{total_chunks})",
                             index=chunk_idx,
                             total=total_chunks,
                             duration=chunk_duration,
@@ -784,7 +746,7 @@ class PortfolioHiringAgent(Agent):
                     previous_signal_summaries.append(f"[{status_label}] {clean_title}")
 
         # All chunks completed successfully! Delete checkpoint
-        delete_portfolio_checkpoint(proj_name)
+        delete_hiring_signals_checkpoint(proj_name)
 
         if len(chunk_summaries) == 1:
             final_summary = chunk_summaries[0]

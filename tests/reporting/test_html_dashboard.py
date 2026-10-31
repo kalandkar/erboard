@@ -17,8 +17,8 @@ from erb.reporting import (
     FinalReviewReport,
     ResolvedEvidence,
     ReviewStatistics,
+    persist_hiring_signals_dashboard,
     persist_html_dashboard,
-    persist_portfolio_hiring_dashboard,
     refresh_dashboard_ui,
     run_dashboard_server,
     scan_reports_dir,
@@ -1003,15 +1003,15 @@ def test_list_available_projects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert "beta-tool" in names
 
 
-def test_persist_html_dashboard_with_portfolio_hiring(
+def test_persist_html_dashboard_with_hiring_signals(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify persist_html_dashboard serializes portfolio_hiring and UI assets have elements."""
-    from erb.reporting.models import PortfolioHiringReport, PortfolioSignalItem
+    """Verify persist_html_dashboard serializes hiring_signals and UI assets have elements."""
+    from erb.reporting.models import HiringSignalItem, HiringSignalsReport
 
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
 
-    sig = PortfolioSignalItem(
+    sig = HiringSignalItem(
         id="hiring:1",
         status="demonstrated",
         signal_dimension="Architecture",
@@ -1036,7 +1036,7 @@ def test_persist_html_dashboard_with_portfolio_hiring(
             )
         ],
     )
-    ph_report = PortfolioHiringReport(
+    ph_report = HiringSignalsReport(
         enabled=True,
         project_types=["service", "cli"],
         executive_summary="Solid architectural execution across services.",
@@ -1051,7 +1051,7 @@ def test_persist_html_dashboard_with_portfolio_hiring(
     )
 
     report = _create_sample_report("portfolio-app")
-    report = report.model_copy(update={"portfolio_hiring": ph_report})
+    report = report.model_copy(update={"hiring_signals": ph_report})
 
     review_cfg = resolve_review_config(
         repository=tmp_path,
@@ -1072,8 +1072,8 @@ def test_persist_html_dashboard_with_portfolio_hiring(
 
     # 1. JSON payload check
     json_data = json.loads(json_path.read_text(encoding="utf-8"))
-    assert "portfolio_hiring" in json_data
-    ph_json = json_data["portfolio_hiring"]
+    assert "hiring_signals" in json_data
+    ph_json = json_data["hiring_signals"]
     assert ph_json["enabled"] is True
     assert ph_json["demonstrated_count"] == 1
     assert ph_json["executive_summary"] == "Solid architectural execution across services."
@@ -1083,7 +1083,7 @@ def test_persist_html_dashboard_with_portfolio_hiring(
 
     # 2. report.html structure check
     html_content = html_path.read_text(encoding="utf-8")
-    assert 'id="portfolio-hiring-section"' in html_content
+    assert 'id="hiring-signals-section"' in html_content
     assert 'id="ph-context-pills"' in html_content
     assert 'id="copy-hiring-dossier-btn"' in html_content
     assert 'id="ph-executive-summary"' in html_content
@@ -1095,7 +1095,7 @@ def test_persist_html_dashboard_with_portfolio_hiring(
 
     # 3. main.js functions check
     js_content = (html_path.parent / "main.js").read_text(encoding="utf-8")
-    assert "renderPortfolioHiring" in js_content
+    assert "renderHiringSignals" in js_content
     assert "renderPortfolioSignals" in js_content
     assert "generateHiringDossierMarkdown" in js_content
     assert ".ph-filter-pill" in js_content
@@ -1108,16 +1108,16 @@ def test_persist_html_dashboard_with_portfolio_hiring(
     assert ".status-badge-potential" in css_content
     assert ".status-badge-gap" in css_content
     assert ".status-badge-unknown" in css_content
-    assert "#portfolio-hiring-section" in css_content
+    assert "#hiring-signals-section" in css_content
 
 
-def test_persist_portfolio_hiring_dashboard_contract(
+def test_persist_hiring_signals_dashboard_contract(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from erb.reporting.models import PortfolioHiringReport, PortfolioSignalItem
+    from erb.reporting.models import HiringSignalItem, HiringSignalsReport
 
     base_reports_dir = tmp_path / "reports"
-    sig = PortfolioSignalItem(
+    sig = HiringSignalItem(
         id="hiring:1",
         status="demonstrated",
         signal_dimension="Architecture",
@@ -1142,7 +1142,7 @@ def test_persist_portfolio_hiring_dashboard_contract(
             )
         ],
     )
-    ph_report = PortfolioHiringReport(
+    ph_report = HiringSignalsReport(
         enabled=True,
         project_types=["service", "cli"],
         executive_summary="Solid architectural execution across services.",
@@ -1155,8 +1155,8 @@ def test_persist_portfolio_hiring_dashboard_contract(
         gap_count=0,
         unknown_count=0,
     )
-    report = _create_sample_report("portfolio-hiring-app", project_types=["service", "cli"])
-    report = report.model_copy(update={"portfolio_hiring": ph_report})
+    report = _create_sample_report("hiring-signals-app", project_types=["service", "cli"])
+    report = report.model_copy(update={"hiring_signals": ph_report})
 
     review_cfg = resolve_review_config(
         repository=tmp_path,
@@ -1166,7 +1166,7 @@ def test_persist_portfolio_hiring_dashboard_contract(
 
     # Run 1:
     t1 = datetime(2026, 10, 24, 16, 53, 14)
-    target_dir1, json_file1 = persist_portfolio_hiring_dashboard(
+    target_dir1, json_file1 = persist_hiring_signals_dashboard(
         report=report,
         review_config=review_cfg,
         base_dir=base_reports_dir,
@@ -1175,8 +1175,8 @@ def test_persist_portfolio_hiring_dashboard_contract(
 
     assert target_dir1 is not None
     assert json_file1 is not None
-    assert target_dir1.name == "portfolio-hiring-app"
-    assert json_file1.name == "portfolio-hiring-app_portfolio-hiring_report_24102026_165314.json"
+    assert target_dir1.name == "hiring-signals-app"
+    assert json_file1.name == "hiring-signals-app_hiring-signals_report_24102026_165314.json"
     assert json_file1.exists()
 
     # Verify dedicated UI files and portfolio_manifest.json created
@@ -1198,7 +1198,7 @@ def test_persist_portfolio_hiring_dashboard_contract(
 
     # Check portfolio_manifest.json contents
     p_manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
-    assert p_manifest["project_name"] == "portfolio-hiring-app"
+    assert p_manifest["project_name"] == "hiring-signals-app"
     assert p_manifest["latest"] == json_file1.name
     assert len(p_manifest["reports"]) == 1
     assert p_manifest["reports"][0]["filename"] == json_file1.name
@@ -1207,7 +1207,7 @@ def test_persist_portfolio_hiring_dashboard_contract(
 
     # Run 2:
     t2 = datetime(2026, 10, 24, 17, 12, 14)
-    target_dir2, json_file2 = persist_portfolio_hiring_dashboard(
+    target_dir2, json_file2 = persist_hiring_signals_dashboard(
         report=report,
         review_config=review_cfg,
         base_dir=base_reports_dir,
@@ -1215,7 +1215,7 @@ def test_persist_portfolio_hiring_dashboard_contract(
     )
     assert target_dir2 == target_dir1
     assert json_file2 is not None
-    assert json_file2.name == "portfolio-hiring-app_portfolio-hiring_report_24102026_171214.json"
+    assert json_file2.name == "hiring-signals-app_hiring-signals_report_24102026_171214.json"
     assert json_file2 != json_file1
 
     p_manifest2 = json.loads(manifest_file.read_text(encoding="utf-8"))
@@ -1225,20 +1225,20 @@ def test_persist_portfolio_hiring_dashboard_contract(
     assert p_manifest2["reports"][1]["filename"] == json_file1.name
 
     # Run 3: Same second conflict resolution (e.g. sequence suffix)
-    target_dir3, json_file3 = persist_portfolio_hiring_dashboard(
+    target_dir3, json_file3 = persist_hiring_signals_dashboard(
         report=report,
         review_config=review_cfg,
         base_dir=base_reports_dir,
         timestamp=t2,
     )
     assert json_file3 is not None
-    assert json_file3.name == "portfolio-hiring-app_portfolio-hiring_report_24102026_171214_2.json"
+    assert json_file3.name == "hiring-signals-app_hiring-signals_report_24102026_171214_2.json"
     assert json_file3.exists()
 
-    # Standard persist_html_dashboard must NOT include portfolio reports in manifest.json
+    # Standard persist_html_dashboard must NOT include hiring signals reports in manifest.json
     # and must NOT create portfolio UI files
     std_dir, std_json = persist_html_dashboard(
-        report=_create_sample_report("portfolio-hiring-app"),
+        report=_create_sample_report("hiring-signals-app"),
         review_config=review_cfg,
         base_dir=base_reports_dir,
         timestamp=datetime(2026, 10, 24, 18, 0, 0),
@@ -1247,7 +1247,7 @@ def test_persist_portfolio_hiring_dashboard_contract(
     assert std_json is not None
     std_manifest = json.loads((target_dir1 / "manifest.json").read_text(encoding="utf-8"))
     for rep in std_manifest["reports"]:
-        assert "_portfolio-hiring_report_" not in rep["filename"]
+        assert "_hiring-signals_report_" not in rep["filename"]
     assert std_manifest["latest"] == std_json.name
 
     # Check template contents of hiring-signals-report.html, portfolio.js, portfolio.css

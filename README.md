@@ -207,7 +207,7 @@ uv run erb review [OPTIONS] {repository}
 | Option | Flag(s) | Allowed Values | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | **Profile** | `--profile` | `auto`, `full`, `quality`, or domain profile | `auto` | Review profile to execute. `auto` selects agents based on repository context. `full` runs all 24 defect specialist agents. |
-| **Portfolio & Hiring** | `--portfolio-hiring`, `--no-portfolio-hiring` | *Flag* | *Disabled by default* | Run the isolated full-repository Portfolio & Hiring Signals workflow (generates `context.md`, chunked analysis, and opens `hiring-signals-report.html`). |
+| **Hiring Signals** | `--hiring-signals`, `--no-hiring-signals` | *Flag* | *Disabled by default* | Run the isolated full-repository Hiring Signals assessment workflow (generates `context.md`, chunked analysis, and opens `hiring-signals-report.html`). |
 | **Skip Agents** | `--skip` | Agent name(s) | *None* | Skip individual agents. Accepts a comma-separated list or repeatable flag (e.g., `--skip devops --skip caching`). |
 | **Agent Config** | `--agent-config` | File path | *See hierarchy* | Path to a custom `agent_config.json`. Overrides the automatic config lookup hierarchy. |
 | **Quality Gate** | `--fail-on` | `none`, `info`, `low`, `medium`, `high`, `critical` | `none` | Fail with exit code 1 when findings meet or exceed this severity. |
@@ -291,7 +291,7 @@ uv run erb --ollama review .
 | `product-engineering`| Domain & Workflows | `product-engineering` |
 | `frontend-engineering`| Frontend Systems | `frontend-engineering` |
 | `ai-llm-engineering`  | AI/LLM Integration | `ai-llm-engineering` |
-| `portfolio-hiring`    | Hiring & Craft Signals  | Dedicated isolated workflow running `portfolio-hiring` across the full repo context dump (triggered via `--portfolio-hiring` or `--profile portfolio-hiring`) |
+| `hiring-signals`      | Hiring & Craft Signals  | Dedicated isolated workflow running `hiring-signals` across the full repo context dump (triggered via `--hiring-signals` or `--profile hiring-signals`) |
 
 ### Multiple Profiles
 
@@ -396,7 +396,7 @@ ERB currently implements **25 review agents** registered in the default registry
 | `product-engineering`| `product-engineering`| `repository-analyst` | Domain rules, workflow completeness, edge cases, and state machines. |
 | `frontend-engineering`| `frontend-engineering`| `repository-analyst` | Component architecture, state management, bundle size, and web performance. |
 | `ai-llm-engineering` | `ai-llm-engineering`| `repository-analyst` | Prompt injection, output validation, token usage, and model fallbacks. |
-| `portfolio-hiring` | `portfolio-hiring` | `repository-analyst` | Engineering professionalism, code organization, and craft signals (dedicated workflow triggered via `--portfolio-hiring` or `--profile portfolio-hiring`). |
+| `hiring-signals` | `hiring-signals` | `repository-analyst` | Engineering professionalism, code organization, and craft signals (dedicated workflow triggered via `--hiring-signals` or `--profile hiring-signals`). |
 
 ---
 
@@ -552,27 +552,27 @@ erb dashboard . --refresh-ui
 
 ---
 
-## Portfolio & Hiring Signals Assessment (`--portfolio-hiring`)
+## Hiring Signals Assessment (`--hiring-signals`)
 
-The **Portfolio & Hiring Signals Assessment** is completely separated from the standard defect review flow:
+The **Hiring Signals Assessment** is completely separated from the standard defect review flow:
 
-- **No Interactive Interruption**: Running `erb review .` focuses 100% on standard engineering defects and **never** asks interactively whether to include portfolio hiring.
-- **Explicit Trigger**: To assess engineering craft, architectural maturity, and hiring signals, explicitly pass `--portfolio-hiring`:
+- **No Interactive Interruption**: Running `erb review .` focuses 100% on standard engineering defects and **never** asks interactively whether to include hiring signals.
+- **Explicit Trigger**: To assess engineering craft, architectural maturity, and hiring signals, explicitly pass `--hiring-signals`:
 
 ```bash
-# Run isolated full-repo portfolio assessment on current repo:
-erb review . --portfolio-hiring
+# Run isolated full-repo hiring signals assessment on current repo:
+erb review . --hiring-signals
 
 # Or analyze another repository:
-erb review /path/to/my-repo --portfolio-hiring
+erb review /path/to/my-repo --hiring-signals
 ```
 
 ### 3-Step Execution Architecture
 
 ```text
 ┌─────────────────────────┐     ┌─────────────────────────────┐     ┌──────────────────────────────┐
-│  Step 1: context.md     │ ──> │  Step 2: Token Chunker      │ ──> │  Step 3: Sequential Agent   │
-│  Dump full repository   │     │  Split into <= 175k tokens  │     │  65s TPM rate-limit pacing   │
+│  Step 1: context.md     │ ──> │  Step 2: Token Chunker      │ ──> │  Step 3: Sequential Agent    │
+│  Dump full repository   │     │  Split into <= 175k tokens  │     │  Adaptive Zero-Config Pacing │
 │  (skip noise, summarize │     │  along file boundaries      │     │  Feed prior signals forward  │
 │   massive lockfiles)    │     │                             │     │  Merge & deduplicate findings│
 └─────────────────────────┘     └─────────────────────────────┘     └──────────────────────────────┘
@@ -585,32 +585,34 @@ erb review /path/to/my-repo --portfolio-hiring
 2. **Step 2 — Token Estimation & Safe Chunking**:
    - Estimates token count ($\approx 4\text{ chars/token}$ BPE ratio).
    - Partitions the repository into chunks of at most **175,000 tokens** along file boundaries, safely under Gemini's 250,000 TPM limit.
-3. **Step 3 — Sequential Analysis with 65s TPM Reset**:
-   - The single `portfolio-hiring` agent analyzes each chunk sequentially.
-   - When more than one chunk is needed, the CLI pauses for **65 seconds** between chunks with a live countdown on `stderr` to respect rate limits.
+3. **Step 3 — Sequential Analysis with Adaptive Rate Pacing (`AdaptiveRatePacer`)**:
+   - The single `HiringSignalAgent` (`hiring-signals`) analyzes each chunk sequentially.
+   - **Zero-Config Dynamic Pacing**:
+     - **Paid API Keys**: Starts optimistically with **0s artificial delay** back-to-back across all chunks.
+     - **Free Tier Keys**: If rate limits occur or are discovered, dynamically paces requests based on a rolling 60s sliding window and discovered quota limits from Gemini API metadata.
    - Passes previously identified signal summaries forward to subsequent chunks to avoid duplicate findings.
    - Merges findings and summaries across all chunks into a unified dossier.
 
 ### Dedicated Report Artifacts (`~/.erb/reports/<project-name>/`)
 
-When running `--portfolio-hiring`, ERB writes dedicated files separate from the defect review files:
+When running `--hiring-signals`, ERB writes dedicated files separate from the defect review files:
 
 | Artifact | File Name | Description |
 | :--- | :--- | :--- |
-| **JSON Report** | `<project>_portfolio-hiring_report_<ddmmyyyy_hhmmss>.json` | Structured JSON containing executive summaries, perspective lenses, and categorized signals. |
+| **JSON Report** | `<project>_hiring-signals_report_<ddmmyyyy_hhmmss>.json` | Structured JSON containing executive summaries, perspective lenses, and categorized signals. |
 | **Hiring UI** | `hiring-signals-report.html` | Stakeholder-friendly executive dashboard (100% offline, zero CDN). |
 | **UI Logic** | `portfolio.js` | Client-side search, filtering, and cross-run synthesis engine. |
 | **UI Styles** | `portfolio.css` | Light/Dark theme styles and print layout rules. |
-| **Portfolio Manifest** | `portfolio_manifest.json` | Index of all historical portfolio evaluation runs sorted newest-first (kept separate from standard `manifest.json`). |
+| **Portfolio Manifest** | `portfolio_manifest.json` | Index of all historical hiring signals evaluation runs sorted newest-first (kept separate from standard `manifest.json`). |
 
 ### Stakeholder Dashboard Features
 
 Open the dedicated hiring signals dashboard directly at any time:
 
 ```bash
-erb dashboard . --portfolio-hiring
+erb dashboard . --hiring-signals
 # or
-erb reports . --portfolio-hiring
+erb reports . --hiring-signals
 ```
 
 - **Dual View Modes**:
@@ -625,6 +627,29 @@ erb reports . --portfolio-hiring
 - **Export Capabilities**:
   - **Copy Hiring Dossier (Markdown)**: Generates clean markdown formatted for recruitment panels and interview loops.
   - **Export as PDF**: Print-ready formatting with code evidence expanded.
+
+#### Refreshing the Reports Dropdown (`portfolio_manifest.json`)
+
+To regenerate and update the dropdown list in `portfolio_manifest.json` after manually adding a report file, run:
+
+```bash
+uv run erb dashboard <repository-or-project-name> --hiring-signals --refresh-ui
+# or via:
+uv run erb reports <repository-or-project-name> --hiring-signals --refresh-ui
+```
+
+**What this does**:
+- **Re-scans** your project directory (`~/.erb/reports/<project_name>/`) for all files matching `<project>_hiring-signals_report_<ddmmyyyy_hhmmss>.json`.
+- **Re-builds `portfolio_manifest.json`** sorted chronologically with the newest report as `latest`.
+- **Refreshes the UI assets** (`hiring-signals-report.html`, `portfolio.js`, `portfolio.css`) and opens the dashboard with the updated dropdown.
+
+> [!TIP]
+> **Alternative (Automatic Dynamic Scan)**:
+> If your dashboard server is already running, you can simply delete `portfolio_manifest.json`:
+> ```bash
+> rm ~/.erb/reports/<project_name>/portfolio_manifest.json
+> ```
+> The server's `/api/hiring-signals-reports` endpoint automatically re-scans the directory dynamically on your next browser refresh.
 
 ---
 

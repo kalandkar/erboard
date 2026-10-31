@@ -351,7 +351,7 @@ def evidence(
 @app.command(
     help=(
         "Run an AI engineering review "
-        "(with optional portfolio-hiring craft & hiring signals assessment)."
+        "(with optional hiring signals assessment)."
     ),
 )
 def review(
@@ -399,7 +399,7 @@ def review(
         "--profile",
         help=(
             "Review profile to execute ('auto' selects context-appropriate agents; "
-            "'portfolio-hiring' is optional unless enabled via prompt or --portfolio-hiring)."
+            "'hiring-signals' is optional unless enabled via prompt or --hiring-signals)."
         ),
     ),
     skip: list[str] = typer.Option(
@@ -443,13 +443,10 @@ def review(
         "--fail-fast",
         help="Abort review immediately if any specialist agent fails.",
     ),
-    portfolio_hiring: bool | None = typer.Option(
-        None,
-        "--portfolio-hiring/--no-portfolio-hiring",
-        help=(
-            "Run isolated portfolio-hiring craft & hiring signals assessment "
-            "(generates context.md, chunked analysis, and hiring-signals-report.html)."
-        ),
+    hiring_signals: bool | None = typer.Option(
+        False,
+        "--hiring-signals/--no-hiring-signals",
+        help="Run the isolated full-repository Hiring Signals assessment workflow.",
     ),
 ) -> None:
     """Run an AI engineering review."""
@@ -490,7 +487,7 @@ def review(
             agent_config=agent_config,
             serve=serve,
             refresh_ui=refresh_ui,
-            include_portfolio_hiring=portfolio_hiring,
+            include_hiring_signals=hiring_signals,
         )
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -521,14 +518,14 @@ def review(
 
         provider_instance = create_llm_provider(config)
 
-        # Isolated Portfolio & Hiring Signals workflow
-        is_portfolio_hiring = (
-            portfolio_hiring is True
-            or review_config.include_portfolio_hiring is True
-            or ReviewProfile.PORTFOLIO_HIRING in review_config.profiles
+        # Isolated Hiring Signals workflow
+        is_hiring_signals = (
+            hiring_signals is True
+            or review_config.include_hiring_signals is True
+            or ReviewProfile.HIRING_SIGNALS in review_config.profiles
         )
-        if is_portfolio_hiring:
-            _run_portfolio_hiring_workflow(
+        if is_hiring_signals:
+            _run_hiring_signals_workflow(
                 review_config=review_config,
                 intelligence=intelligence,
                 config=config,
@@ -554,8 +551,8 @@ def review(
             agent_config=loaded_agent_config,
         )
 
-        # Standard engineering review: never run portfolio-hiring
-        requested_agents = [name for name in requested_agents if name != "portfolio-hiring"]
+        # Standard engineering review: never run hiring-signals
+        requested_agents = [name for name in requested_agents if name != "hiring-signals"]
         if parsed_skip:
             skip_set = set(parsed_skip)
             requested_agents = [name for name in requested_agents if name not in skip_set]
@@ -688,14 +685,14 @@ def _dir_has_reports(d: Path) -> bool:
         (d / "manifest.json").is_file()
         or (d / "portfolio_manifest.json").is_file()
         or bool(list(d.glob("*_report_*.json")))
-        or bool(list(d.glob("*_portfolio-hiring_report_*.json")))
+        or bool(list(d.glob("*_hiring-signals_report_*.json")))
     )
 
 
 def _dir_has_standard_reports(d: Path) -> bool:
     return d.is_dir() and (
         (d / "manifest.json").is_file()
-        or bool([f for f in d.glob("*_report_*.json") if "_portfolio-hiring_report_" not in f.name])
+        or bool([f for f in d.glob("*_report_*.json") if "_hiring-signals_report_" not in f.name])
     )
 
 
@@ -785,7 +782,7 @@ def _resolve_dashboard_target(repository_or_project: str | None) -> tuple[Path, 
     return reports_dir, slug
 
 
-def _run_portfolio_hiring_workflow(
+def _run_hiring_signals_workflow(
     *,
     review_config: Any,
     intelligence: Any,
@@ -796,7 +793,7 @@ def _run_portfolio_hiring_workflow(
     resume: bool | None = None,
     analysis_duration: float = 0.42,
 ) -> None:
-    from erb.agents.portfolio_hiring.agent import PortfolioHiringAgent, _is_mock_provider
+    from erb.agents.hiring_signals.agent import HiringSignalAgent
     from erb.core.agent import AgentContext
     from erb.progress import (
         CLIProgressReporter,
@@ -805,11 +802,11 @@ def _run_portfolio_hiring_workflow(
         ReviewStarted,
     )
     from erb.reporting.html_dashboard import (
-        persist_portfolio_hiring_dashboard,
+        persist_hiring_signals_dashboard,
         sanitize_project_name,
     )
     from erb.reporting.models import FinalReviewReport
-    from erb.review.checkpoint import delete_portfolio_checkpoint
+    from erb.review.checkpoint import delete_hiring_signals_checkpoint
     from erb.review.state import ReviewState
 
     state = ReviewState(repository=intelligence)
@@ -827,7 +824,7 @@ def _run_portfolio_hiring_workflow(
         should_resume = False
 
     if fresh:
-        delete_portfolio_checkpoint(proj_name)
+        delete_hiring_signals_checkpoint(proj_name)
 
     agent_context = AgentContext(
         repository_path=str(review_config.repository),
@@ -836,13 +833,7 @@ def _run_portfolio_hiring_workflow(
         review_state=state,
     )
 
-    agent = PortfolioHiringAgent(llm=provider_instance, full_repo_chunked=True)
-
-    chunk_wait = (
-        0.0
-        if ("PYTEST_CURRENT_TEST" in os.environ or _is_mock_provider(provider_instance))
-        else 65.0
-    )
+    agent = HiringSignalAgent(llm=provider_instance, full_repo_chunked=True)
 
     progress_reporter = CLIProgressReporter() if review_config.progress else None
 
@@ -858,8 +849,8 @@ def _run_portfolio_hiring_workflow(
         progress_reporter.on_event(
             ReviewStarted(
                 repository_name=repo_name,
-                profile="portfolio-hiring",
-                mode="PORTFOLIO & HIRING SIGNALS",
+                profile="hiring-signals",
+                mode="HIRING SIGNALS",
                 provider=str(config.provider),
                 model=config.model,
                 total_agents=1,
@@ -871,7 +862,6 @@ def _run_portfolio_hiring_workflow(
     start_time = time.monotonic()
     result = agent.run_chunked(
         agent_context,
-        chunk_wait_seconds=chunk_wait,
         resume=should_resume,
         progress=progress_reporter,
     )
@@ -906,10 +896,10 @@ def _run_portfolio_hiring_workflow(
     policy_result = evaluator.evaluate(final_report.findings, policy)
     final_report.policy = policy_result
 
-    # 1. Persist portfolio hiring dashboard
+    # 1. Persist hiring signals dashboard
     report_dir: Path | None = None
     try:
-        report_dir, _ = persist_portfolio_hiring_dashboard(
+        report_dir, _ = persist_hiring_signals_dashboard(
             report=final_report,
             review_config=review_config,
             refresh_ui=review_config.refresh_ui,
@@ -919,7 +909,7 @@ def _run_portfolio_hiring_workflow(
     except Exception as exc:
         if review_config.debug:
             err_console = Console(stderr=True)
-            err_console.print(f"[debug] Failed to persist portfolio dashboard: {exc}")
+            err_console.print(f"[debug] Failed to persist hiring signals dashboard: {exc}")
 
     # 2. Render and output report
     formatter = ReportFormatter()
@@ -979,10 +969,10 @@ def dashboard(
             "Omit to choose interactively from available reports."
         ),
     ),
-    portfolio_hiring: bool = typer.Option(
+    hiring_signals: bool = typer.Option(
         False,
-        "--portfolio-hiring",
-        help="Open portfolio & hiring signals dashboard (hiring-signals-report.html).",
+        "--hiring-signals",
+        help="Open the Hiring Signals dashboard (hiring-signals-report.html).",
     ),
     refresh_ui: bool = typer.Option(
         False,
@@ -1022,21 +1012,21 @@ def dashboard(
 
     has_std = _dir_has_standard_reports(target_dir)
     has_port = (target_dir / "portfolio_manifest.json").is_file() or bool(
-        list(target_dir.glob("*_portfolio-hiring_report_*.json"))
+        list(target_dir.glob("*_hiring-signals_report_*.json"))
     )
 
     entry_page = "report.html"
-    if portfolio_hiring:
+    if hiring_signals:
         entry_page = "hiring-signals-report.html"
     elif not has_std and has_port:
         entry_page = "hiring-signals-report.html"
 
     if refresh_ui:
-        if entry_page == "hiring-signals-report.html" or portfolio_hiring:
+        if entry_page == "hiring-signals-report.html" or hiring_signals:
             from erb.reporting.html_dashboard import refresh_portfolio_dashboard_ui
 
             refresh_portfolio_dashboard_ui(target_dir, project_name=project_name)
-            console.print(f"Refreshed portfolio hiring dashboard UI assets for '{project_name}'.")
+            console.print(f"Refreshed hiring signals dashboard UI assets for '{project_name}'.")
         else:
             from erb.reporting.html_dashboard import refresh_dashboard_ui
 
@@ -1072,10 +1062,10 @@ def reports(
             "Omit to choose interactively from available reports."
         ),
     ),
-    portfolio_hiring: bool = typer.Option(
+    hiring_signals: bool = typer.Option(
         False,
-        "--portfolio-hiring",
-        help="Open portfolio & hiring signals dashboard (hiring-signals-report.html).",
+        "--hiring-signals",
+        help="Open the Hiring Signals dashboard (hiring-signals-report.html).",
     ),
     refresh_ui: bool = typer.Option(
         False,
@@ -1106,7 +1096,7 @@ def reports(
     """View and compare historical engineering review reports."""
     dashboard(
         repository_or_project=repository_or_project,
-        portfolio_hiring=portfolio_hiring,
+        hiring_signals=hiring_signals,
         refresh_ui=refresh_ui,
         host=host,
         port=port,

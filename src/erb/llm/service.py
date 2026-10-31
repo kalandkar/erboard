@@ -16,8 +16,19 @@ class LLMService:
     def __init__(
         self,
         provider: LLMProvider,
+        *,
+        rate_pacer: Any | None = None,
     ) -> None:
         self.provider = provider
+        self._rate_pacer = rate_pacer
+
+    @property
+    def rate_pacer(self) -> Any:
+        if self._rate_pacer is not None:
+            return self._rate_pacer
+        from erb.llm.rate_pacer import get_global_rate_pacer
+
+        return get_global_rate_pacer()
 
     @property
     def last_usage(self) -> LLMUsage | None:

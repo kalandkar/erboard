@@ -37,7 +37,7 @@ class ReviewConfig(BaseModel):
     debug: bool = False
     serve: bool | None = None
     refresh_ui: bool = False
-    include_portfolio_hiring: bool | None = None
+    include_hiring_signals: bool = False
 
     @field_validator("repository", mode="before")
     @classmethod
@@ -163,8 +163,8 @@ def resolve_review_config(
     agent_config: Path | str | None = None,
     serve: bool | None = None,
     refresh_ui: bool = False,
-    include_portfolio_hiring: bool | None = None,
-    portfolio_hiring: bool | None = None,
+    include_hiring_signals: bool | None = None,
+    hiring_signals: bool | None = None,
 ) -> ReviewConfig:
     """Resolve and validate raw options into a canonical ReviewConfig."""
     cmd_providers = [
@@ -198,7 +198,7 @@ def resolve_review_config(
 
         load_layered_env(repo_path)
 
-    chosen_ph = portfolio_hiring if portfolio_hiring is not None else include_portfolio_hiring
+    chosen_hs = hiring_signals if hiring_signals is not None else include_hiring_signals
 
     return ReviewConfig(
         repository=repo_path,
@@ -214,5 +214,5 @@ def resolve_review_config(
         agent_config=agent_config,
         serve=serve,
         refresh_ui=refresh_ui,
-        include_portfolio_hiring=chosen_ph,
+        include_hiring_signals=bool(chosen_hs) if chosen_hs is not None else False,
     )

@@ -231,10 +231,10 @@ def list_available_projects(base_dir: Path | None = None) -> list[dict[str, Any]
 
         has_manifest = (item / "manifest.json").is_file()
         report_files = [
-            f for f in item.glob("*_report_*.json") if "_portfolio-hiring_report_" not in f.name
+            f for f in item.glob("*_report_*.json") if "_hiring-signals_report_" not in f.name
         ]
         has_port_manifest = (item / "portfolio_manifest.json").is_file()
-        portfolio_files = list(item.glob("*_portfolio-hiring_report_*.json"))
+        portfolio_files = list(item.glob("*_hiring-signals_report_*.json"))
         if not (has_manifest or report_files or has_port_manifest or portfolio_files):
             continue
 
@@ -263,7 +263,7 @@ def list_available_projects(base_dir: Path | None = None) -> list[dict[str, Any]
                 reports = []
 
         if not reports and portfolio_files:
-            pdata = scan_portfolio_reports_dir(item, project_name=item.name)
+            pdata = scan_hiring_signals_reports_dir(item, project_name=item.name)
             reports = pdata.get("reports", [])
 
         all_matching_files = report_files + portfolio_files
@@ -298,8 +298,8 @@ REPORT_FILENAME_REGEX = re.compile(
     r"^(.*)_report_(\d{2})(\d{2})(\d{4})_(\d{2})(\d{2})(\d{2})\.json$"
 )
 
-PORTFOLIO_REPORT_FILENAME_REGEX = re.compile(
-    r"^(.*)_portfolio-hiring_report_(\d{2})(\d{2})(\d{4})_(\d{2})(\d{2})(\d{2})(?:_(\d+))?\.json$"
+HIRING_SIGNALS_REPORT_FILENAME_REGEX = re.compile(
+    r"^(.*)_hiring-signals_report_(\d{2})(\d{2})(\d{4})_(\d{2})(\d{2})(\d{2})(?:_(\d+))?\.json$"
 )
 
 
@@ -323,7 +323,7 @@ def scan_reports_dir(
     if resolved_dir.is_dir():
         for file_path in resolved_dir.glob("*_report_*.json"):
             filename = file_path.name
-            if "_portfolio-hiring_report_" in filename:
+            if "_hiring-signals_report_" in filename:
                 continue
             match = REPORT_FILENAME_REGEX.match(filename)
             if match:
@@ -406,12 +406,12 @@ def scan_reports_dir(
     }
 
 
-def scan_portfolio_reports_dir(
+def scan_hiring_signals_reports_dir(
     directory: Path,
     project_name: str | None = None,
     project_types: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Scan a project's report directory for all *_portfolio-hiring_report_*.json files,
+    """Scan a project's report directory for all *_hiring-signals_report_*.json files,
     sorted newest-first.
     """
     resolved_dir = Path(directory)
@@ -421,9 +421,9 @@ def scan_portfolio_reports_dir(
     report_entries: list[dict[str, Any]] = []
 
     if resolved_dir.is_dir():
-        for file_path in resolved_dir.glob("*_portfolio-hiring_report_*.json"):
+        for file_path in resolved_dir.glob("*_hiring-signals_report_*.json"):
             filename = file_path.name
-            match = PORTFOLIO_REPORT_FILENAME_REGEX.match(filename)
+            match = HIRING_SIGNALS_REPORT_FILENAME_REGEX.match(filename)
             if match:
                 _pname, dd, mm, yyyy, hh, minute, ss, seq = match.groups()
                 seq_int = int(seq) if seq else 0
@@ -508,7 +508,7 @@ def update_portfolio_manifest(
     project_types: list[str],
 ) -> Path:
     """Generate or update portfolio_manifest.json in the project report directory."""
-    manifest_data = scan_portfolio_reports_dir(
+    manifest_data = scan_hiring_signals_reports_dir(
         directory=directory,
         project_name=project_name,
         project_types=project_types,
@@ -558,7 +558,7 @@ def refresh_portfolio_dashboard_ui(
     """
     resolved_dir = Path(directory)
     resolved_dir.mkdir(parents=True, exist_ok=True)
-    manifest_data = scan_portfolio_reports_dir(
+    manifest_data = scan_hiring_signals_reports_dir(
         resolved_dir,
         project_name=project_name,
         project_types=project_types,
@@ -800,8 +800,8 @@ def persist_html_dashboard(
             report_payload["repository_overview"] = report.repository_overview.model_dump(
                 mode="json"
             )
-        if getattr(report, "portfolio_hiring", None) is not None:
-            report_payload["portfolio_hiring"] = report.portfolio_hiring.model_dump(mode="json")
+        if getattr(report, "hiring_signals", None) is not None:
+            report_payload["hiring_signals"] = report.hiring_signals.model_dump(mode="json")
 
         # Write current report JSON
         serialized_json = json.dumps(report_payload, indent=2) + "\n"
@@ -845,17 +845,17 @@ def persist_html_dashboard(
         return None, None
 
 
-def persist_portfolio_hiring_dashboard(
+def persist_hiring_signals_dashboard(
     report: FinalReviewReport,
     review_config: Any,
     base_dir: Path | None = None,
     timestamp: datetime | None = None,
     refresh_ui: bool = False,
 ) -> tuple[Path | None, Path | None]:
-    """Persist dedicated portfolio-hiring JSON report, UI assets, and portfolio_manifest.json.
+    """Persist dedicated hiring-signals JSON report, UI assets, and portfolio_manifest.json.
 
     Contract:
-    1. <project_name>_portfolio-hiring_report_<ddmmyyyy_hhmmss>.json written on EVERY run.
+    1. <project_name>_hiring-signals_report_<ddmmyyyy_hhmmss>.json written on EVERY run.
        If duplicate second occurs, appends sequence suffix (_2, etc.) to guarantee distinct file.
     2. hiring-signals-report.html, portfolio.css, portfolio.js created ONCE; refreshed on demand.
     3. portfolio_manifest.json updated on every run, indexed newest-first.
@@ -869,14 +869,14 @@ def persist_portfolio_hiring_dashboard(
 
         now = timestamp or datetime.now()
         base_ts = now.strftime("%d%m%Y_%H%M%S")
-        json_filename = f"{project_name}_portfolio-hiring_report_{base_ts}.json"
+        json_filename = f"{project_name}_hiring-signals_report_{base_ts}.json"
         json_path = target_dir / json_filename
 
         # If file already exists in same second, increment with sequence suffix
         seq = 1
         while json_path.exists():
             seq += 1
-            json_filename = f"{project_name}_portfolio-hiring_report_{base_ts}_{seq}.json"
+            json_filename = f"{project_name}_hiring-signals_report_{base_ts}_{seq}.json"
             json_path = target_dir / json_filename
 
         detected_types = list(report.project_types) if report.project_types else ["unknown"]
@@ -885,12 +885,12 @@ def persist_portfolio_hiring_dashboard(
 
         provider_val = getattr(review_config, "provider", "gemini")
         provider_str = str(getattr(provider_val, "value", provider_val))
-        profile_str = getattr(review_config, "profile_str", "portfolio-hiring")
+        profile_str = getattr(review_config, "profile_str", "hiring-signals")
         model_str = getattr(review_config, "model", None)
 
         ph_data = (
-            report.portfolio_hiring.model_dump(mode="json")
-            if getattr(report, "portfolio_hiring", None) is not None
+            report.hiring_signals.model_dump(mode="json")
+            if getattr(report, "hiring_signals", None) is not None
             else None
         )
 
@@ -925,7 +925,7 @@ def persist_portfolio_hiring_dashboard(
             },
             "summary": report.summary or report.executive_summary or "",
             "executive_summary": report.executive_summary or report.summary or "",
-            "portfolio_hiring": ph_data,
+            "hiring_signals": ph_data,
             "statistics": stats_payload,
             "generated_at": now.isoformat(),
             "report_filename": json_filename,
@@ -942,12 +942,12 @@ def persist_portfolio_hiring_dashboard(
             report_payload["repository_overview"] = report.repository_overview.model_dump(
                 mode="json"
             )
-        if getattr(report, "portfolio_hiring", None) is not None:
-            if report.portfolio_hiring.context_tokens is not None:
-                report_payload["context_tokens"] = report.portfolio_hiring.context_tokens
-            if report.portfolio_hiring.total_files_analyzed is not None:
+        if getattr(report, "hiring_signals", None) is not None:
+            if report.hiring_signals.context_tokens is not None:
+                report_payload["context_tokens"] = report.hiring_signals.context_tokens
+            if report.hiring_signals.total_files_analyzed is not None:
                 report_payload["total_files_analyzed"] = (
-                    report.portfolio_hiring.total_files_analyzed
+                    report.hiring_signals.total_files_analyzed
                 )
 
         serialized_json = json.dumps(report_payload, indent=2) + "\n"

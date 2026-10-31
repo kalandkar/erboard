@@ -40,7 +40,7 @@ CATEGORY_PREFIXES: dict[str, str] = {
     "product_engineering": "prod-eng",
     "frontend_engineering": "fe",
     "ai_llm_engineering": "ai",
-    "portfolio_hiring": "hiring",
+    "hiring_signals": "hiring",
     "ci-cd": "ci",
     "dependencies": "dep",
     "dependency-security": "dep-sec",
@@ -194,7 +194,7 @@ DEFAULT_AGENT_GROUPS: dict[str, str] = {
     "product-engineering": "product-engineering",
     "frontend-engineering": "frontend-engineering",
     "ai-llm-engineering": "ai-llm-engineering",
-    "portfolio-hiring": "portfolio-hiring",
+    "hiring-signals": "hiring-signals",
 }
 
 DEFAULT_AGENT_NAMES: list[str] = list(DEFAULT_AGENT_GROUPS.keys())
@@ -469,7 +469,7 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
 Severity = FindingSeverity
 
 
-class PortfolioSignalItem(BaseModel):
+class HiringSignalItem(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     id: str
@@ -498,7 +498,7 @@ class PortfolioSignalItem(BaseModel):
         return FindingSeverity.INFO
 
 
-class PortfolioHiringReport(BaseModel):
+class HiringSignalsReport(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     enabled: bool = False
@@ -513,14 +513,14 @@ class PortfolioHiringReport(BaseModel):
     context_tokens: int | None = None
     total_files_analyzed: int | None = None
     chunks_analyzed: int | None = None
-    signals: list[PortfolioSignalItem] = Field(default_factory=list)
+    signals: list[HiringSignalItem] = Field(default_factory=list)
     demonstrated_count: int = 0
     potential_count: int = 0
     gap_count: int = 0
     unknown_count: int = 0
 
 
-def _parse_portfolio_summary(summary_text: str) -> tuple[str, str, str, str]:
+def _parse_hiring_signals_summary(summary_text: str) -> tuple[str, str, str, str]:
     """Parse executive_summary, perspectives, and limitations from summary."""
     if not summary_text:
         return "", "", "", ""
@@ -961,7 +961,7 @@ class FinalReviewReport(BaseModel):
     synthesis_usage: LLMUsage | None = None
     agent_executions: list[AgentExecutionReport] = Field(default_factory=list)
     repository_overview: ReportRepositoryOverview | None = None
-    portfolio_hiring: PortfolioHiringReport | None = None
+    hiring_signals: HiringSignalsReport | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -1082,20 +1082,22 @@ class FinalReviewReport(BaseModel):
                 elif types is not None and isinstance(types, (list, tuple, set)):
                     project_types = ["unknown"]
 
-        # 5. Extract Portfolio & Hiring Signals Report when portfolio-hiring ran
-        portfolio_hiring_report: PortfolioHiringReport | None = None
+        # 5. Extract Hiring Signals Report when hiring-signals ran
+        hiring_signals_report: HiringSignalsReport | None = None
         port_result = None
-        if hasattr(state, "agent_results") and "portfolio-hiring" in state.agent_results:
-            port_result = state.agent_results["portfolio-hiring"]
+        if hasattr(state, "agent_results") and "hiring-signals" in state.agent_results:
+            port_result = state.agent_results["hiring-signals"]
         elif getattr(state, "execution", None) and getattr(state.execution, "agents", None):
             for a in state.execution.agents:
-                if a.agent_name == "portfolio-hiring" and a.result:
+                if a.agent_name == "hiring-signals" and a.result:
                     port_result = a.result
                     break
 
         if port_result is not None:
-            exec_s, tech_s, nontech_s, limit_s = _parse_portfolio_summary(port_result.summary or "")
-            signal_items: list[PortfolioSignalItem] = []
+            exec_s, tech_s, nontech_s, limit_s = _parse_hiring_signals_summary(
+                port_result.summary or ""
+            )
+            signal_items: list[HiringSignalItem] = []
             for idx, f in enumerate(port_result.findings):
                 tag_match = re.match(
                     r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*",
@@ -1191,7 +1193,7 @@ class FinalReviewReport(BaseModel):
                     )
                 else:
                     signal_items.append(
-                        PortfolioSignalItem(
+                        HiringSignalItem(
                             id=str(f.id) if getattr(f, "id", None) else f"hiring:{idx + 1}",
                             status=status,
                             signal_dimension=dim,
@@ -1221,7 +1223,7 @@ class FinalReviewReport(BaseModel):
                     )
 
             detected_ptypes = project_types or ["unknown"]
-            ph_agent_res = state.agent_results.get("portfolio-hiring")
+            ph_agent_res = state.agent_results.get("hiring-signals")
             ctx_toks = (
                 ph_agent_res.data.get("context_tokens")
                 if (ph_agent_res and ph_agent_res.data)
@@ -1238,7 +1240,7 @@ class FinalReviewReport(BaseModel):
                 else None
             )
 
-            portfolio_hiring_report = PortfolioHiringReport(
+            hiring_signals_report = HiringSignalsReport(
                 enabled=True,
                 project_types=detected_ptypes,
                 executive_summary=exec_s,
@@ -1263,17 +1265,17 @@ class FinalReviewReport(BaseModel):
             other_agents = [
                 name
                 for name in completed_agent_names
-                if name not in ("repository-analyst", "portfolio-hiring")
+                if name not in ("repository-analyst", "hiring-signals")
             ]
             is_isolated = len(other_agents) == 0
 
             if not is_isolated:
                 # In multi-agent reviews, demonstrated & unknown signals are retained in
-                # report.portfolio_hiring and excluded from defect findings
+                # report.hiring_signals and excluded from defect findings
                 filtered_final: list[SynthesizedFinding] = []
                 for ff in final_findings:
-                    is_ph = ff.category == FindingCategory.PORTFOLIO_HIRING or any(
-                        fid.startswith("portfolio-hiring") or fid.startswith("hiring")
+                    is_ph = ff.category == FindingCategory.HIRING_SIGNALS or any(
+                        fid.startswith("hiring-signals") or fid.startswith("hiring")
                         for fid in ff.finding_ids
                     )
                     if is_ph:
@@ -1337,7 +1339,7 @@ class FinalReviewReport(BaseModel):
             synthesis_usage=synthesis_usage,
             agent_executions=agent_executions,
             repository_overview=repo_overview,
-            portfolio_hiring=portfolio_hiring_report,
+            hiring_signals=hiring_signals_report,
         )
 
 

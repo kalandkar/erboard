@@ -79,7 +79,7 @@
       return manifest.archetype;
     }
     const types = (data && (data.project_types || data.detected_project_types)) ||
-                  (manifest && manifest.project_types) || [];
+      (manifest && manifest.project_types) || [];
     for (const t of types) {
       const lower = String(t).toLowerCase();
       if (DEFAULT_ARCHETYPES[lower]) {
@@ -210,7 +210,7 @@
   let allThemes = [];
 
   // Portfolio & Hiring Signals DOM Elements
-  const portfolioHiringSection = document.getElementById("portfolio-hiring-section");
+  const portfolioHiringSection = document.getElementById("hiring-signals-section");
   const phContextPills = document.getElementById("ph-context-pills");
   const copyHiringDossierBtn = document.getElementById("copy-hiring-dossier-btn");
   const copyDossierLabel = document.getElementById("copy-dossier-label");
@@ -267,6 +267,8 @@
     setTimeout(() => {
       document.title = previousTitle;
     }, 1000);
+  }
+
   // Deterministic Client-Side Finding Fingerprinting (Phase 4)
   function computeFindingFingerprint(finding) {
     if (!finding) return "";
@@ -304,7 +306,7 @@
         const map = JSON.parse(raw);
         if (map[fp]) return map[fp];
       }
-    } catch (_) {}
+    } catch (_) { }
     return "OPEN";
   }
 
@@ -317,7 +319,7 @@
       const map = raw ? JSON.parse(raw) : {};
       map[fp] = status;
       localStorage.setItem(key, JSON.stringify(map));
-    } catch (_) {}
+    } catch (_) { }
   }
 
   // Populate "Compare With" Baseline Selector (Phase 4)
@@ -342,14 +344,16 @@
     reports.forEach(r => {
       const opt = document.createElement("option");
       opt.value = r.filename;
-      opt.textContent = `${r.label}`;
       if (r.filename === currentReportFilename) {
-        opt.textContent += " (Active Run)";
+        opt.textContent = `${r.label} (Current Active Run)`;
+        opt.disabled = true;
+      } else {
+        opt.textContent = `${r.label}`;
       }
       compareReportSelect.appendChild(opt);
     });
 
-    if (previousVal && Array.from(compareReportSelect.options).some(o => o.value === previousVal)) {
+    if (previousVal && previousVal !== currentReportFilename && Array.from(compareReportSelect.options).some(o => o.value === previousVal)) {
       compareReportSelect.value = previousVal;
     } else {
       compareReportSelect.value = "";
@@ -533,7 +537,7 @@
         if (apiResp.ok) {
           manifest = await apiResp.json();
         }
-      } catch (__) {}
+      } catch (__) { }
     }
 
     cachedManifest = manifest;
@@ -591,7 +595,7 @@
         try {
           const fallbackData = JSON.parse(embeddedScript.textContent);
           renderReport(fallbackData, filename);
-        } catch (_) {}
+        } catch (_) { }
       }
     }
   }
@@ -814,7 +818,7 @@
     renderTelemetryTable(data.agent_executions, data.total_usage, data.duration_seconds, data.synthesis_usage);
 
     // Portfolio & Hiring Signals Assessment
-    renderPortfolioHiring(data.portfolio_hiring);
+    renderHiringSignals(data.hiring_signals);
 
     // Findings Filter Setup & Render
     populateCategories();
@@ -860,7 +864,7 @@
     "product-engineering": "Product & Domain Alignment",
     "frontend-engineering": "Frontend & UI Engineering",
     "ai-llm-engineering": "AI & LLM Integration",
-    "portfolio-hiring": "Engineering Practices",
+    "hiring-signals": "Engineering Practices",
   };
 
   function formatAgentTitle(name) {
@@ -913,7 +917,7 @@
 
       stackItems.forEach(item => {
         const pill = document.createElement("span");
-        pill.className = "px-2 py-0.5 rounded text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800";
+        pill.className = "fingerprint-tech-pill";
         pill.textContent = item;
         fingerprintTechStack.appendChild(pill);
       });
@@ -926,12 +930,12 @@
       const primaryLock = lockfiles.length > 0 ? lockfiles[0].split("/").pop() : "";
 
       if (hasLock) {
-        fingerprintLockfileBadge.className = "flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-800 text-xs";
-        fingerprintLockfileBadge.innerHTML = `<span class="font-bold">&check;</span> Verified <span class="font-mono text-[11px] opacity-90">(${escapeHtml(primaryLock || "lockfile")})</span>`;
+        fingerprintLockfileBadge.className = "fingerprint-lockfile-badge verified";
+        fingerprintLockfileBadge.innerHTML = `<span class="lockfile-check">&check;</span> Verified <span class="font-mono text-[11px] opacity-90">(${escapeHtml(primaryLock || "lockfile")})</span>`;
       } else {
         const pkgMgrs = (overview.package_managers || []).join(", ") || "package";
-        fingerprintLockfileBadge.className = "flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded border border-amber-300 dark:border-amber-800 text-xs";
-        fingerprintLockfileBadge.innerHTML = `<span class="font-bold">&excl;</span> No Lockfile <span class="font-mono text-[11px] opacity-90">(${escapeHtml(pkgMgrs)})</span>`;
+        fingerprintLockfileBadge.className = "fingerprint-lockfile-badge missing";
+        fingerprintLockfileBadge.innerHTML = `<span class="lockfile-missing-excl">&excl;</span> No Lockfile <span class="font-mono text-[11px] opacity-90">(${escapeHtml(pkgMgrs)})</span>`;
       }
     }
 
@@ -996,25 +1000,25 @@
 
       let statusBadgeHtml = "";
       let statusIconHtml = "";
-      let cardClass = "discipline-card card p-3.5 rounded-xl border flex flex-col justify-between gap-2.5 ";
+      let cardClass = "discipline-card card rounded-lg border flex flex-col justify-between ";
 
       if (st === "clean") {
         cardClass += "discipline-card-clean border-emerald-500/50";
-        statusIconHtml = `<span class="w-5 h-5 rounded-full flex items-center justify-center bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 text-xs font-bold shrink-0">&check;</span>`;
-        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">Clean</span>`;
+        statusIconHtml = `<span class="discipline-card-icon bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400">&check;</span>`;
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">Clean</span>`;
       } else if (st === "findings") {
         cardClass += "discipline-card-findings border-amber-500/60";
-        statusIconHtml = `<span class="w-5 h-5 rounded-full flex items-center justify-center bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400 text-xs font-bold shrink-0">&excl;</span>`;
-        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">${ae.findings_count} ${ae.findings_count === 1 ? "Issue" : "Issues"}</span>`;
+        statusIconHtml = `<span class="discipline-card-icon bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400">&excl;</span>`;
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">${ae.findings_count} ${ae.findings_count === 1 ? "Issue" : "Issues"}</span>`;
       } else if (st === "failed") {
         cardClass += "discipline-card-failed border-rose-500/50";
-        statusIconHtml = `<span class="w-5 h-5 rounded-full flex items-center justify-center bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 text-xs font-bold shrink-0" title="${escapeHtml(ae.error || 'Agent execution failed')}">&times;</span>`;
+        statusIconHtml = `<span class="discipline-card-icon bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400" title="${escapeHtml(ae.error || 'Agent execution failed')}">&times;</span>`;
         const errTitle = ae.error ? ` title="${escapeHtml(ae.error)}"` : "";
-        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 cursor-help"${errTitle}>Failed</span>`;
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 cursor-help"${errTitle}>Failed</span>`;
       } else {
         cardClass += "discipline-card-skipped border-slate-300 dark:border-slate-700";
-        statusIconHtml = `<span class="w-5 h-5 rounded-full flex items-center justify-center bg-slate-200 dark:bg-slate-800 text-slate-500 text-xs font-bold shrink-0">&mdash;</span>`;
-        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">Skipped</span>`;
+        statusIconHtml = `<span class="discipline-card-icon bg-slate-200 dark:bg-slate-800 text-slate-500">&mdash;</span>`;
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-xs font-medium bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">Skipped</span>`;
       }
 
       card.className = cardClass;
@@ -1022,21 +1026,21 @@
       card.setAttribute("data-agent-status", st);
 
       const topRow = `
-        <div class="flex items-start justify-between gap-2">
-          <div class="flex items-center gap-2 min-w-0">
+        <div class="discipline-card-top">
+          <div class="discipline-card-identity">
             ${statusIconHtml}
             <div class="min-w-0">
-              <h4 class="text-xs font-bold text-slate-900 dark:text-slate-100 truncate" title="${escapeHtml(title)}">${escapeHtml(title)}</h4>
-              <span class="text-[10px] font-mono text-slate-500 dark:text-slate-400 block truncate">${escapeHtml(ae.name)}</span>
+              <h4 class="text-sm font-bold text-slate-900 dark:text-slate-100 truncate" title="${escapeHtml(title)}">${escapeHtml(title)}</h4>
+              <span class="text-xs font-mono text-slate-500 dark:text-slate-400 block truncate">${escapeHtml(ae.name)}</span>
             </div>
           </div>
           ${statusBadgeHtml}
         </div>
       `;
 
-      let bottomRow = `<div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1.5 border-t border-slate-100 dark:border-slate-800/80">`;
+      let bottomRow = `<div class="discipline-card-bottom text-xs text-slate-500 dark:text-slate-400">`;
       if (durationStr) {
-        bottomRow += `<span class="font-mono text-slate-700 dark:text-slate-300">${durationStr}</span>`;
+        bottomRow += `<span class="font-mono text-slate-700 dark:text-slate-300 font-medium">${durationStr}</span>`;
       } else {
         bottomRow += `<span>Not executed</span>`;
       }
@@ -1047,7 +1051,7 @@
         bottomRow += `<span class="text-emerald-600 dark:text-emerald-400 font-medium">Passed &check;</span>`;
       } else if (st === "failed") {
         const errSnippet = ae.error ? (ae.error.split("\n")[0].substring(0, 32) + (ae.error.length > 32 ? "..." : "")) : "Error";
-        bottomRow += `<span class="text-rose-600 dark:text-rose-400 font-medium text-[10px] truncate max-w-[120px]" title="${escapeHtml(ae.error || 'Agent execution failed')}">${escapeHtml(errSnippet)}</span>`;
+        bottomRow += `<span class="text-rose-600 dark:text-rose-400 font-medium text-xs truncate max-w-[120px]" title="${escapeHtml(ae.error || 'Agent execution failed')}">${escapeHtml(errSnippet)}</span>`;
       } else {
         bottomRow += `<span class="opacity-75">Out of scope</span>`;
       }
@@ -1229,16 +1233,16 @@
         <tr>
           <td class="py-3 px-3 font-sans" colspan="3">Aggregate Telemetry &amp; Resource Consumption</td>
           <td class="py-3 px-3 font-bold text-slate-900 dark:text-slate-100">${finalDuration.toFixed(2)}s wall-clock</td>
-          <td class="py-3 px-3 text-right">${finalTokIn.toLocaleString()}</td>
-          <td class="py-3 px-3 text-right">${finalTokOut.toLocaleString()}</td>
-          <td class="py-3 px-3 text-right text-indigo-600 dark:text-indigo-400 font-bold">${finalTokTot.toLocaleString()}</td>
+          <td class="py-3 px-3 text-right text-slate-700 dark:text-slate-300 font-mono">${finalTokIn.toLocaleString()}</td>
+          <td class="py-3 px-3 text-right text-slate-700 dark:text-slate-300 font-mono">${finalTokOut.toLocaleString()}</td>
+          <td class="py-3 px-3 text-right text-indigo-600 dark:text-indigo-400 font-bold font-mono">${finalTokTot.toLocaleString()}</td>
         </tr>
       `;
     }
   }
 
   // 4. Render Portfolio & Hiring Signals Assessment
-  function renderPortfolioHiring(phData) {
+  function renderHiringSignals(phData) {
     if (!portfolioHiringSection) return;
     if (!phData || !phData.enabled) {
       portfolioHiringSection.classList.add("hidden");
@@ -1461,7 +1465,7 @@
 
         evidenceDetails.forEach(ed => {
           const itemBox = document.createElement("div");
-          itemBox.className = "rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-2.5 space-y-2";
+          itemBox.className = "evidence-item-card rounded-lg border border-slate-200 dark:border-slate-800 p-2.5 space-y-2";
 
           const badgeRow = document.createElement("div");
           badgeRow.className = "flex items-center gap-2 flex-wrap text-xs";
@@ -1476,7 +1480,7 @@
 
           if (ed.role) {
             const roleBadge = document.createElement("span");
-            roleBadge.className = "px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800";
+            roleBadge.className = "evidence-role-badge";
             roleBadge.textContent = ed.role;
             badgeRow.appendChild(roleBadge);
           }
@@ -1897,7 +1901,9 @@
     if (categories.has(previous)) {
       categoryFilter.value = previous;
     }
-   // Interactive Findings Filter
+  }
+
+  // Interactive Findings Filter
   function applyFindingsFilter() {
     if (!findingsContainer) return;
     const query = (searchInput?.value || "").toLowerCase().trim();
@@ -2341,12 +2347,11 @@
 
       const evHeading = document.createElement("div");
       evHeading.className = "text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400";
-      evHeading.textContent = "Evidence & File Locations:";
       evidenceSection.appendChild(evHeading);
 
       evidenceDetails.forEach((ed) => {
         const itemBox = document.createElement("div");
-        itemBox.className = "evidence-item-card rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-2.5 space-y-2";
+        itemBox.className = "evidence-item-card rounded-lg border border-slate-200 dark:border-slate-800 p-2.5 space-y-2";
 
         // Badge Row
         const badgeRow = document.createElement("div");
@@ -2364,14 +2369,14 @@
         // Optional Role pill
         if (ed.role) {
           const roleBadge = document.createElement("span");
-          roleBadge.className = "px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800";
+          roleBadge.className = "evidence-role-badge";
           roleBadge.textContent = ed.role;
           badgeRow.appendChild(roleBadge);
         }
 
         // Subtle hash badge for audit traceability
         const hashBadge = document.createElement("span");
-        hashBadge.className = "px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800";
+        hashBadge.className = "evidence-hash-badge";
         hashBadge.title = "Cryptographic Evidence ID";
         hashBadge.textContent = ed.evidence_id;
         badgeRow.appendChild(hashBadge);
@@ -2399,7 +2404,7 @@
           detailsEl.className = "evidence-excerpt-details rounded-md border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100 overflow-hidden text-xs";
 
           const summaryEl = document.createElement("summary");
-          summaryEl.className = "cursor-pointer px-3 py-1.5 font-medium bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700/80 select-none flex items-center justify-between";
+          summaryEl.className = "cursor-pointer px-3 py-1.5 font-medium select-none flex items-center justify-between";
 
           let rangeLabel = "";
           if (ed.line_start !== null && ed.line_start !== undefined) {
@@ -2412,10 +2417,10 @@
 
           summaryEl.innerHTML = `
             <span class="inline-flex items-center gap-1.5">
-              <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg>
+              <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg>
               <span>View Code Evidence ${rangeLabel}</span>
             </span>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">${ed.is_excerpt ? "Excerpt" : "Full File"}</span>
+            <span class="evidence-scope-badge">${ed.is_excerpt ? "Excerpt" : "Full File"}</span>
           `;
           detailsEl.appendChild(summaryEl);
 
@@ -2724,7 +2729,7 @@
     findings.forEach((finding, idx) => {
       const sev = (finding.severity || "info").toLowerCase();
       const prio = (finding.priority || "p2").toUpperCase();
-      const id = finding.id || (finding.finding_ids && finding.finding_ids[0]) || `F-${idx+1}`;
+      const id = finding.id || (finding.finding_ids && finding.finding_ids[0]) || `F-${idx + 1}`;
       const cat = finding.category || "General";
       const primaryLoc = getFindingPrimaryPath(finding);
       const agentCount = finding.corroboration_count || (finding.source_agents ? finding.source_agents.length : 1);
@@ -2922,9 +2927,9 @@
   document.querySelectorAll(".scorecard-tab").forEach(tab => {
     tab.addEventListener("click", () => {
       document.querySelectorAll(".scorecard-tab").forEach(t => {
-        t.classList.remove("active", "bg-white", "dark:bg-slate-800", "shadow-sm");
+        t.classList.remove("active");
       });
-      tab.classList.add("active", "bg-white", "dark:bg-slate-800", "shadow-sm");
+      tab.classList.add("active");
       activeScorecardFilter = tab.getAttribute("data-scorecard-filter") || "ALL";
       if (currentReportData) {
         renderDisciplineScorecard(currentReportData.agent_executions);

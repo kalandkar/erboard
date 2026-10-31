@@ -1,7 +1,7 @@
-"""Prompts and instructions for the Portfolio & Hiring Signals Review Agent."""
+"""Prompts and instructions for the Hiring Signals Review Agent."""
 
-PORTFOLIO_HIRING_REVIEW_PROMPT = """
-You are the Portfolio & Hiring Signals Review Agent on an Engineering Review Board.
+HIRING_SIGNALS_REVIEW_PROMPT = """
+You are the Hiring Signals Review Agent on an Engineering Review Board.
 
 Your responsibility is to evaluate how effectively a software repository demonstrates
 engineering ability, technical craft, project maturity, and credibility to external
@@ -16,8 +16,8 @@ additional evidence would make the project more convincing?"
 
 This is NOT a general code-quality review.
 
-Review the repository as a portfolio artifact and identify concrete signals that clarify,
-support, or impair the external evaluation of the engineering work.
+Review the repository as an engineering portfolio artifact and identify concrete signals
+that clarify, support, or impair the external evaluation of the engineering work.
 
 Do not predict whether the author will receive an interview or job offer.
 
@@ -117,7 +117,7 @@ relevant to the detected application context:
       evals/baselines, token/cost & retry handling, prompt-injection boundaries
 
 Enforce the 4 Evidence States:
-Every finding emitted by portfolio-hiring MUST represent one of the 4 evidence states,
+Every finding emitted by hiring-signals MUST represent one of the 4 evidence states,
 indicated by prefixing the title with [DEMONSTRATED], [POTENTIAL], [GAP], or [UNKNOWN]:
 1. [DEMONSTRATED] (severity: "info"):
    Directly supported by positive repository evidence. A standout engineering strength
@@ -196,7 +196,7 @@ Finding quality:
 - Do not reward or penalize a repository for technology choices by themselves.
 """.strip()
 
-SYSTEM_PROMPT = PORTFOLIO_HIRING_REVIEW_PROMPT
+SYSTEM_PROMPT = HIRING_SIGNALS_REVIEW_PROMPT
 
 USER_INSTRUCTIONS = """
 Review the repository specifically for portfolio and hiring signals, evaluating how

@@ -6,9 +6,9 @@ from typing import Any
 import pytest
 
 from erb.agents.defaults import create_default_agent_registry
-from erb.agents.portfolio_hiring import PortfolioHiringAgent
-from erb.agents.portfolio_hiring.prompt import (
-    PORTFOLIO_HIRING_REVIEW_PROMPT,
+from erb.agents.hiring_signals import HiringSignalAgent
+from erb.agents.hiring_signals.prompt import (
+    HIRING_SIGNALS_REVIEW_PROMPT,
 )
 from erb.core.agent import AgentContext, AgentResult
 from erb.core.agent_group import AgentGroup
@@ -44,55 +44,55 @@ def _create_context(tmp_path: Path, state: ReviewState) -> AgentContext:
     )
 
 
-def test_portfolio_hiring_agent_identity():
-    agent = PortfolioHiringAgent()
+def test_hiring_signals_agent_identity():
+    agent = HiringSignalAgent()
 
-    assert agent.name == "portfolio-hiring"
+    assert agent.name == "hiring-signals"
     assert agent.dependencies == ("repository-analyst",)
 
 
-def test_portfolio_hiring_agent_name():
-    agent = PortfolioHiringAgent()
-    assert agent.name == "portfolio-hiring"
+def test_hiring_signals_agent_name():
+    agent = HiringSignalAgent()
+    assert agent.name == "hiring-signals"
 
 
-def test_portfolio_hiring_agent_depends_on_repository_analyst():
-    agent = PortfolioHiringAgent()
+def test_hiring_signals_agent_depends_on_repository_analyst():
+    agent = HiringSignalAgent()
     assert agent.dependencies == ("repository-analyst",)
 
 
-def test_portfolio_hiring_agent_description():
-    agent = PortfolioHiringAgent()
+def test_hiring_signals_agent_description():
+    agent = HiringSignalAgent()
     assert len(agent.description) > 0
     assert "portfolio" in agent.description.lower() or "hiring" in agent.description.lower()
-    assert agent.group == AgentGroup.PORTFOLIO_HIRING
-    assert "portfolio-hiring" in agent.tags
-    assert "portfolio" in agent.tags
+    assert agent.group == AgentGroup.HIRING_SIGNALS
+    assert "hiring-signals" in agent.tags
+    assert "hiring" in agent.tags
     assert "technical-depth" in agent.tags
     assert "credibility" in agent.tags
 
 
-def test_portfolio_hiring_agent_allows_only_portfolio_hiring():
-    agent = PortfolioHiringAgent()
+def test_hiring_signals_agent_allows_only_hiring_signals():
+    agent = HiringSignalAgent()
 
     assert agent.allowed_categories == {
-        FindingCategory.PORTFOLIO_HIRING,
+        FindingCategory.HIRING_SIGNALS,
     }
     assert agent.allowed_finding_categories == frozenset(
-        {FindingCategory.PORTFOLIO_HIRING},
+        {FindingCategory.HIRING_SIGNALS},
     )
 
 
-def test_portfolio_hiring_agent_is_registered():
+def test_hiring_signals_agent_is_registered():
     agents = build_agent_registry()
 
-    matches = [agent for agent in agents if agent.name == "portfolio-hiring"]
+    matches = [agent for agent in agents if agent.name == "hiring-signals"]
 
     assert len(matches) == 1
 
 
-def test_portfolio_hiring_prompt_covers_core_portfolio_areas():
-    prompt = PORTFOLIO_HIRING_REVIEW_PROMPT
+def test_hiring_signals_prompt_covers_core_hiring_areas():
+    prompt = HIRING_SIGNALS_REVIEW_PROMPT
 
     assert "engineering signal" in prompt.lower()
     assert "reproducibility" in prompt.lower()
@@ -102,8 +102,8 @@ def test_portfolio_hiring_prompt_covers_core_portfolio_areas():
     assert "technical depth" in prompt.lower()
 
 
-def test_portfolio_hiring_prompt_prohibits_subjective_hiring_judgments():
-    prompt = PORTFOLIO_HIRING_REVIEW_PROMPT
+def test_hiring_signals_prompt_prohibits_subjective_hiring_judgments():
+    prompt = HIRING_SIGNALS_REVIEW_PROMPT
 
     assert "Do not predict whether the author will receive an interview or job offer" in prompt
     assert "Do not assign a portfolio score" in prompt
@@ -113,24 +113,24 @@ def test_portfolio_hiring_prompt_prohibits_subjective_hiring_judgments():
     assert "Do not compare the project against hypothetical candidates" in prompt
 
 
-def test_portfolio_hiring_prompt_enforces_technology_neutrality():
-    prompt = PORTFOLIO_HIRING_REVIEW_PROMPT
+def test_hiring_signals_prompt_enforces_technology_neutrality():
+    prompt = HIRING_SIGNALS_REVIEW_PROMPT
 
     assert "Do not require GitHub Actions" in prompt
     assert "Docker" in prompt
     assert "Kubernetes" in prompt
 
 
-def test_portfolio_hiring_prompt_defines_specialist_boundaries():
-    prompt = PORTFOLIO_HIRING_REVIEW_PROMPT
+def test_hiring_signals_prompt_defines_specialist_boundaries():
+    prompt = HIRING_SIGNALS_REVIEW_PROMPT
 
     assert "Documentation reviews documentation correctness" in prompt
     assert "Developer Experience reviews the experience of developers" in prompt
     assert "Architecture reviews technical architecture" in prompt
 
 
-def test_portfolio_hiring_agent_evidence_policy():
-    agent = PortfolioHiringAgent()
+def test_hiring_signals_agent_evidence_policy():
+    agent = HiringSignalAgent()
     policy = agent.evidence_policy
 
     assert policy.include_documentation is True
@@ -152,8 +152,8 @@ def test_portfolio_hiring_agent_evidence_policy():
     assert SourceRole.GENERIC in policy.source_roles
 
 
-def test_portfolio_hiring_prompt_covers_18_categories_and_4_states():
-    prompt = PORTFOLIO_HIRING_REVIEW_PROMPT
+def test_hiring_signals_prompt_covers_18_categories_and_4_states():
+    prompt = HIRING_SIGNALS_REVIEW_PROMPT
 
     # 4 Evidence States
     assert "[DEMONSTRATED]" in prompt
@@ -191,8 +191,8 @@ def test_portfolio_hiring_prompt_covers_18_categories_and_4_states():
     assert "Project-specific engineering signals" in prompt
 
 
-def test_portfolio_hiring_agent_provider_agnostic():
-    import erb.agents.portfolio_hiring.agent as port_module
+def test_hiring_signals_agent_provider_agnostic():
+    import erb.agents.hiring_signals.agent as port_module
 
     source = Path(port_module.__file__).read_text(encoding="utf-8")
     assert "google.genai" not in source
@@ -200,7 +200,7 @@ def test_portfolio_hiring_agent_provider_agnostic():
     assert "ollama" not in source
 
 
-def test_portfolio_hiring_agent_run_produces_structured_findings(
+def test_hiring_signals_agent_run_produces_structured_findings(
     tmp_path: Path,
 ):
     (tmp_path / "README.md").write_text(
@@ -225,7 +225,7 @@ def test_portfolio_hiring_agent_run_produces_structured_findings(
           "summary": "README benchmark claims lack reproducible methodology or harness.",
           "findings": [
             {
-              "category": "portfolio_hiring",
+              "category": "hiring_signals",
               "severity": "medium",
               "title": "Unsubstantiated throughput claim in README",
               "description": "README claims 1M rps throughput but has no benchmark harness.",
@@ -238,15 +238,15 @@ def test_portfolio_hiring_agent_run_produces_structured_findings(
         }
         """,
     )
-    agent = PortfolioHiringAgent(llm=LLMService(provider))
+    agent = HiringSignalAgent(llm=LLMService(provider))
 
     context = _create_context(tmp_path, state)
     result = agent.run(context)
 
-    assert result.agent_name == "portfolio-hiring"
+    assert result.agent_name == "hiring-signals"
     assert result.summary == ("README benchmark claims lack reproducible methodology or harness.")
     assert len(result.findings) == 1
-    assert result.findings[0].category == FindingCategory.PORTFOLIO_HIRING
+    assert result.findings[0].category == FindingCategory.HIRING_SIGNALS
     assert result.findings[0].evidence_ids == ["ev-7c9d2f4a8b31e612"]
 
     validator = FindingValidator()
@@ -277,15 +277,15 @@ def test_portfolio_hiring_agent_run_produces_structured_findings(
         FindingCategory.AI_LLM_ENGINEERING,
     ],
 )
-def test_portfolio_hiring_agent_rejects_disallowed_finding_categories(
+def test_hiring_signals_agent_rejects_disallowed_finding_categories(
     disallowed_category: FindingCategory,
 ):
-    agent = PortfolioHiringAgent()
+    agent = HiringSignalAgent()
     validator = FindingValidator()
 
     invalid_result = AgentResult(
-        agent_name="portfolio-hiring",
-        summary="Found non-portfolio issue.",
+        agent_name="hiring-signals",
+        summary="Found non-hiring issue.",
         findings=[
             Finding(
                 category=disallowed_category,
@@ -311,17 +311,17 @@ def test_portfolio_hiring_agent_rejects_disallowed_finding_categories(
         )
 
 
-def test_portfolio_hiring_agent_registry_and_dependency_resolution():
+def test_hiring_signals_agent_registry_and_dependency_resolution():
     registry = create_default_agent_registry(MockLLMProvider())
 
-    agent = registry.get("portfolio-hiring")
-    assert isinstance(agent, PortfolioHiringAgent)
+    agent = registry.get("hiring-signals")
+    assert isinstance(agent, HiringSignalAgent)
 
     resolver = AgentDependencyResolver(registry.all())
 
-    # Requesting only portfolio-hiring resolves to repo_analyst and portfolio-hiring
-    plan = resolver.resolve(["portfolio-hiring"])
-    assert [a.name for a in plan] == ["repository-analyst", "portfolio-hiring"]
+    # Requesting only hiring-signals resolves to repo_analyst and hiring-signals
+    plan = resolver.resolve(["hiring-signals"])
+    assert [a.name for a in plan] == ["repository-analyst", "hiring-signals"]
 
     # Sibling specialists are not dependencies of each other
     assert agent.dependencies == ("repository-analyst",)
@@ -344,7 +344,7 @@ def test_portfolio_hiring_agent_registry_and_dependency_resolution():
     assert "ai-llm-engineering" not in agent.dependencies
 
 
-def test_portfolio_hiring_agent_multi_chunk_execution_and_deduplication(tmp_path: Path):
+def test_hiring_signals_agent_multi_chunk_execution_and_deduplication(tmp_path: Path):
     """Verify run_chunked parses repository into multiple chunks and deduplicates signals."""
     for i in range(3):
         (tmp_path / f"module_{i}.py").write_text(
@@ -365,11 +365,11 @@ def test_portfolio_hiring_agent_multi_chunk_execution_and_deduplication(tmp_path
             call_count += 1
             if call_count == 1:
                 return AgentResult(
-                    agent_name="portfolio-hiring",
+                    agent_name="hiring-signals",
                     summary="Chunk 1 summary.",
                     findings=[
                         Finding(
-                            category=FindingCategory.PORTFOLIO_HIRING,
+                            category=FindingCategory.HIRING_SIGNALS,
                             severity=FindingSeverity.INFO,
                             title="[DEMONSTRATED] Modular Layering",
                             description="Clear separation in modules.",
@@ -379,7 +379,7 @@ def test_portfolio_hiring_agent_multi_chunk_execution_and_deduplication(tmp_path
                             evidence_ids=["module_0.py"],
                         ),
                         Finding(
-                            category=FindingCategory.PORTFOLIO_HIRING,
+                            category=FindingCategory.HIRING_SIGNALS,
                             severity=FindingSeverity.MEDIUM,
                             title="[GAP] Missing CI Workflow",
                             description="No automated GitHub actions.",
@@ -392,12 +392,12 @@ def test_portfolio_hiring_agent_multi_chunk_execution_and_deduplication(tmp_path
                 )
             else:
                 return AgentResult(
-                    agent_name="portfolio-hiring",
+                    agent_name="hiring-signals",
                     summary="Chunk 2 summary.",
                     findings=[
                         # Same signal as chunk 1 with new file evidence -> must be merged
                         Finding(
-                            category=FindingCategory.PORTFOLIO_HIRING,
+                            category=FindingCategory.HIRING_SIGNALS,
                             severity=FindingSeverity.INFO,
                             title="[DEMONSTRATED] Modular Layering",
                             description="Clear separation in modules.",
@@ -408,7 +408,7 @@ def test_portfolio_hiring_agent_multi_chunk_execution_and_deduplication(tmp_path
                         ),
                         # New signal
                         Finding(
-                            category=FindingCategory.PORTFOLIO_HIRING,
+                            category=FindingCategory.HIRING_SIGNALS,
                             severity=FindingSeverity.LOW,
                             title="[POTENTIAL] Fast Processing Pipeline",
                             description="High throughput potential.",
@@ -420,12 +420,12 @@ def test_portfolio_hiring_agent_multi_chunk_execution_and_deduplication(tmp_path
                     ],
                 )
 
-    agent = PortfolioHiringAgent(llm=MultiChunkMockLLM(), chunk_wait_seconds=0.0)
+    agent = HiringSignalAgent(llm=MultiChunkMockLLM())
 
     # Force multi-chunk execution by setting a very small chunk token limit
-    result = agent.run_chunked(context, max_chunk_tokens=40, chunk_wait_seconds=0.0)
+    result = agent.run_chunked(context, max_chunk_tokens=40)
 
-    assert result.agent_name == "portfolio-hiring"
+    assert result.agent_name == "hiring-signals"
     assert call_count >= 2
     assert result.data["chunks_analyzed"] >= 2
     assert result.data["total_files_analyzed"] == 3
@@ -446,12 +446,12 @@ def test_portfolio_hiring_agent_multi_chunk_execution_and_deduplication(tmp_path
     assert len(modular_finding.evidence_ids) >= 2
 
 
-def test_portfolio_hiring_run_chunked_resumes_from_checkpoint(tmp_path: Path):
+def test_hiring_signals_run_chunked_resumes_from_checkpoint(tmp_path: Path):
     from erb.reporting.html_dashboard import sanitize_project_name
     from erb.review.checkpoint import (
-        PortfolioCheckpoint,
-        PortfolioChunkEntry,
-        save_portfolio_checkpoint,
+        HiringSignalsCheckpoint,
+        HiringSignalsChunkEntry,
+        save_hiring_signals_checkpoint,
     )
 
     for i in range(2):
@@ -467,7 +467,7 @@ def test_portfolio_hiring_run_chunked_resumes_from_checkpoint(tmp_path: Path):
 
     proj_name = sanitize_project_name(tmp_path.name)
     # Pre-save checkpoint where chunk 1 is already completed
-    chk = PortfolioCheckpoint(
+    chk = HiringSignalsCheckpoint(
         project_name=proj_name,
         repository_path=str(tmp_path.resolve()),
         total_chunks=2,
@@ -475,14 +475,14 @@ def test_portfolio_hiring_run_chunked_resumes_from_checkpoint(tmp_path: Path):
         total_tokens=100,
         last_llm_call_timestamp=1000.0,
         completed_chunks={
-            "1": PortfolioChunkEntry(
+            "1": HiringSignalsChunkEntry(
                 chunk_index=1,
                 result={
-                    "agent_name": "portfolio-hiring",
+                    "agent_name": "hiring-signals",
                     "summary": "Chunk 1 summary",
                     "findings": [
                         {
-                            "category": "portfolio-hiring",
+                            "category": "hiring_signals",
                             "severity": "info",
                             "title": "[DEMONSTRATED] Chunk 1 Signal",
                             "description": "Signal in chunk 1.",
@@ -498,7 +498,7 @@ def test_portfolio_hiring_run_chunked_resumes_from_checkpoint(tmp_path: Path):
             )
         },
     )
-    save_portfolio_checkpoint(chk)
+    save_hiring_signals_checkpoint(chk)
 
     call_count = 0
 
@@ -507,11 +507,11 @@ def test_portfolio_hiring_run_chunked_resumes_from_checkpoint(tmp_path: Path):
             nonlocal call_count
             call_count += 1
             return AgentResult(
-                agent_name="portfolio-hiring",
+                agent_name="hiring-signals",
                 summary="Chunk 2 summary",
                 findings=[
                     Finding(
-                        category=FindingCategory.PORTFOLIO_HIRING,
+                        category=FindingCategory.HIRING_SIGNALS,
                         severity=FindingSeverity.INFO,
                         title="[DEMONSTRATED] Chunk 2 Signal",
                         description="Signal in chunk 2.",
@@ -523,8 +523,8 @@ def test_portfolio_hiring_run_chunked_resumes_from_checkpoint(tmp_path: Path):
                 ],
             )
 
-    agent = PortfolioHiringAgent(llm=OnlyChunk2LLM(), chunk_wait_seconds=0.0)
-    result = agent.run_chunked(context, max_chunk_tokens=30, chunk_wait_seconds=0.0, resume=True)
+    agent = HiringSignalAgent(llm=OnlyChunk2LLM())
+    result = agent.run_chunked(context, max_chunk_tokens=30, resume=True)
 
     # Chunk 1 was restored from checkpoint, so LLM was only called once for chunk 2!
     assert call_count == 1
@@ -533,7 +533,7 @@ def test_portfolio_hiring_run_chunked_resumes_from_checkpoint(tmp_path: Path):
     assert "[DEMONSTRATED] Chunk 2 Signal" in titles
 
 
-def test_portfolio_hiring_progress_events_emitted(tmp_path: Path):
+def test_hiring_signals_progress_events_emitted(tmp_path: Path):
     from erb.progress import (
         AgentCompleted,
         AgentStarted,
@@ -556,14 +556,13 @@ def test_portfolio_hiring_progress_events_emitted(tmp_path: Path):
         def on_event(self, event: Any) -> None:
             events.append(event)
 
-    agent = PortfolioHiringAgent(llm=MockLLMProvider(), chunk_wait_seconds=0.0)
+    agent = HiringSignalAgent(llm=MockLLMProvider())
     result = agent.run_chunked(
         context,
-        chunk_wait_seconds=0.0,
         progress=MockProgress(),
     )
 
-    assert result.agent_name == "portfolio-hiring"
+    assert result.agent_name == "hiring-signals"
     event_types = [type(e) for e in events]
     assert ContextDumpGenerated in event_types
     assert ReviewPlanResolved in event_types
@@ -572,7 +571,7 @@ def test_portfolio_hiring_progress_events_emitted(tmp_path: Path):
 
 
 def test_are_similar_signals_similarity_and_stems():
-    from erb.agents.portfolio_hiring.agent import are_similar_signals, extract_signal_title_stems
+    from erb.agents.hiring_signals.agent import are_similar_signals, extract_signal_title_stems
 
     stems = extract_signal_title_stems(
         "[DEMONSTRATED] Secure Credential Handling and Encryption at Rest"
@@ -598,8 +597,8 @@ def test_are_similar_signals_similarity_and_stems():
     )
 
 
-def test_portfolio_hiring_chunked_merges_near_duplicate_signals(tmp_path: Path):
-    from erb.agents.portfolio_hiring.agent import PortfolioHiringAgent
+def test_hiring_signals_chunked_merges_near_duplicate_signals(tmp_path: Path):
+    from erb.agents.hiring_signals.agent import HiringSignalAgent
 
     (tmp_path / "mod_a.py").write_text("x = 1\n", encoding="utf-8")
     (tmp_path / "mod_b.py").write_text("y = 2\n", encoding="utf-8")
@@ -620,11 +619,11 @@ def test_portfolio_hiring_chunked_merges_near_duplicate_signals(tmp_path: Path):
             call_index += 1
             if call_index == 1:
                 return AgentResult(
-                    agent_name="portfolio-hiring",
+                    agent_name="hiring-signals",
                     summary="Chunk 1 summary",
                     findings=[
                         Finding(
-                            category=FindingCategory.PORTFOLIO_HIRING,
+                            category=FindingCategory.HIRING_SIGNALS,
                             severity=FindingSeverity.INFO,
                             title=(
                                 "[DEMONSTRATED] Secure Credential Handling and Encryption at Rest"
@@ -639,11 +638,11 @@ def test_portfolio_hiring_chunked_merges_near_duplicate_signals(tmp_path: Path):
                 )
             else:
                 return AgentResult(
-                    agent_name="portfolio-hiring",
+                    agent_name="hiring-signals",
                     summary="Chunk 2 summary",
                     findings=[
                         Finding(
-                            category=FindingCategory.PORTFOLIO_HIRING,
+                            category=FindingCategory.HIRING_SIGNALS,
                             severity=FindingSeverity.INFO,
                             title="[DEMONSTRATED] Secure Credential Encryption at Rest",
                             description="Key rotation and masked logging in mod_b.",
@@ -655,8 +654,8 @@ def test_portfolio_hiring_chunked_merges_near_duplicate_signals(tmp_path: Path):
                     ],
                 )
 
-    agent = PortfolioHiringAgent(llm=ChunkMergingLLM(), chunk_wait_seconds=0.0)
-    result = agent.run_chunked(context, max_chunk_tokens=25, chunk_wait_seconds=0.0)
+    agent = HiringSignalAgent(llm=ChunkMergingLLM())
+    result = agent.run_chunked(context, max_chunk_tokens=25)
 
     # 2 calls executed
     assert call_index == 2

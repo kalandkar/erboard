@@ -217,7 +217,7 @@ def test_scalability_agent_run_produces_structured_findings(
         FindingCategory.PRODUCT_ENGINEERING,
         FindingCategory.FRONTEND_ENGINEERING,
         FindingCategory.AI_LLM_ENGINEERING,
-        FindingCategory.PORTFOLIO_HIRING,
+        FindingCategory.HIRING_SIGNALS,
     ],
 )
 def test_scalability_agent_rejects_disallowed_finding_categories(

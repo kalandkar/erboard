@@ -123,7 +123,7 @@ With the `clean-controls` fixture in Step 116, this regression is deterministica
 
 ## 50-Second Latency Outliers Diagnosis (Step 115 Root Cause)
 
-During full 25-agent runs, three specialist agents (`security`, `infrastructure-cost`, `portfolio-hiring`) took ~50s while the other 22 took 2–7s:
+During full 25-agent runs, three specialist agents (`security`, `infrastructure-cost`, `hiring-signals`) took ~50s while the other 22 took 2–7s:
 
 1. **Root Cause**:
    Google Gemini's free tier imposes a quota limit of **15 Requests Per Minute (RPM)**. With 25 agents running sequentially at ~2-3s each, the 15th request (~40s into the review) triggers a `429 RESOURCE_EXHAUSTED` with a server-requested `RetryInfo.retryDelay` of ~46s.

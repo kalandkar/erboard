@@ -22,7 +22,7 @@ def test_agent_config_defaults() -> None:
     config = AgentConfig()
     assert config.version == 2
     assert config.always_include == DEFAULT_ALWAYS_INCLUDE
-    assert "portfolio-hiring" not in config.always_include
+    assert "hiring-signals" not in config.always_include
     assert "cli" in config.project_types
     assert "service" in config.project_types
     assert "has_ai_llm" in config.conditional_signals
@@ -39,7 +39,7 @@ def test_agent_config_loader_auto_creates_global_config(tmp_path: Path) -> None:
     config = loader.load()
     assert global_file.is_file()
     assert config.always_include == DEFAULT_ALWAYS_INCLUDE
-    assert "portfolio-hiring" not in config.always_include
+    assert "hiring-signals" not in config.always_include
 
     # Verify written JSON can be reloaded
     data = json.loads(global_file.read_text(encoding="utf-8"))
@@ -58,7 +58,7 @@ def test_agent_config_loader_migrates_v1_config(tmp_path: Path) -> None:
                 "always_include": [
                     "repository-analyst",
                     "architecture",
-                    "portfolio-hiring",
+                    "hiring-signals",
                 ],
                 "project_types": {"cli": ["performance"]},
                 "conditional_signals": {},
@@ -71,13 +71,13 @@ def test_agent_config_loader_migrates_v1_config(tmp_path: Path) -> None:
     loader = AgentConfigLoader(home_dir=fake_home)
     config = loader.load()
     assert config.version == 2
-    assert "portfolio-hiring" not in config.always_include
+    assert "hiring-signals" not in config.always_include
     assert config.always_include == ["repository-analyst", "architecture"]
 
-    # Verify on-disk file was upgraded to version 2 without portfolio-hiring
+    # Verify on-disk file was upgraded to version 2 without hiring-signals
     persisted = json.loads(global_file.read_text(encoding="utf-8"))
     assert persisted["version"] == 2
-    assert "portfolio-hiring" not in persisted["always_include"]
+    assert "hiring-signals" not in persisted["always_include"]
 
 
 def test_agent_config_loader_handles_read_only_home_gracefully(tmp_path: Path) -> None:
@@ -236,7 +236,7 @@ def test_context_agent_selector_conditional_signals(tmp_path: Path) -> None:
 
 
 def test_context_agent_selector_excludes_agents(tmp_path: Path) -> None:
-    config = AgentConfig(exclude_agents=["portfolio-hiring", "developer-experience"])
+    config = AgentConfig(exclude_agents=["hiring-signals", "developer-experience"])
     selector = ContextAgentSelector(config)
     intelligence = RepositoryIntelligence(
         repository_path=str(tmp_path),
@@ -245,7 +245,7 @@ def test_context_agent_selector_excludes_agents(tmp_path: Path) -> None:
     )
 
     selected = selector.select(intelligence)
-    assert "portfolio-hiring" not in selected
+    assert "hiring-signals" not in selected
     assert "developer-experience" not in selected
     assert "architecture" in selected
 

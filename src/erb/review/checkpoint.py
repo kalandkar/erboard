@@ -171,7 +171,7 @@ def hydrate_state_from_checkpoint(
     return restored_agents
 
 
-class PortfolioChunkEntry(BaseModel):
+class HiringSignalsChunkEntry(BaseModel):
     """Serialized checkpoint entry for a completed repository context chunk."""
 
     chunk_index: int
@@ -181,8 +181,8 @@ class PortfolioChunkEntry(BaseModel):
     timestamp: float = 0.0
 
 
-class PortfolioCheckpoint(BaseModel):
-    """Incremental progress checkpoint for a portfolio-hiring chunked review session."""
+class HiringSignalsCheckpoint(BaseModel):
+    """Incremental progress checkpoint for a hiring-signals chunked review session."""
 
     project_name: str
     repository_path: str
@@ -193,30 +193,31 @@ class PortfolioCheckpoint(BaseModel):
     updated_at: str = Field(
         default_factory=lambda: datetime.now(UTC).isoformat(),
     )
-    completed_chunks: dict[str, PortfolioChunkEntry] = Field(default_factory=dict)
+    completed_chunks: dict[str, HiringSignalsChunkEntry] = Field(default_factory=dict)
 
 
-def get_portfolio_checkpoint_path(
+def get_hiring_signals_checkpoint_path(
     project_name: str,
     base_dir: Path | None = None,
 ) -> Path:
-    """Return the absolute path to the project's portfolio_checkpoint.json file."""
-    return get_project_reports_dir(project_name, base_dir=base_dir) / "portfolio_checkpoint.json"
+    """Return the absolute path to the project's hiring_signals_checkpoint.json file."""
+    reports_dir = get_project_reports_dir(project_name, base_dir=base_dir)
+    return reports_dir / "hiring_signals_checkpoint.json"
 
 
-def load_portfolio_checkpoint(
+def load_hiring_signals_checkpoint(
     project_name: str,
     repository_path: str | Path,
     base_dir: Path | None = None,
-) -> PortfolioCheckpoint | None:
-    """Load and validate an existing portfolio checkpoint if it matches the target repository."""
-    path = get_portfolio_checkpoint_path(project_name, base_dir=base_dir)
+) -> HiringSignalsCheckpoint | None:
+    """Load and validate an existing hiring signals checkpoint if it matches the repository."""
+    path = get_hiring_signals_checkpoint_path(project_name, base_dir=base_dir)
     if not path.is_file():
         return None
 
     try:
         raw_data = json.loads(path.read_text(encoding="utf-8"))
-        checkpoint = PortfolioCheckpoint.model_validate(raw_data)
+        checkpoint = HiringSignalsCheckpoint.model_validate(raw_data)
 
         target_resolved = str(Path(repository_path).resolve())
         chk_resolved = str(Path(checkpoint.repository_path).resolve())
@@ -231,13 +232,13 @@ def load_portfolio_checkpoint(
         return None
 
 
-def save_portfolio_checkpoint(
-    checkpoint: PortfolioCheckpoint,
+def save_hiring_signals_checkpoint(
+    checkpoint: HiringSignalsCheckpoint,
     base_dir: Path | None = None,
 ) -> Path | None:
-    """Save portfolio checkpoint to disk, gracefully handling read-only environments."""
+    """Save hiring signals checkpoint to disk, gracefully handling read-only environments."""
     checkpoint.updated_at = datetime.now(UTC).isoformat()
-    path = get_portfolio_checkpoint_path(checkpoint.project_name, base_dir=base_dir)
+    path = get_hiring_signals_checkpoint_path(checkpoint.project_name, base_dir=base_dir)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temp_path = path.with_suffix(".tmp")
@@ -251,12 +252,12 @@ def save_portfolio_checkpoint(
         return None
 
 
-def delete_portfolio_checkpoint(
+def delete_hiring_signals_checkpoint(
     project_name: str,
     base_dir: Path | None = None,
 ) -> bool:
-    """Delete the portfolio checkpoint file if present."""
-    path = get_portfolio_checkpoint_path(project_name, base_dir=base_dir)
+    """Delete the hiring signals checkpoint file if present."""
+    path = get_hiring_signals_checkpoint_path(project_name, base_dir=base_dir)
     try:
         if path.is_file():
             path.unlink()
@@ -266,8 +267,8 @@ def delete_portfolio_checkpoint(
         return False
 
 
-def record_portfolio_chunk_in_checkpoint(
-    checkpoint: PortfolioCheckpoint,
+def record_hiring_signals_chunk_in_checkpoint(
+    checkpoint: HiringSignalsCheckpoint,
     chunk_index: int,
     result: AgentResult,
     duration_seconds: float,
@@ -275,8 +276,8 @@ def record_portfolio_chunk_in_checkpoint(
     call_timestamp: float,
     base_dir: Path | None = None,
 ) -> None:
-    """Record a chunk analysis completion in the portfolio checkpoint and persist."""
-    entry = PortfolioChunkEntry(
+    """Record a chunk analysis completion in the hiring signals checkpoint and persist."""
+    entry = HiringSignalsChunkEntry(
         chunk_index=chunk_index,
         result=result.model_dump(mode="json"),
         duration_seconds=duration_seconds,
@@ -285,4 +286,4 @@ def record_portfolio_chunk_in_checkpoint(
     )
     checkpoint.completed_chunks[str(chunk_index)] = entry
     checkpoint.last_llm_call_timestamp = call_timestamp
-    save_portfolio_checkpoint(checkpoint, base_dir=base_dir)
+    save_hiring_signals_checkpoint(checkpoint, base_dir=base_dir)

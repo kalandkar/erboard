@@ -269,3 +269,108 @@ def test_retry_rate_limit_allows_extra_attempts_for_429() -> None:
     assert calls == 4
     assert len(slept_delays) == 3
     assert all(d == 12.0 for d in slept_delays)
+
+
+def test_adaptive_rate_pacer_paid_key_fast_path_zero_wait() -> None:
+    """Verify that with no 429 errors discovered, wait time is always 0.0s for paid keys."""
+    from erb.llm.rate_pacer import AdaptiveRatePacer
+
+    pacer = AdaptiveRatePacer()
+    assert pacer.discovered_tpm_limit is None
+    assert pacer.discovered_rpm_limit is None
+
+    # First request: large chunk
+    wait = pacer.calculate_wait(estimated_input_tokens=150_000, now=100.0)
+    assert wait == 0.0
+
+    # Record first request completion
+    pacer.record_request(call_start_time=100.0, call_end_time=115.0, actual_input_tokens=150_000)
+
+    # Next request immediately after: still 0.0s because no limit is discovered (paid fast path)
+    wait2 = pacer.calculate_wait(estimated_input_tokens=140_000, now=115.0)
+    assert wait2 == 0.0
+
+
+def test_adaptive_rate_pacer_extract_quota_metadata_gemini_429() -> None:
+    """Verify extracting retryDelay and quotaValue from Gemini RPC details structure."""
+    from erb.llm.rate_pacer import AdaptiveRatePacer, extract_quota_metadata
+
+    class MockGoogleRpcError(Exception):
+        def __init__(self) -> None:
+            super().__init__("429 RESOURCE_EXHAUSTED")
+            self.code = 429
+            self.details = [
+                {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "32.5s"},
+                {
+                    "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                    "violations": [
+                        {
+                            "quotaMetric": "GenerateContentInputTokensPerMinute",
+                            "quotaValue": "250000",
+                        }
+                    ],
+                },
+            ]
+
+    exc = MockGoogleRpcError()
+    meta = extract_quota_metadata(exc)
+    assert meta["retry_delay"] == 32.5
+    assert meta["quota_value"] == 250_000
+    assert meta["quota_metric"] == "GenerateContentInputTokensPerMinute"
+
+    pacer = AdaptiveRatePacer()
+    pacer.handle_exception(exc)
+    assert pacer.discovered_tpm_limit == 250_000
+
+
+def test_adaptive_rate_pacer_extract_quota_metadata_from_message() -> None:
+    """Verify extracting quota limits and retry delay from error message strings."""
+    from erb.llm.rate_pacer import AdaptiveRatePacer, extract_quota_metadata
+
+    exc = RuntimeError(
+        "Resource exhausted: 429 RESOURCE_EXHAUSTED. Generate content input tokens per minute "
+        "limit exceeded on Free Tier, limit: 250000. Please retry in 48.33s."
+    )
+    meta = extract_quota_metadata(exc)
+    assert meta["retry_delay"] == pytest.approx(48.33, rel=1e-2)
+    assert meta["quota_value"] == 250_000
+
+    pacer = AdaptiveRatePacer()
+    pacer.handle_exception(exc)
+    assert pacer.discovered_tpm_limit == 250_000
+
+
+def test_adaptive_rate_pacer_sliding_window_wait_calculation_free_tier() -> None:
+    """Verify exact sliding-window wait calculation when TPM threshold is approached."""
+    from erb.llm.rate_pacer import AdaptiveRatePacer
+
+    # Discovered TPM limit 250,000 (headroom 0.92 -> threshold = 230,000)
+    pacer = AdaptiveRatePacer(window_seconds=60.0, headroom_factor=0.92)
+    pacer.discovered_tpm_limit = 250_000
+
+    # Chunk 1: started at t=10.0, finished at t=28.0 with 160,000 tokens
+    pacer.record_request(call_start_time=10.0, call_end_time=28.0, actual_input_tokens=160_000)
+
+    # Chunk 2: estimated at 150,000 tokens. Total = 310,000 > 230,000 threshold.
+    # Time needed to age out Chunk 1: 61.0 - (28.0 - 10.0) = 43.0s!
+    wait = pacer.calculate_wait(estimated_input_tokens=150_000, now=28.0)
+    assert wait == pytest.approx(43.0, abs=0.1)
+
+    # Advance time to t=71.5s (> 10.0 + 61.0s), Chunk 1 ages out
+    wait_after_window = pacer.calculate_wait(estimated_input_tokens=150_000, now=71.5)
+    assert wait_after_window == 0.0
+
+
+def test_adaptive_rate_pacer_zero_wait_when_within_headroom() -> None:
+    """Verify that if tokens fit within 92% headroom, wait is 0s even with discovered limit."""
+    from erb.llm.rate_pacer import AdaptiveRatePacer
+
+    pacer = AdaptiveRatePacer(window_seconds=60.0, headroom_factor=0.92)
+    pacer.discovered_tpm_limit = 250_000
+
+    # Chunk 1: 90,000 tokens
+    pacer.record_request(call_start_time=10.0, call_end_time=20.0, actual_input_tokens=90_000)
+
+    # Chunk 2: 90,000 tokens. Total = 180,000 <= 230,000 threshold.
+    wait = pacer.calculate_wait(estimated_input_tokens=90_000, now=20.0)
+    assert wait == 0.0

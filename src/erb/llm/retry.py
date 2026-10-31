@@ -60,6 +60,7 @@ def execute_with_retry[T](
     max_delay: float = 60.0,
     clock: Callable[[], float] = time.monotonic,
     sleeper: Callable[[float], None] = time.sleep,
+    rate_pacer: Any | None = None,
 ) -> T:
     """Execute an LLM operation with ERB-owned retries and debug observability."""
     prefix = f"[{agent_name}]" if agent_name else "[llm]"
@@ -94,6 +95,16 @@ def execute_with_retry[T](
             suggested_delay = _extract_retry_delay(exc)
 
             if is_rate_limit:
+                if rate_pacer is not None:
+                    rate_pacer.handle_exception(exc)
+                else:
+                    try:
+                        from erb.llm.rate_pacer import get_global_rate_pacer
+
+                        get_global_rate_pacer().handle_exception(exc)
+                    except Exception:
+                        pass
+
                 # 429 TPM errors: respect suggested delay (e.g. 48.33s) + 2s buffer, or 65s default.
                 # Never cap with max_delay (which defaults to 60.0).
                 if suggested_delay is not None:

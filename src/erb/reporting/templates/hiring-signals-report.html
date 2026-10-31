@@ -1,22 +1,24 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{PROJECT_NAME}} - Portfolio &amp; Hiring Signals Report</title>
   <link rel="stylesheet" href="portfolio.css">
 </head>
+
 <body>
 
   <!-- Top Sticky Header Navigation -->
   <header class="header-bar">
     <div class="container header-content">
-      
+
       <!-- Brand & Project Title -->
       <div class="header-left">
         <span class="brand-badge">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
           </svg>
           ERB Signals
         </span>
@@ -25,10 +27,11 @@
         </h1>
       </div>
 
-      <!-- Controls: View Mode, Report Run, Copy Dossier, PDF, Theme -->
+      <!-- Controls: View Mode, Report Run, Copy Markdown, PDF, Theme -->
       <div class="header-right">
         <!-- View Mode Selector -->
-        <select id="portfolio-view-mode" class="select-control" title="Switch between Individual Report and Consolidated Dossier view">
+        <select id="portfolio-view-mode" class="select-control"
+          title="Switch between Individual Report and Consolidated Markdown view">
           <option value="individual">Individual Report</option>
           <option value="consolidated">Consolidated (All Reports)</option>
         </select>
@@ -38,18 +41,20 @@
           <option value="">Loading historical runs...</option>
         </select>
 
-        <!-- Copy Hiring Dossier (Markdown) -->
-        <button id="copy-markdown-btn" type="button" class="btn" title="Copy entire dossier as formatted Markdown for recruiting panels">
+        <!-- Copy Hiring Signals Report (Markdown) -->
+        <button id="copy-markdown-btn" type="button" class="btn"
+          title="Copy entire report as formatted Markdown for recruiting panels">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
             <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
           </svg>
-          <span>Copy Dossier (MD)</span>
+          <span>Copy Markdown Report</span>
         </button>
 
         <!-- Export as PDF Dropdown -->
         <div class="pdf-export-dropdown-wrap">
-          <button id="export-pdf-btn" type="button" class="btn" aria-haspopup="true" aria-expanded="false" title="Print or export as PDF">
+          <button id="export-pdf-btn" type="button" class="btn" aria-haspopup="true" aria-expanded="false"
+            title="Print or export as PDF">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M6 9V2h12v7"></path>
               <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
@@ -60,18 +65,21 @@
           <div id="pdf-export-menu" class="pdf-dropdown-menu hidden">
             <button type="button" id="export-compact-pdf-btn" class="pdf-menu-item">
               <div class="pdf-item-title">📄 Compact Executive PDF (~8–15 pages)</div>
-              <div class="pdf-item-sub">Recommended for recruiters &amp; managers. Omits raw code blocks while keeping file badges.</div>
+              <div class="pdf-item-sub">Recommended for recruiters &amp; managers. Omits raw code blocks while keeping
+                file badges.</div>
             </button>
             <button type="button" id="export-full-pdf-btn" class="pdf-menu-item">
-              <div class="pdf-item-title">📚 Full Technical Dossier PDF</div>
-              <div class="pdf-item-sub">Complete dossier with all verified repository code excerpts (with auto-wrap).</div>
+              <div class="pdf-item-title">📚 Full Technical PDF</div>
+              <div class="pdf-item-sub">Complete report with all verified repository code excerpts (with auto-wrap).
+              </div>
             </button>
           </div>
         </div>
 
         <!-- Dark/Light Theme Toggle -->
         <button id="theme-toggle" type="button" class="btn btn-icon" title="Toggle Light/Dark Theme">
-          <svg id="theme-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg id="theme-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
           </svg>
         </button>
@@ -102,9 +110,10 @@
         <!-- Consolidated Banner (Shown only in Consolidated Mode) -->
         <div id="consolidated-banner" class="consolidated-banner hidden">
           <div>
-            <strong style="color: var(--indigo-primary); font-size: 0.9375rem;">Consolidated Portfolio Dossier</strong>
+            <strong style="color: var(--indigo-primary); font-size: 0.9375rem;">Consolidated Portfolio Report</strong>
             <p style="font-size: 0.8125rem; color: var(--text-secondary); margin-top: 0.15rem;">
-              Synthesizing verified signals across <span id="consolidated-report-count" style="font-weight: 700;">all historical evaluation runs</span>.
+              Synthesizing verified signals across <span id="consolidated-report-count" style="font-weight: 700;">all
+                historical evaluation runs</span>.
               Deduplicated and multi-run verified.
             </p>
           </div>
@@ -143,7 +152,8 @@
 
         <!-- 4 Signal KPI Cards -->
         <div class="kpi-grid">
-          <div id="kpi-card-demonstrated" class="kpi-card kpi-card-demonstrated" data-status="DEMONSTRATED" title="Click to filter by Demonstrated Strengths">
+          <div id="kpi-card-demonstrated" class="kpi-card kpi-card-demonstrated" data-status="DEMONSTRATED"
+            title="Click to filter by Demonstrated Strengths">
             <div class="kpi-header">
               <span class="kpi-title">✓ Demonstrated</span>
               <span id="kpi-demonstrated-count" class="kpi-count" style="color: var(--demonstrated-accent);">0</span>
@@ -151,7 +161,8 @@
             <p class="kpi-desc">Verified positive engineering craft &amp; architecture strengths in repository</p>
           </div>
 
-          <div id="kpi-card-potential" class="kpi-card kpi-card-potential" data-status="POTENTIAL" title="Click to filter by Potential Signals">
+          <div id="kpi-card-potential" class="kpi-card kpi-card-potential" data-status="POTENTIAL"
+            title="Click to filter by Potential Signals">
             <div class="kpi-header">
               <span class="kpi-title">◈ Potential Signals</span>
               <span id="kpi-potential-count" class="kpi-count" style="color: var(--potential-accent);">0</span>
@@ -159,7 +170,8 @@
             <p class="kpi-desc">Promising capabilities to explore or verify in technical interview</p>
           </div>
 
-          <div id="kpi-card-gap" class="kpi-card kpi-card-gap" data-status="GAP" title="Click to filter by Actionable Gaps">
+          <div id="kpi-card-gap" class="kpi-card kpi-card-gap" data-status="GAP"
+            title="Click to filter by Actionable Gaps">
             <div class="kpi-header">
               <span class="kpi-title">! Actionable Gaps</span>
               <span id="kpi-gap-count" class="kpi-count" style="color: var(--gap-accent);">0</span>
@@ -167,7 +179,8 @@
             <p class="kpi-desc">High-ROI polish opportunities before sharing with hiring panels</p>
           </div>
 
-          <div id="kpi-card-unknown" class="kpi-card kpi-card-unknown" data-status="UNKNOWN" title="Click to filter by Unknown dimensions">
+          <div id="kpi-card-unknown" class="kpi-card kpi-card-unknown" data-status="UNKNOWN"
+            title="Click to filter by Unknown dimensions">
             <div class="kpi-header">
               <span class="kpi-title">? Unverified</span>
               <span id="kpi-unknown-count" class="kpi-count" style="color: var(--unknown-accent);">0</span>
@@ -182,7 +195,8 @@
     <!-- Stakeholder Perspective Lenses (3 Executive Briefs) -->
     <section class="perspectives-grid">
       <!-- 1. Executive Brief -->
-      <div id="lens-card-executive" class="perspective-card" role="button" tabindex="0" data-lens="executive" title="Click to filter signals for Executive Hiring Brief">
+      <div id="lens-card-executive" class="perspective-card" role="button" tabindex="0" data-lens="executive"
+        title="Click to filter signals for Executive Hiring Brief">
         <div class="perspective-header">
           <span class="perspective-icon">🎯</span>
           <div>
@@ -200,7 +214,8 @@
       </div>
 
       <!-- 2. Recruiter & Hiring Manager Lens -->
-      <div id="lens-card-recruiter" class="perspective-card" role="button" tabindex="0" data-lens="recruiter" title="Click to filter signals for Recruiter &amp; Manager Lens">
+      <div id="lens-card-recruiter" class="perspective-card" role="button" tabindex="0" data-lens="recruiter"
+        title="Click to filter signals for Recruiter &amp; Manager Lens">
         <div class="perspective-header">
           <span class="perspective-icon">🤝</span>
           <div>
@@ -218,7 +233,8 @@
       </div>
 
       <!-- 3. Senior Engineer & Architect Lens -->
-      <div id="lens-card-architect" class="perspective-card" role="button" tabindex="0" data-lens="architect" title="Click to filter signals for Senior Engineer &amp; Architect Lens">
+      <div id="lens-card-architect" class="perspective-card" role="button" tabindex="0" data-lens="architect"
+        title="Click to filter signals for Senior Engineer &amp; Architect Lens">
         <div class="perspective-header">
           <span class="perspective-icon">⚙️</span>
           <div>
@@ -240,7 +256,8 @@
     <section id="dimension-matrix-section" class="dimension-matrix-section">
       <div class="matrix-header">
         <span class="matrix-title">Signal Dimension Matrix</span>
-        <span id="dim-reset-btn" style="font-size: 0.75rem; color: var(--indigo-primary); font-weight: 600; cursor: pointer;">
+        <span id="dim-reset-btn"
+          style="font-size: 0.75rem; color: var(--indigo-primary); font-weight: 600; cursor: pointer;">
           Reset to All Dimensions
         </span>
       </div>
@@ -254,9 +271,11 @@
       <!-- Search Input -->
       <div class="search-input-wrap">
         <svg class="search-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
         </svg>
-        <input id="signal-search" type="text" class="search-input" placeholder="Search signals, dimensions, file paths, or code excerpts...">
+        <input id="signal-search" type="text" class="search-input"
+          placeholder="Search signals, dimensions, file paths, or code excerpts...">
       </div>
 
       <!-- Active Lens Preset Indicator Pill -->
@@ -303,7 +322,8 @@
           <span id="density-btn-label">Compact View</span>
         </button>
 
-        <button type="button" id="toggle-excerpts-btn" class="btn btn-sm" title="Expand or collapse all code excerpt accordions">
+        <button type="button" id="toggle-excerpts-btn" class="btn btn-sm"
+          title="Expand or collapse all code excerpt accordions">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="7 13 12 18 17 13"></polyline>
             <polyline points="7 6 12 11 17 6"></polyline>
@@ -333,4 +353,5 @@
   <!-- Dashboard Client Logic -->
   <script src="portfolio.js"></script>
 </body>
+
 </html>

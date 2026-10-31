@@ -236,11 +236,11 @@ class ReviewProfileResolver:
                 )
             ]
 
-        if profile == ReviewProfile.PORTFOLIO_HIRING:
+        if profile == ReviewProfile.HIRING_SIGNALS:
             return [
                 agent.name
                 for agent in self.registry.by_group(
-                    AgentGroup.PORTFOLIO_HIRING,
+                    AgentGroup.HIRING_SIGNALS,
                 )
             ]
 

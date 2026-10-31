@@ -157,8 +157,11 @@
   // Manifest & Report Loading
   async function loadManifest(fallbackReportData) {
     try {
-      // Try /api/portfolio-reports first, then direct file
-      let res = await fetch("/api/portfolio-reports");
+      // Try /api/hiring-signals-reports first, then /api/portfolio-reports, then direct file
+      let res = await fetch("/api/hiring-signals-reports");
+      if (!res.ok) {
+        res = await fetch("/api/portfolio-reports");
+      }
       if (!res.ok) {
         res = await fetch("portfolio_manifest.json");
       }
@@ -569,7 +572,7 @@
     // Collect all signals across all runs
     const allSignals = [];
     reportList.forEach((rep) => {
-      const ph = rep.portfolio_hiring || {};
+      const ph = rep.hiring_signals || {};
       const repSignals = ph.signals || [];
       const repLabel = rep.report_filename || rep.generated_at || "Evaluation";
       repSignals.forEach((s) => {
@@ -604,11 +607,22 @@
     const engineerSet = new Set();
 
     reportList.forEach((rep) => {
-      const ph = rep.portfolio_hiring || {};
+      const ph = rep.hiring_signals || {};
       if (ph.executive_brief) execSet.add(ph.executive_brief.trim());
       if (ph.recruiter_lens) recruiterSet.add(ph.recruiter_lens.trim());
       if (ph.engineer_lens) engineerSet.add(ph.engineer_lens.trim());
     });
+
+    const hiringSignalsPayload = {
+      demonstrated_count: demonstrated,
+      potential_count: potential,
+      gap_count: gap,
+      unknown_count: unknown,
+      executive_brief: Array.from(execSet).join("\n\n") || "Consolidated evaluation summary across multiple runs.",
+      recruiter_lens: Array.from(recruiterSet).join("\n\n") || "Consistent portfolio clarity and documentation signals.",
+      engineer_lens: Array.from(engineerSet).join("\n\n") || "Verified architecture decisions and engineering craft.",
+      signals: consolidatedSignals,
+    };
 
     return {
       repository: base.repository,
@@ -617,16 +631,7 @@
       is_consolidated: true,
       total_reports_count: totalReportsCount,
       statistics: base.statistics,
-      portfolio_hiring: {
-        demonstrated_count: demonstrated,
-        potential_count: potential,
-        gap_count: gap,
-        unknown_count: unknown,
-        executive_brief: Array.from(execSet).join("\n\n") || "Consolidated evaluation summary across multiple runs.",
-        recruiter_lens: Array.from(recruiterSet).join("\n\n") || "Consistent portfolio clarity and documentation signals.",
-        engineer_lens: Array.from(engineerSet).join("\n\n") || "Verified architecture decisions and engineering craft.",
-        signals: consolidatedSignals,
-      },
+      hiring_signals: hiringSignalsPayload,
     };
   }
 
@@ -695,7 +700,7 @@
   function renderReport(report, isConsolidated) {
     if (!report) return;
 
-    const ph = report.portfolio_hiring || {};
+    const ph = report.hiring_signals || {};
     const rawSignals = ph.signals || [];
     const signals = consolidateSignals(rawSignals);
     const stats = report.statistics || {};
@@ -1213,9 +1218,9 @@
       });
     }
 
-    // 9. Copy Dossier Markdown
+    // 9. Copy Report Markdown
     if (copyMarkdownBtn) {
-      copyMarkdownBtn.addEventListener("click", copyMarkdownDossier);
+      copyMarkdownBtn.addEventListener("click", copyMarkdownReport);
     }
 
     // 10. Lens Preset Cards
@@ -1315,7 +1320,7 @@
       exportFullPdfBtn.addEventListener("click", () => {
         if (pdfExportMenu) pdfExportMenu.classList.add("hidden");
         document.body.classList.remove("print-compact-mode");
-        // Expand all accordions for full technical dossier print
+        // Expand all accordions for full technical Report print
         document
           .querySelectorAll("details.evidence-accordion")
           .forEach((d) => d.setAttribute("open", "true"));
@@ -1338,15 +1343,15 @@
     }
   }
 
-  // Markdown Dossier Generator
-  function copyMarkdownDossier() {
+  // Markdown Report Generator
+  function copyMarkdownReport() {
     const report = activeReportData;
     if (!report) {
       showToast("No report data available to copy.");
       return;
     }
 
-    const ph = report.portfolio_hiring || {};
+    const ph = report.hiring_signals || {};
     const signals = ph.signals || [];
     const isConsolidated = currentMode === "consolidated";
 
@@ -1367,10 +1372,10 @@
     lines.push(`### 🎯 Executive Hiring Brief`);
     lines.push(
       ph.executive_summary ||
-        ph.executive_brief ||
-        report.executive_summary ||
-        report.summary ||
-        "Not available."
+      ph.executive_brief ||
+      report.executive_summary ||
+      report.summary ||
+      "Not available."
     );
     lines.push("");
     lines.push(`### 🤝 Recruiter & Hiring Manager Lens`);
@@ -1405,12 +1410,14 @@
     const markdownText = lines.join("\n");
     navigator.clipboard
       .writeText(markdownText)
-      .then(() => showToast("Copied Hiring Dossier (Markdown) to clipboard!"))
+      .then(() => showToast("Copied Hiring Report (Markdown) to clipboard!"))
       .catch((err) => {
         console.error("Clipboard copy failed:", err);
         showToast("Failed to copy to clipboard.");
       });
   }
+
+  const copyMarkdownDossier = copyMarkdownReport;
 
   // Formatting Helpers
   function formatTimestamp(isoStr) {

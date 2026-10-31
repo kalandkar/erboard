@@ -1624,8 +1624,8 @@ def test_format_json_includes_agent_executions_and_repository_overview() -> None
     assert payload["repository_overview"]["total_lines"] == 1200
 
 
-def test_from_review_state_portfolio_hiring_signals_and_evidence() -> None:
-    """Verify from_review_state() builds portfolio_hiring with 4 states and resolved evidence."""
+def test_from_review_state_hiring_signals_and_evidence() -> None:
+    """Verify from_review_state() builds hiring_signals with 4 states and resolved evidence."""
     from erb.evidence.models import EvidenceItem, EvidenceType
 
     item = EvidenceItem(
@@ -1639,7 +1639,7 @@ def test_from_review_state_portfolio_hiring_signals_and_evidence() -> None:
         reason="Core engine architectural module",
     )
     state = ReviewState()
-    state.register_evidence("portfolio-hiring", [item])
+    state.register_evidence("hiring-signals", [item])
 
     summary_text = (
         "Executive Summary:\n"
@@ -1653,7 +1653,7 @@ def test_from_review_state_portfolio_hiring_signals_and_evidence() -> None:
     )
     port_findings = [
         Finding(
-            category=FindingCategory.PORTFOLIO_HIRING,
+            category=FindingCategory.HIRING_SIGNALS,
             severity=FindingSeverity.INFO,
             title="[DEMONSTRATED] Clean domain separation in core engine",
             description="The core engine separates business logic from transport layers.",
@@ -1663,7 +1663,7 @@ def test_from_review_state_portfolio_hiring_signals_and_evidence() -> None:
             evidence_ids=["ev-1234567890abcdef"],
         ),
         Finding(
-            category=FindingCategory.PORTFOLIO_HIRING,
+            category=FindingCategory.HIRING_SIGNALS,
             severity=FindingSeverity.LOW,
             title="[POTENTIAL] High throughput claims",
             description="Code appears optimized for batch processing.",
@@ -1673,7 +1673,7 @@ def test_from_review_state_portfolio_hiring_signals_and_evidence() -> None:
             evidence_ids=["ev-1234567890abcdef"],
         ),
         Finding(
-            category=FindingCategory.PORTFOLIO_HIRING,
+            category=FindingCategory.HIRING_SIGNALS,
             severity=FindingSeverity.MEDIUM,
             title="[GAP] Missing integration test harness",
             description="No integration tests exercising DB boundaries.",
@@ -1683,7 +1683,7 @@ def test_from_review_state_portfolio_hiring_signals_and_evidence() -> None:
             evidence_ids=["ev-1234567890abcdef"],
         ),
         Finding(
-            category=FindingCategory.PORTFOLIO_HIRING,
+            category=FindingCategory.HIRING_SIGNALS,
             severity=FindingSeverity.INFO,
             title="[UNKNOWN] Production operational telemetry",
             description="No metric exporter present in static code.",
@@ -1695,15 +1695,15 @@ def test_from_review_state_portfolio_hiring_signals_and_evidence() -> None:
     ]
     state.add_result(
         AgentResult(
-            agent_name="portfolio-hiring",
+            agent_name="hiring-signals",
             summary=summary_text,
             findings=port_findings,
         )
     )
 
     report = FinalReviewReport.from_review_state(state)
-    assert report.portfolio_hiring is not None
-    ph = report.portfolio_hiring
+    assert report.hiring_signals is not None
+    ph = report.hiring_signals
     assert ph.enabled is True
     assert ph.executive_summary == "Demonstrates solid architecture and clean engineering craft."
     assert "Senior engineers will appreciate" in ph.technical_perspective
@@ -1734,7 +1734,7 @@ def test_from_review_state_portfolio_hiring_signals_and_evidence() -> None:
     assert sig_by_status["unknown"].severity == FindingSeverity.INFO
 
 
-def test_from_review_state_portfolio_hiring_prevents_defect_pollution() -> None:
+def test_from_review_state_hiring_signals_prevents_defect_pollution() -> None:
     """Verify demonstrated and unknown signals do not inflate defect findings or fail-on gates."""
     state = ReviewState()
     # Add a real specialist with 1 medium finding
@@ -1756,14 +1756,14 @@ def test_from_review_state_portfolio_hiring_prevents_defect_pollution() -> None:
             ],
         )
     )
-    # Add portfolio-hiring with demonstrated and unknown signals
+    # Add hiring-signals with demonstrated and unknown signals
     state.add_result(
         AgentResult(
-            agent_name="portfolio-hiring",
-            summary="Portfolio assessment.",
+            agent_name="hiring-signals",
+            summary="Hiring signals assessment.",
             findings=[
                 Finding(
-                    category=FindingCategory.PORTFOLIO_HIRING,
+                    category=FindingCategory.HIRING_SIGNALS,
                     severity=FindingSeverity.INFO,
                     title="[DEMONSTRATED] Excellent code craft",
                     description="Clean code everywhere.",
@@ -1773,7 +1773,7 @@ def test_from_review_state_portfolio_hiring_prevents_defect_pollution() -> None:
                     evidence_ids=["ev-1234567890abcdef"],
                 ),
                 Finding(
-                    category=FindingCategory.PORTFOLIO_HIRING,
+                    category=FindingCategory.HIRING_SIGNALS,
                     severity=FindingSeverity.INFO,
                     title="[UNKNOWN] Benchmark reproducibility",
                     description="Unknown benchmark harness.",
@@ -1787,8 +1787,8 @@ def test_from_review_state_portfolio_hiring_prevents_defect_pollution() -> None:
     )
 
     report = FinalReviewReport.from_review_state(state)
-    assert report.portfolio_hiring is not None
-    assert len(report.portfolio_hiring.signals) == 2
+    assert report.hiring_signals is not None
+    assert len(report.hiring_signals.signals) == 2
 
     # Defect findings list must NOT include the demonstrated or unknown signals
     defect_titles = [f.title for f in report.findings]
@@ -1798,11 +1798,11 @@ def test_from_review_state_portfolio_hiring_prevents_defect_pollution() -> None:
     assert len(report.findings) == 1
 
 
-def test_portfolio_hiring_terminal_and_json_formatting() -> None:
-    """Verify terminal and JSON formatters include Portfolio & Hiring Signals Assessment."""
-    from erb.reporting.models import PortfolioHiringReport, PortfolioSignalItem
+def test_hiring_signals_terminal_and_json_formatting() -> None:
+    """Verify terminal and JSON formatters include Hiring Signals Assessment."""
+    from erb.reporting.models import HiringSignalItem, HiringSignalsReport
 
-    sig = PortfolioSignalItem(
+    sig = HiringSignalItem(
         id="hiring:1",
         status="demonstrated",
         signal_dimension="Architecture",
@@ -1815,7 +1815,7 @@ def test_portfolio_hiring_terminal_and_json_formatting() -> None:
         evidence=["src/core.py:10-30"],
         evidence_ids=["ev-1"],
     )
-    ph_report = PortfolioHiringReport(
+    ph_report = HiringSignalsReport(
         enabled=True,
         project_types=["service"],
         executive_summary="Solid architectural execution.",
@@ -1831,14 +1831,14 @@ def test_portfolio_hiring_terminal_and_json_formatting() -> None:
     report = FinalReviewReport(
         repository="test-repo",
         findings=[],
-        portfolio_hiring=ph_report,
+        hiring_signals=ph_report,
     )
 
     formatter = ReportFormatter()
 
     # Terminal formatting
     terminal_out = formatter.format_terminal(report)
-    assert "Portfolio & Hiring Signals Assessment" in terminal_out
+    assert "Hiring Signals Assessment" in terminal_out
     assert "Executive Summary:" in terminal_out
     assert "Solid architectural execution." in terminal_out
     assert "Technical Reviewer Perspective:" in terminal_out
@@ -1856,7 +1856,7 @@ def test_portfolio_hiring_terminal_and_json_formatting() -> None:
     # JSON formatting
     json_out = formatter.format_json(report)
     data = json.loads(json_out)
-    assert "portfolio_hiring" in data
-    assert data["portfolio_hiring"]["enabled"] is True
-    assert data["portfolio_hiring"]["demonstrated_count"] == 1
-    assert data["portfolio_hiring"]["signals"][0]["title"] == "Decoupled Domain Layer"
+    assert "hiring_signals" in data
+    assert data["hiring_signals"]["enabled"] is True
+    assert data["hiring_signals"]["demonstrated_count"] == 1
+    assert data["hiring_signals"]["signals"][0]["title"] == "Decoupled Domain Layer"

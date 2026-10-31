@@ -242,17 +242,17 @@ def test_profile_resolver_ai_llm_engineering() -> None:
     assert requested == ["ai-llm-engineering"]
 
 
-def test_profile_resolver_portfolio_hiring() -> None:
-    from erb.agents.portfolio_hiring.agent import PortfolioHiringAgent
+def test_profile_resolver_hiring_signals() -> None:
+    from erb.agents.hiring_signals.agent import HiringSignalAgent
 
     repo_analyst = RepositoryAnalystAgent()
-    port_eng = PortfolioHiringAgent()
+    port_eng = HiringSignalAgent()
     registry = AgentRegistry([repo_analyst, port_eng])
 
     resolver = ReviewProfileResolver(registry)
-    requested = resolver.resolve(ReviewProfile.PORTFOLIO_HIRING)
+    requested = resolver.resolve(ReviewProfile.HIRING_SIGNALS)
 
-    assert requested == ["portfolio-hiring"]
+    assert requested == ["hiring-signals"]
 
 
 def test_profile_resolver_unsupported_profile() -> None:
@@ -365,7 +365,7 @@ def test_profile_resolver_quality_isolation_from_full_registry() -> None:
         "product-engineering",
         "frontend-engineering",
         "ai-llm-engineering",
-        "portfolio-hiring",
+        "hiring-signals",
     ]
     for excluded in excluded_disciplines:
         assert excluded not in names, f"{excluded} must not be in QUALITY profile"

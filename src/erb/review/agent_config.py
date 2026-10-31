@@ -182,8 +182,8 @@ class AgentConfigLoader:
             version = data.get("version", 1)
             if version < 2:
                 always_inc = data.get("always_include", [])
-                if "portfolio-hiring" in always_inc:
-                    data["always_include"] = [a for a in always_inc if a != "portfolio-hiring"]
+                if "hiring-signals" in always_inc:
+                    data["always_include"] = [a for a in always_inc if a != "hiring-signals"]
                 data["version"] = 2
                 migrated = AgentConfig.model_validate(data)
                 try:
