@@ -157,10 +157,13 @@
   // Manifest & Report Loading
   async function loadManifest(fallbackReportData) {
     try {
-      // Try /api/hiring-signals-reports first, then /api/portfolio-reports, then direct file
+      // Try /api/hiring-signals-reports first, then /api/portfolio-reports, then direct files
       let res = await fetch("/api/hiring-signals-reports");
       if (!res.ok) {
         res = await fetch("/api/portfolio-reports");
+      }
+      if (!res.ok) {
+        res = await fetch("hiring-signals_manifest.json");
       }
       if (!res.ok) {
         res = await fetch("portfolio_manifest.json");
@@ -169,7 +172,7 @@
         manifestData = await res.json();
       }
     } catch (err) {
-      console.warn("Could not load portfolio_manifest.json via network:", err);
+      console.warn("Could not load hiring-signals_manifest.json via network:", err);
     }
 
     if (!manifestData && fallbackReportData) {

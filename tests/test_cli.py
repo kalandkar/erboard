@@ -473,7 +473,8 @@ def test_cli_review_hiring_signals_generates_dedicated_files(
         assert (project_dir / "hiring-signals-report.html").is_file()
         assert (project_dir / "portfolio.js").is_file()
         assert (project_dir / "portfolio.css").is_file()
-        assert (project_dir / "portfolio_manifest.json").is_file()
+        assert (project_dir / "hiring-signals_manifest.json").is_file()
+        assert not (project_dir / "portfolio_manifest.json").exists()
         assert len(list(project_dir.glob("*_hiring-signals_report_*.json"))) >= 1
         # Ensure standard defect files are not created
         assert not (project_dir / "manifest.json").exists()
@@ -1464,6 +1465,7 @@ def test_cli_dashboard_all_refresh_ui(tmp_path: Path, monkeypatch: pytest.Monkey
     assert "Refreshed dashboard UI assets and docs.json for 2 projects" in res.stdout
     assert (p1 / "docs.json").exists()
     assert (p2 / "docs.json").exists()
+    assert (p2 / "hiring-signals_manifest.json").exists()
 
     # Test with positional 'all' argument
     res2 = runner.invoke(app, ["dashboard", "all", "--refresh-ui", "--no-serve"])

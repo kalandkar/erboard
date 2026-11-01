@@ -263,6 +263,9 @@
       el.setAttribute("open", "");
     });
 
+    closeDocModal();
+    closeStatusModal();
+
     window.print();
 
     setTimeout(() => {
@@ -1024,9 +1027,8 @@
         statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">${ae.findings_count} ${ae.findings_count === 1 ? "Issue" : "Issues"}</span>`;
       } else if (st === "failed") {
         cardClass += "discipline-card-failed border-rose-500/50";
-        statusIconHtml = `<span class="discipline-card-icon bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400" title="${escapeHtml(ae.error || 'Agent execution failed')}">&times;</span>`;
-        const errTitle = ae.error ? ` title="${escapeHtml(ae.error)}"` : "";
-        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 cursor-help"${errTitle}>Failed</span>`;
+        statusIconHtml = `<span class="discipline-card-icon bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400">&times;</span>`;
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300">Failed</span>`;
       } else {
         cardClass += "discipline-card-skipped border-slate-300 dark:border-slate-700";
         statusIconHtml = `<span class="discipline-card-icon bg-slate-200 dark:bg-slate-800 text-slate-500">&mdash;</span>`;
@@ -1067,8 +1069,23 @@
       } else if (st === "clean") {
         bottomRow += `<span class="text-emerald-600 dark:text-emerald-400 font-medium">Passed &check;</span>`;
       } else if (st === "failed") {
-        const errSnippet = ae.error ? (ae.error.split("\n")[0].substring(0, 32) + (ae.error.length > 32 ? "..." : "")) : "Error";
-        bottomRow += `<span class="text-rose-600 dark:text-rose-400 font-medium text-xs truncate max-w-[120px]" title="${escapeHtml(ae.error || 'Agent execution failed')}">${escapeHtml(errSnippet)}</span>`;
+        const errorMsg = ae.error || "Agent execution failed with an unspecified error.";
+        bottomRow += `
+          <button
+            type="button"
+            class="status-message-btn scorecard-msg-btn"
+            data-agent-name="${escapeHtml(ae.name || '')}"
+            data-discipline-name="${escapeHtml(title)}"
+            data-agent-status="${escapeHtml(ae.status || 'failed')}"
+            data-agent-duration="${escapeHtml(durationStr)}"
+            data-status-message="${escapeHtml(errorMsg)}"
+            title="Click to view full error message"
+            aria-label="View error message for ${escapeHtml(ae.name || '')}"
+          >
+            <span class="status-message-icon" aria-hidden="true">⚠</span>
+            <span>View Error</span>
+          </button>
+        `;
       } else {
         bottomRow += `<span class="opacity-75">Out of scope</span>`;
       }
@@ -1174,16 +1191,59 @@
       const barColorClass = isOutlier ? "duration-bar-outlier" : "duration-bar-normal";
 
       let statusBadge = "";
-      if (st === "clean") {
-        statusBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">Clean</span>`;
+      const durLabel = ae.duration_seconds != null ? `${ae.duration_seconds.toFixed(2)}s` : "";
+      if (st === "failed") {
+        const errorMsg = ae.error || "Agent execution failed with an unspecified error.";
+        statusBadge = `
+          <div class="status-cell-wrapper">
+            <span class="status-pill status-failed">Failed</span>
+            <button
+              type="button"
+              class="status-message-btn"
+              data-agent-name="${escapeHtml(ae.name || '')}"
+              data-discipline-name="${escapeHtml(title)}"
+              data-agent-status="${escapeHtml(ae.status || 'failed')}"
+              data-agent-duration="${escapeHtml(durLabel)}"
+              data-status-message="${escapeHtml(errorMsg)}"
+              title="Click to view full error message"
+              aria-label="View error message for ${escapeHtml(ae.name || '')}"
+            >
+              <span class="status-message-icon" aria-hidden="true">💬</span>
+              <span>Message</span>
+            </button>
+          </div>
+        `;
+      } else if (ae.error) {
+        const baseBadge = st === "clean"
+          ? `<span class="status-pill status-clean">Clean</span>`
+          : st === "findings"
+          ? `<span class="status-pill status-findings">Findings</span>`
+          : `<span class="status-pill status-skipped">Skipped</span>`;
+        statusBadge = `
+          <div class="status-cell-wrapper">
+            ${baseBadge}
+            <button
+              type="button"
+              class="status-message-btn"
+              data-agent-name="${escapeHtml(ae.name || '')}"
+              data-discipline-name="${escapeHtml(title)}"
+              data-agent-status="${escapeHtml(ae.status || '')}"
+              data-agent-duration="${escapeHtml(durLabel)}"
+              data-status-message="${escapeHtml(ae.error)}"
+              title="Click to view full error message"
+              aria-label="View error message for ${escapeHtml(ae.name || '')}"
+            >
+              <span class="status-message-icon" aria-hidden="true">💬</span>
+              <span>Message</span>
+            </button>
+          </div>
+        `;
+      } else if (st === "clean") {
+        statusBadge = `<span class="status-pill status-clean">Clean</span>`;
       } else if (st === "findings") {
-        statusBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">Findings</span>`;
-      } else if (st === "failed") {
-        const errTitle = ae.error ? ` title="${escapeHtml(ae.error)}"` : "";
-        const errSnippet = ae.error ? `<div class="text-[10px] text-rose-500 font-mono truncate max-w-[140px]" title="${escapeHtml(ae.error)}">${escapeHtml(ae.error.split("\n")[0])}</div>` : "";
-        statusBadge = `<div class="flex flex-col"><span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 cursor-help"${errTitle}>Failed</span>${errSnippet}</div>`;
+        statusBadge = `<span class="status-pill status-findings">Findings</span>`;
       } else {
-        statusBadge = `<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500">Skipped</span>`;
+        statusBadge = `<span class="status-pill status-skipped">Skipped</span>`;
       }
 
       tr.innerHTML = `
@@ -3083,7 +3143,141 @@
     }
   }
 
+  function formatErrorMessage(rawMessage) {
+    if (!rawMessage) return "No message details reported.";
+    try {
+      const parsed = JSON.parse(rawMessage);
+      return JSON.stringify(parsed, null, 2);
+    } catch {
+      return rawMessage;
+    }
+  }
+
+  function openStatusModal(agentName, disciplineName, status, duration, message) {
+    const modal = document.getElementById("status-message-modal");
+    if (!modal) return;
+
+    const modalBadge = document.getElementById("status-modal-badge");
+    const modalTitle = document.getElementById("status-modal-title");
+    const modalSubtitle = document.getElementById("status-modal-subtitle");
+    const modalTiming = document.getElementById("status-modal-timing");
+    const modalMessage = document.getElementById("status-modal-message");
+
+    const st = (status || "FAILED").toUpperCase();
+    if (modalBadge) {
+      modalBadge.textContent = st;
+      modalBadge.className = `status-modal-badge status-badge-${(status || "failed").toLowerCase()}`;
+    }
+
+    if (modalTitle) {
+      modalTitle.textContent = "Agent Execution Message";
+    }
+
+    const disc = disciplineName || formatAgentTitle(agentName);
+    const subtitleParts = [disc];
+    if (agentName) subtitleParts.push(agentName);
+    if (duration) subtitleParts.push(duration);
+    if (modalSubtitle) {
+      modalSubtitle.textContent = subtitleParts.join(" · ");
+    }
+
+    if (modalTiming) {
+      modalTiming.textContent = duration ? `Failed after ${duration}` : "";
+    }
+
+    if (modalMessage) {
+      modalMessage.textContent = formatErrorMessage(message);
+    }
+
+    modal.classList.remove("hidden");
+  }
+
+  function closeStatusModal() {
+    const modal = document.getElementById("status-message-modal");
+    if (modal) {
+      modal.classList.add("hidden");
+    }
+  }
+
+  async function copyStatusMessage() {
+    const modalMessage = document.getElementById("status-modal-message");
+    const copyBtn = document.getElementById("status-modal-copy-btn");
+    const copyText = copyBtn ? copyBtn.querySelector(".status-copy-text") : null;
+    if (!modalMessage) return;
+
+    const textToCopy = modalMessage.textContent || "";
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      if (copyText) {
+        const originalText = copyText.textContent;
+        copyText.textContent = "Copied!";
+        if (copyBtn) copyBtn.classList.add("copied");
+        setTimeout(() => {
+          copyText.textContent = originalText;
+          if (copyBtn) copyBtn.classList.remove("copied");
+        }, 2000);
+      }
+    } catch (err) {
+      const ta = document.createElement("textarea");
+      ta.value = textToCopy;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        if (copyText) {
+          const originalText = copyText.textContent;
+          copyText.textContent = "Copied!";
+          if (copyBtn) copyBtn.classList.add("copied");
+          setTimeout(() => {
+            copyText.textContent = originalText;
+            if (copyBtn) copyBtn.classList.remove("copied");
+          }, 2000);
+        }
+      } catch (e) {
+        console.error("Copy failed", e);
+      }
+      document.body.removeChild(ta);
+    }
+  }
+
   document.addEventListener("click", async (event) => {
+    const statusBtn = event.target.closest(".status-message-btn");
+    if (statusBtn) {
+      event.preventDefault();
+      event.stopPropagation();
+      const agentName = statusBtn.getAttribute("data-agent-name") || "";
+      const disciplineName = statusBtn.getAttribute("data-discipline-name") || "";
+      const status = statusBtn.getAttribute("data-agent-status") || "failed";
+      const duration = statusBtn.getAttribute("data-agent-duration") || "";
+      const message = statusBtn.getAttribute("data-status-message") || "";
+      openStatusModal(agentName, disciplineName, status, duration, message);
+      return;
+    }
+
+    const statusCloseBtn = event.target.closest("#status-modal-close-btn, #status-modal-dismiss-btn");
+    if (statusCloseBtn) {
+      event.preventDefault();
+      closeStatusModal();
+      return;
+    }
+
+    const statusCopyBtn = event.target.closest("#status-modal-copy-btn");
+    if (statusCopyBtn) {
+      event.preventDefault();
+      copyStatusMessage();
+      return;
+    }
+
+    const statusModal = document.getElementById("status-message-modal");
+    if (statusModal && !statusModal.classList.contains("hidden")) {
+      const card = statusModal.querySelector(".status-modal-card");
+      if (card && !card.contains(event.target)) {
+        closeStatusModal();
+      }
+    }
+
     const btn = event.target.closest(".section-info-btn");
     if (btn) {
       event.preventDefault();
@@ -3116,6 +3310,7 @@
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       closeDocModal();
+      closeStatusModal();
     }
   });
 

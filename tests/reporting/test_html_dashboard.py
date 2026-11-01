@@ -1181,16 +1181,17 @@ def test_persist_hiring_signals_dashboard_contract(
     assert json_file1.name == "hiring-signals-app_hiring-signals_report_24102026_165314.json"
     assert json_file1.exists()
 
-    # Verify dedicated UI files and portfolio_manifest.json created
+    # Verify dedicated UI files and hiring-signals_manifest.json created
     html_file = target_dir1 / "hiring-signals-report.html"
     css_file = target_dir1 / "portfolio.css"
     js_file = target_dir1 / "portfolio.js"
-    manifest_file = target_dir1 / "portfolio_manifest.json"
+    manifest_file = target_dir1 / "hiring-signals_manifest.json"
 
     assert html_file.exists()
     assert css_file.exists()
     assert js_file.exists()
     assert manifest_file.exists()
+    assert not (target_dir1 / "portfolio_manifest.json").exists()
 
     # Standard review files MUST NOT be created
     assert not (target_dir1 / "report.html").exists()
@@ -1198,7 +1199,7 @@ def test_persist_hiring_signals_dashboard_contract(
     assert not (target_dir1 / "main.js").exists()
     assert not (target_dir1 / "manifest.json").exists()
 
-    # Check portfolio_manifest.json contents
+    # Check hiring-signals_manifest.json contents
     p_manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
     assert p_manifest["project_name"] == "hiring-signals-app"
     assert p_manifest["latest"] == json_file1.name
@@ -1494,6 +1495,7 @@ def test_refresh_all_dashboards_ui_refreshes_all_projects(tmp_path: Path) -> Non
     assert (p2 / "docs.json").is_file()
     assert (p1 / "report.html").is_file()
     assert (p2 / "hiring-signals-report.html").is_file()
+    assert (p2 / "hiring-signals_manifest.json").is_file()
 
 
 def test_all_doc_keys_in_html_dashboards_match_docs_json() -> None:
@@ -1677,3 +1679,86 @@ def test_ui_polish_collapse_toggle_and_explorer_toolbar() -> None:
     # 3. View Switcher theme blue active state
     assert ".view-mode-btn.active" in style_css
     assert "linear-gradient(135deg, #2563eb, #3b82f6)" in style_css
+
+
+def test_hiring_signals_manifest_generation_and_server_fallback(tmp_path: Path) -> None:
+    """Verify hiring-signals_manifest.json generation, server serving, and fallback."""
+    project_dir = tmp_path / "hiring_server_test"
+    project_dir.mkdir(parents=True)
+    report_file = project_dir / "hiring_server_test_hiring-signals_report_24102026_120000.json"
+    report_file.write_text(json.dumps({"repository": "hiring_server_test"}), encoding="utf-8")
+
+    from erb.reporting.html_dashboard import update_hiring_signals_manifest
+
+    manifest_path = update_hiring_signals_manifest(
+        directory=project_dir,
+        project_name="hiring_server_test",
+        project_types=["python"],
+    )
+    assert manifest_path.name == "hiring-signals_manifest.json"
+    assert manifest_path.is_file()
+    assert not (project_dir / "portfolio_manifest.json").exists()
+
+    server, port = run_dashboard_server(project_dir, port=0, open_browser=False, block=False)
+    base_url = f"http://127.0.0.1:{port}"
+    try:
+        # 1. Fetch direct hiring-signals_manifest.json
+        with urllib.request.urlopen(f"{base_url}/hiring-signals_manifest.json") as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode("utf-8"))
+            assert data["project_name"] == "hiring_server_test"
+
+        # 2. Fetch /portfolio_manifest.json fallback when only hiring-signals_manifest.json exists
+        with urllib.request.urlopen(f"{base_url}/portfolio_manifest.json") as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode("utf-8"))
+            assert data["project_name"] == "hiring_server_test"
+
+        # 3. Fetch /api/hiring-signals-reports endpoint
+        with urllib.request.urlopen(f"{base_url}/api/hiring-signals-reports") as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode("utf-8"))
+            assert data["project_name"] == "hiring_server_test"
+            assert len(data["reports"]) == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_failed_agent_status_message_button_and_modal() -> None:
+    """Verify failed agent errors render compact status-message-btn and popup modal."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
+    main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+
+    # 1. HTML Modal structure
+    assert 'id="status-message-modal"' in report_html
+    assert 'id="status-modal-badge"' in report_html
+    assert 'id="status-modal-title"' in report_html
+    assert 'id="status-modal-subtitle"' in report_html
+    assert 'id="status-modal-message"' in report_html
+    assert 'id="status-modal-copy-btn"' in report_html
+    assert 'id="status-modal-close-btn"' in report_html
+    assert 'id="status-modal-dismiss-btn"' in report_html
+
+    # 2. main.js button rendering & event delegation
+    assert "status-message-btn" in main_js
+    assert "status-cell-wrapper" in main_js
+    assert "scorecard-msg-btn" in main_js
+    assert "data-status-message" in main_js
+    assert "openStatusModal" in main_js
+    assert "closeStatusModal" in main_js
+    assert "copyStatusMessage" in main_js
+
+    # 3. style.css layout guards and modal styling
+    assert ".status-cell-wrapper" in style_css
+    assert ".status-message-btn" in style_css
+    assert ".scorecard-msg-btn" in style_css
+    assert ".status-modal-pre" in style_css
+    assert ".status-modal-card" in style_css
+    assert "#status-message-modal" in style_css
+    assert "#telemetry-table-wrapper" in style_css
+
+

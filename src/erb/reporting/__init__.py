@@ -18,6 +18,7 @@ from erb.reporting.html_dashboard import (
     refresh_portfolio_dashboard_ui,
     scan_hiring_signals_reports_dir,
     scan_reports_dir,
+    update_hiring_signals_manifest,
     update_portfolio_manifest,
 )
 from erb.reporting.models import (
@@ -66,6 +67,7 @@ __all__ = [
     "scan_hiring_signals_reports_dir",
     "scan_reports_dir",
     "serve_project_dashboard",
+    "update_hiring_signals_manifest",
     "update_portfolio_manifest",
     "_ensure_project_docs_json",
 ]

@@ -184,7 +184,7 @@
       "what_it_is": "Top navigation controls for switching between single-run inspection and cross-run synthesis, plus Markdown and PDF exports.",
       "what_it_represents": [
         "Individual Report mode displays a single <project>_hiring-signals_report_<ddmmyyyy_hhmmss>.json run.",
-        "Consolidated (All Reports) mode fetches every historical run in portfolio_manifest.json, merges near-duplicate signals across runs, combines code evidence, and computes 'Verified in X / Y reports' consistency badges."
+        "Consolidated (All Reports) mode fetches every historical run in hiring-signals_manifest.json, merges near-duplicate signals across runs, combines code evidence, and computes 'Verified in X / Y reports' consistency badges."
       ],
       "what_it_does": [
         "Allows hiring panels to evaluate either a specific snapshot or cumulative evidence across all historical runs.",

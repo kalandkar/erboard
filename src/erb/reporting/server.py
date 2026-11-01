@@ -47,6 +47,20 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_docs_json()
             return
 
+        if path in ("/portfolio_manifest.json", "/portfolio_manifest.json/"):
+            dir_path = Path(self.directory) if self.directory else Path.cwd()
+            if not (dir_path / "portfolio_manifest.json").is_file() and (
+                dir_path / "hiring-signals_manifest.json"
+            ).is_file():
+                self.path = "/hiring-signals_manifest.json"
+
+        if path in ("/hiring-signals_manifest.json", "/hiring-signals_manifest.json/"):
+            dir_path = Path(self.directory) if self.directory else Path.cwd()
+            if not (dir_path / "hiring-signals_manifest.json").is_file() and (
+                dir_path / "portfolio_manifest.json"
+            ).is_file():
+                self.path = "/portfolio_manifest.json"
+
         if path == "/":
             dir_path = Path(self.directory) if self.directory else Path.cwd()
             if hasattr(self, "entry_page") and self.entry_page:
@@ -90,7 +104,9 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
     def send_api_hiring_signals_reports(self) -> None:
         """Serve dynamic list of available hiring-signals JSON reports."""
         dir_path = Path(self.directory) if self.directory else Path.cwd()
-        manifest_file = dir_path / "portfolio_manifest.json"
+        manifest_file = dir_path / "hiring-signals_manifest.json"
+        if not manifest_file.is_file():
+            manifest_file = dir_path / "portfolio_manifest.json"
         if manifest_file.is_file():
             try:
                 data = json.loads(manifest_file.read_text(encoding="utf-8"))

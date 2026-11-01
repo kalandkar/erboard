@@ -683,6 +683,7 @@ def review(
 def _dir_has_reports(d: Path) -> bool:
     return d.is_dir() and (
         (d / "manifest.json").is_file()
+        or (d / "hiring-signals_manifest.json").is_file()
         or (d / "portfolio_manifest.json").is_file()
         or bool(list(d.glob("*_report_*.json")))
         or bool(list(d.glob("*_hiring-signals_report_*.json")))
@@ -1035,8 +1036,10 @@ def dashboard(
     _ensure_project_docs_json(target_dir, refresh_ui=refresh_ui)
 
     has_std = _dir_has_standard_reports(target_dir)
-    has_port = (target_dir / "portfolio_manifest.json").is_file() or bool(
-        list(target_dir.glob("*_hiring-signals_report_*.json"))
+    has_port = (
+        (target_dir / "hiring-signals_manifest.json").is_file()
+        or (target_dir / "portfolio_manifest.json").is_file()
+        or bool(list(target_dir.glob("*_hiring-signals_report_*.json")))
     )
 
     entry_page = "report.html"

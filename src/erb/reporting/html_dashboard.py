@@ -233,7 +233,10 @@ def list_available_projects(base_dir: Path | None = None) -> list[dict[str, Any]
         report_files = [
             f for f in item.glob("*_report_*.json") if "_hiring-signals_report_" not in f.name
         ]
-        has_port_manifest = (item / "portfolio_manifest.json").is_file()
+        has_port_manifest = (
+            (item / "hiring-signals_manifest.json").is_file()
+            or (item / "portfolio_manifest.json").is_file()
+        )
         portfolio_files = list(item.glob("*_hiring-signals_report_*.json"))
         if not (has_manifest or report_files or has_port_manifest or portfolio_files):
             continue
@@ -256,7 +259,10 @@ def list_available_projects(base_dir: Path | None = None) -> list[dict[str, Any]
 
         if not reports and has_port_manifest:
             try:
-                pdata = json.loads((item / "portfolio_manifest.json").read_text(encoding="utf-8"))
+                p_path = item / "hiring-signals_manifest.json"
+                if not p_path.is_file():
+                    p_path = item / "portfolio_manifest.json"
+                pdata = json.loads(p_path.read_text(encoding="utf-8"))
                 reports = pdata.get("reports", [])
                 project_name = pdata.get("project_name", item.name)
             except Exception:
@@ -473,9 +479,11 @@ def scan_hiring_signals_reports_dir(
 
     latest = cleaned_reports[0]["filename"] if cleaned_reports else None
 
-    # Try reading project types from portfolio manifest or standard manifest
+    # Try reading project types from hiring signals manifest or standard manifest
     if not types and resolved_dir.is_dir():
-        port_manifest = resolved_dir / "portfolio_manifest.json"
+        port_manifest = resolved_dir / "hiring-signals_manifest.json"
+        if not port_manifest.is_file():
+            port_manifest = resolved_dir / "portfolio_manifest.json"
         if port_manifest.is_file():
             try:
                 m_data = json.loads(port_manifest.read_text(encoding="utf-8"))
@@ -502,20 +510,39 @@ def scan_hiring_signals_reports_dir(
     }
 
 
-def update_portfolio_manifest(
+def update_hiring_signals_manifest(
     directory: Path,
     project_name: str,
     project_types: list[str],
 ) -> Path:
-    """Generate or update portfolio_manifest.json in the project report directory."""
+    """Generate or update hiring-signals_manifest.json in the project report directory."""
     manifest_data = scan_hiring_signals_reports_dir(
         directory=directory,
         project_name=project_name,
         project_types=project_types,
     )
-    manifest_path = directory / "portfolio_manifest.json"
+    manifest_path = directory / "hiring-signals_manifest.json"
     manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+    legacy_manifest = directory / "portfolio_manifest.json"
+    if legacy_manifest.is_file():
+        try:
+            legacy_manifest.unlink()
+        except OSError:
+            pass
     return manifest_path
+
+
+def update_portfolio_manifest(
+    directory: Path,
+    project_name: str,
+    project_types: list[str],
+) -> Path:
+    """Backward-compatible alias for update_hiring_signals_manifest."""
+    return update_hiring_signals_manifest(
+        directory=directory,
+        project_name=project_name,
+        project_types=project_types,
+    )
 
 
 def generate_portfolio_css() -> str:
@@ -565,7 +592,7 @@ def refresh_portfolio_dashboard_ui(
     project_types: list[str] | None = None,
 ) -> tuple[Path, Path, Path, Path]:
     """Regenerate hiring-signals-report.html, portfolio.css, portfolio.js, docs.json,
-    and portfolio_manifest.json.
+    and hiring-signals_manifest.json.
     """
     resolved_dir = Path(directory)
     resolved_dir.mkdir(parents=True, exist_ok=True)
@@ -588,7 +615,7 @@ def refresh_portfolio_dashboard_ui(
     html_path = resolved_dir / "hiring-signals-report.html"
     css_path = resolved_dir / "portfolio.css"
     js_path = resolved_dir / "portfolio.js"
-    manifest_path = resolved_dir / "portfolio_manifest.json"
+    manifest_path = resolved_dir / "hiring-signals_manifest.json"
 
     html_path.write_text(
         generate_hiring_signals_html(project_name=pname, initial_report_json=initial_json),
@@ -597,6 +624,13 @@ def refresh_portfolio_dashboard_ui(
     css_path.write_text(generate_portfolio_css(), encoding="utf-8")
     js_path.write_text(generate_portfolio_js(), encoding="utf-8")
     manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+
+    legacy_manifest = resolved_dir / "portfolio_manifest.json"
+    if legacy_manifest.is_file():
+        try:
+            legacy_manifest.unlink()
+        except OSError:
+            pass
 
     return html_path, css_path, js_path, manifest_path
 
@@ -629,6 +663,7 @@ def refresh_dashboard_ui(
     )
     has_port = (
         (resolved_dir / "hiring-signals-report.html").is_file()
+        or (resolved_dir / "hiring-signals_manifest.json").is_file()
         or (resolved_dir / "portfolio_manifest.json").is_file()
         or bool(list(resolved_dir.glob("*_hiring-signals_report_*.json")))
     )
@@ -699,7 +734,8 @@ def refresh_all_dashboards_ui(base_dir: Path | None = None) -> list[Path]:
             ])
         )
         has_port = (
-            (item / "portfolio_manifest.json").is_file()
+            (item / "hiring-signals_manifest.json").is_file()
+            or (item / "portfolio_manifest.json").is_file()
             or (item / "hiring-signals-report.html").is_file()
             or bool(list(item.glob("*_hiring-signals_report_*.json")))
         )
@@ -928,13 +964,13 @@ def persist_hiring_signals_dashboard(
     timestamp: datetime | None = None,
     refresh_ui: bool = False,
 ) -> tuple[Path | None, Path | None]:
-    """Persist dedicated hiring-signals JSON report, UI assets, and portfolio_manifest.json.
+    """Persist dedicated hiring-signals JSON report, UI assets, and hiring-signals_manifest.json.
 
     Contract:
     1. <project_name>_hiring-signals_report_<ddmmyyyy_hhmmss>.json written on EVERY run.
        If duplicate second occurs, appends sequence suffix (_2, etc.) to guarantee distinct file.
     2. hiring-signals-report.html, portfolio.css, portfolio.js created ONCE; refreshed on demand.
-    3. portfolio_manifest.json updated on every run, indexed newest-first.
+    3. hiring-signals_manifest.json updated on every run, indexed newest-first.
     4. Does NOT create or overwrite report.html, style.css, main.js, or manifest.json.
     5. Gracefully handles read-only filesystems returning (None, None).
     """
@@ -1052,8 +1088,8 @@ def persist_hiring_signals_dashboard(
             if should_refresh or not js_path.exists():
                 js_path.write_text(generate_portfolio_js(), encoding="utf-8")
 
-        # 3. Update portfolio_manifest.json
-        update_portfolio_manifest(
+        # 3. Update hiring-signals_manifest.json
+        update_hiring_signals_manifest(
             directory=target_dir,
             project_name=project_name,
             project_types=detected_types,

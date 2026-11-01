@@ -603,7 +603,7 @@ When running `--hiring-signals`, ERB writes dedicated files separate from the de
 | **Hiring UI** | `hiring-signals-report.html` | Stakeholder-friendly executive dashboard (100% offline, zero CDN). |
 | **UI Logic** | `portfolio.js` | Client-side search, filtering, and cross-run synthesis engine. |
 | **UI Styles** | `portfolio.css` | Light/Dark theme styles and print layout rules. |
-| **Portfolio Manifest** | `portfolio_manifest.json` | Index of all historical hiring signals evaluation runs sorted newest-first (kept separate from standard `manifest.json`). |
+| **Hiring Signals Manifest** | `hiring-signals_manifest.json` | Index of all historical hiring signals evaluation runs sorted newest-first (kept separate from standard `manifest.json`). |
 
 ### Stakeholder Dashboard Features
 
@@ -617,7 +617,7 @@ erb reports . --hiring-signals
 
 - **Dual View Modes**:
   - **Individual Report View**: Inspect any historical run via the report selector dropdown.
-  - **Consolidated (All Reports) View**: Fetches all runs listed in `portfolio_manifest.json`, merges signals, tracks occurrence counts across runs, and displays **"Verified in X / Y reports"** badges.
+  - **Consolidated (All Reports) View**: Fetches all runs listed in `hiring-signals_manifest.json`, merges signals, tracks occurrence counts across runs, and displays **"Verified in X / Y reports"** badges.
 - **Hero Scorecard & 4 KPI Cards**: Clickable filters for *Demonstrated Strengths* (emerald), *Potential Signals* (cyan/indigo), *Actionable Polish Gaps* (amber/rose), and *Unknowns* (slate).
 - **3 Stakeholder Perspective Lenses**:
   - 🎯 **Executive Brief**: High-level synthesis of candidate engineering maturity.
@@ -628,9 +628,9 @@ erb reports . --hiring-signals
   - **Copy Hiring Dossier (Markdown)**: Generates clean markdown formatted for recruitment panels and interview loops.
   - **Export as PDF**: Print-ready formatting with code evidence expanded.
 
-#### Refreshing the Reports Dropdown (`portfolio_manifest.json`)
+#### Refreshing the Reports Dropdown (`hiring-signals_manifest.json`)
 
-To regenerate and update the dropdown list in `portfolio_manifest.json` after manually adding a report file, run:
+To regenerate and update the dropdown list in `hiring-signals_manifest.json` after manually adding a report file, run:
 
 ```bash
 uv run erb dashboard <repository-or-project-name> --hiring-signals --refresh-ui
@@ -640,14 +640,14 @@ uv run erb reports <repository-or-project-name> --hiring-signals --refresh-ui
 
 **What this does**:
 - **Re-scans** your project directory (`~/.erb/reports/<project_name>/`) for all files matching `<project>_hiring-signals_report_<ddmmyyyy_hhmmss>.json`.
-- **Re-builds `portfolio_manifest.json`** sorted chronologically with the newest report as `latest`.
+- **Re-builds `hiring-signals_manifest.json`** sorted chronologically with the newest report as `latest`.
 - **Refreshes the UI assets** (`hiring-signals-report.html`, `portfolio.js`, `portfolio.css`) and opens the dashboard with the updated dropdown.
 
 > [!TIP]
 > **Alternative (Automatic Dynamic Scan)**:
-> If your dashboard server is already running, you can simply delete `portfolio_manifest.json`:
+> If your dashboard server is already running, you can simply delete `hiring-signals_manifest.json`:
 > ```bash
-> rm ~/.erb/reports/<project_name>/portfolio_manifest.json
+> rm ~/.erb/reports/<project_name>/hiring-signals_manifest.json
 > ```
 > The server's `/api/hiring-signals-reports` endpoint automatically re-scans the directory dynamically on your next browser refresh.
 

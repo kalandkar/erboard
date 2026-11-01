@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{PROJECT_NAME}} - {{ARCHETYPE_TITLE}}</title>
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 
 <body class="min-h-screen flex flex-col font-sans antialiased">
@@ -543,7 +543,7 @@
               <th class="py-2.5 px-3">Agent / Discipline</th>
               <th class="py-2.5 px-3">Status</th>
               <th class="py-2.5 px-3 text-center">Findings</th>
-              <th class="py-2.5 px-3 min-w-[200px]">Duration</th>
+              <th class="py-2.5 px-3 min-w-[150px]">Duration</th>
               <th class="py-2.5 px-3 text-right">Input Tokens</th>
               <th class="py-2.5 px-3 text-right">Output Tokens</th>
               <th class="py-2.5 px-3 text-right">Total Tokens</th>
@@ -911,7 +911,38 @@
     </div>
   </div>
 
-  <script src="main.js?v=9"></script>
+  <!-- Agent Execution Status / Error Message Modal -->
+  <div id="status-message-modal" class="doc-modal-backdrop status-modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="status-modal-title">
+    <div class="doc-modal-card status-modal-card">
+      <div class="doc-modal-header status-modal-header">
+        <div>
+          <div class="flex items-center gap-2 mb-1">
+            <span id="status-modal-badge" class="status-modal-badge status-badge-failed">FAILED</span>
+            <span id="status-modal-timing" class="status-modal-timing text-xs font-mono text-slate-500 dark:text-slate-400"></span>
+          </div>
+          <h3 id="status-modal-title" class="doc-modal-title status-modal-title">Agent Execution Message</h3>
+          <p id="status-modal-subtitle" class="status-modal-subtitle text-xs text-slate-500 dark:text-slate-400 mt-0.5"></p>
+        </div>
+        <button type="button" id="status-modal-close-btn" class="doc-modal-close-btn" aria-label="Close modal">✕</button>
+      </div>
+      <div class="doc-modal-body status-modal-body">
+        <div class="status-modal-content">
+          <pre id="status-modal-message" class="status-modal-pre"></pre>
+        </div>
+      </div>
+      <div class="status-modal-footer">
+        <button type="button" id="status-modal-copy-btn" class="status-modal-action-btn status-modal-copy-btn">
+          <span class="status-copy-icon" aria-hidden="true">📋</span>
+          <span class="status-copy-text">Copy Error</span>
+        </button>
+        <button type="button" id="status-modal-dismiss-btn" class="status-modal-action-btn status-modal-dismiss-btn">
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="main.js?v=10"></script>
 </body>
 
 </html>
