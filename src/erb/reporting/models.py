@@ -432,6 +432,8 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
 
     # 3. Explicitly skipped agents
     for name in state.skipped_agents:
+        if name in ("hiring-signals", "portfolio-hiring"):
+            continue
         if name not in reports_by_name:
             reports_by_name[name] = AgentExecutionReport(
                 name=name,
@@ -447,8 +449,10 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
             if name not in ordered_names:
                 ordered_names.append(name)
 
-    # 4. Fill in all remaining default 25 disciplines
+    # 4. Fill in all remaining default disciplines (excluding hiring-signals when not executed)
     for default_name in DEFAULT_AGENT_NAMES:
+        if default_name in ("hiring-signals", "portfolio-hiring"):
+            continue
         if default_name not in reports_by_name:
             reports_by_name[default_name] = AgentExecutionReport(
                 name=default_name,
@@ -463,7 +467,18 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
             )
             ordered_names.append(default_name)
 
-    return [reports_by_name[name] for name in ordered_names]
+    # Only include hiring-signals if it actually ran in this execution
+    filtered_reports: list[AgentExecutionReport] = []
+    for name in ordered_names:
+        entry = reports_by_name[name]
+        if (
+            entry.name in ("hiring-signals", "portfolio-hiring")
+            and entry.status in ("skipped", "not_executed")
+        ):
+            continue
+        filtered_reports.append(entry)
+
+    return filtered_reports
 
 
 Severity = FindingSeverity

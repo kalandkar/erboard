@@ -17,8 +17,10 @@ from erb.reporting import (
     FinalReviewReport,
     ResolvedEvidence,
     ReviewStatistics,
+    _ensure_project_docs_json,
     persist_hiring_signals_dashboard,
     persist_html_dashboard,
+    refresh_all_dashboards_ui,
     refresh_dashboard_ui,
     run_dashboard_server,
     scan_reports_dir,
@@ -764,7 +766,7 @@ def test_persist_html_dashboard_includes_telemetry_and_repository_overview(
     # 2. Agent Execution Telemetry verification
     assert "agent_executions" in payload
     agent_execs = payload["agent_executions"]
-    assert len(agent_execs) >= 25
+    assert len(agent_execs) == 24
 
     sec_entry = next(ae for ae in agent_execs if ae["name"] == "security")
     assert sec_entry["status"] == "findings"
@@ -1354,3 +1356,324 @@ def test_signal_dimension_classification_guardrails():
         evidence_paths=["frontend/src/api/applicationKeys.ts"],
     )
     assert dim4 == "Engineering Craft"
+
+
+def test_docs_json_generated_and_refreshed_on_persist_html_dashboard(tmp_path: Path) -> None:
+    """Verify persist_html_dashboard creates docs.json, preserves on refresh_ui=False,
+    overwrites on refresh_ui=True, and recreates if missing.
+    """
+    report = _create_sample_report(repo_name="my-service")
+    review_cfg = resolve_review_config(repository=tmp_path)
+    base_dir = tmp_path / "reports"
+
+    target_dir, json_file = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_dir,
+        refresh_ui=False,
+    )
+    assert target_dir is not None
+    docs_path = target_dir / "docs.json"
+    assert docs_path.is_file()
+
+    payload = json.loads(docs_path.read_text(encoding="utf-8"))
+    assert "sections" in payload
+    assert "report_controls" in payload["sections"]
+    assert "findings_explorer" in payload["sections"]
+
+    # Preserve when refresh_ui=False
+    docs_path.write_text('{"custom": true, "sections": {}}', encoding="utf-8")
+    persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_dir,
+        refresh_ui=False,
+    )
+    assert json.loads(docs_path.read_text(encoding="utf-8")).get("custom") is True
+
+    # Overwrite when refresh_ui=True
+    persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_dir,
+        refresh_ui=True,
+    )
+    refreshed_payload = json.loads(docs_path.read_text(encoding="utf-8"))
+    assert "custom" not in refreshed_payload
+    assert "report_controls" in refreshed_payload["sections"]
+
+    # Auto-create if missing
+    docs_path.unlink()
+    assert not docs_path.exists()
+    persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_dir,
+        refresh_ui=False,
+    )
+    assert docs_path.is_file()
+
+
+def test_ensure_project_docs_json_helper(tmp_path: Path) -> None:
+    """Verify _ensure_project_docs_json creates and refreshes docs.json."""
+    docs = _ensure_project_docs_json(tmp_path)
+    assert docs.is_file()
+    docs.write_text('{"modified": true}', encoding="utf-8")
+    _ensure_project_docs_json(tmp_path, refresh_ui=False)
+    assert "modified" in docs.read_text(encoding="utf-8")
+    _ensure_project_docs_json(tmp_path, refresh_ui=True)
+    assert "sections" in docs.read_text(encoding="utf-8")
+
+
+def test_docs_json_generated_and_refreshed_on_persist_hiring_signals_dashboard(
+    tmp_path: Path,
+) -> None:
+    """Verify persist_hiring_signals_dashboard creates and refreshes docs.json."""
+    from erb.reporting.models import HiringSignalsReport
+
+    report = _create_sample_report(repo_name="my-hiring-service")
+    report.hiring_signals = HiringSignalsReport(
+        signals=[],
+        executive_summary="Executive summary test",
+        recruiter_lens="Recruiter test",
+        engineer_lens="Engineer test",
+    )
+    review_cfg = resolve_review_config(repository=tmp_path, include_hiring_signals=True)
+    base_dir = tmp_path / "reports"
+
+    target_dir, json_file = persist_hiring_signals_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_dir,
+        refresh_ui=False,
+    )
+    assert target_dir is not None
+    docs_path = target_dir / "docs.json"
+    assert docs_path.is_file()
+
+    # Preserve when refresh_ui=False
+    docs_path.write_text('{"custom": true, "sections": {}}', encoding="utf-8")
+    persist_hiring_signals_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_dir,
+        refresh_ui=False,
+    )
+    assert json.loads(docs_path.read_text(encoding="utf-8")).get("custom") is True
+
+    # Overwrite when refresh_ui=True
+    persist_hiring_signals_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_dir,
+        refresh_ui=True,
+    )
+    refreshed = json.loads(docs_path.read_text(encoding="utf-8"))
+    assert "custom" not in refreshed
+    assert "hiring_signals_explorer" in refreshed["sections"]
+
+
+def test_refresh_all_dashboards_ui_refreshes_all_projects(tmp_path: Path) -> None:
+    """Verify refresh_all_dashboards_ui refreshes docs.json and templates across projects."""
+    p1 = tmp_path / "proj1"
+    p2 = tmp_path / "proj2"
+    p1.mkdir(parents=True)
+    p2.mkdir(parents=True)
+
+    (p1 / "manifest.json").write_text('{"project_name": "proj1", "reports": []}', encoding="utf-8")
+    (p2 / "portfolio_manifest.json").write_text(
+        '{"project_name": "proj2", "reports": []}', encoding="utf-8"
+    )
+
+    refreshed = refresh_all_dashboards_ui(base_dir=tmp_path)
+    assert len(refreshed) == 2
+    assert p1 in refreshed
+    assert p2 in refreshed
+
+    assert (p1 / "docs.json").is_file()
+    assert (p2 / "docs.json").is_file()
+    assert (p1 / "report.html").is_file()
+    assert (p2 / "hiring-signals-report.html").is_file()
+
+
+def test_all_doc_keys_in_html_dashboards_match_docs_json() -> None:
+    """Verify all data-doc-key attributes in HTML dashboards exist in docs.json."""
+    import re
+
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    docs_file = templates_dir / "docs.json"
+    assert docs_file.is_file()
+
+    docs_data = json.loads(docs_file.read_text(encoding="utf-8"))
+    sections = docs_data.get("sections", {})
+
+    report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
+    hiring_html = (templates_dir / "hiring-signals-report.html").read_text(encoding="utf-8")
+
+    key_regex = re.compile(r'data-doc-key="([^"]+)"')
+    report_keys = set(key_regex.findall(report_html))
+    hiring_keys = set(key_regex.findall(hiring_html))
+
+    # Check that expected per-card and section keys are found
+    expected_report_keys = {
+        "report_controls",
+        "repository_fingerprint",
+        "kpi_findings_ratio",
+        "kpi_severity_breakdown",
+        "kpi_priority_distribution",
+        "kpi_review_telemetry",
+        "delta_comparator",
+        "executive_summary",
+        "discipline_scorecard",
+        "architectural_themes",
+        "execution_telemetry",
+        "findings_explorer",
+    }
+    expected_hiring_keys = {
+        "hiring_view_controls",
+        "hiring_hero_scorecard",
+        "stakeholder_lenses",
+        "lens_executive_brief",
+        "lens_recruiter_manager",
+        "lens_senior_architect",
+        "dimension_matrix",
+        "hiring_signals_explorer",
+    }
+
+    assert expected_report_keys.issubset(report_keys)
+    assert expected_hiring_keys.issubset(hiring_keys)
+    assert "kpi_telemetry_strip" in sections
+
+    for k in report_keys.union(hiring_keys):
+        assert k in sections, f"Doc key '{k}' found in HTML but missing in docs.json['sections']"
+        section_doc = sections[k]
+        assert "title" in section_doc
+        assert "what_it_is" in section_doc
+        assert isinstance(section_doc.get("what_it_represents"), list)
+        assert len(section_doc["what_it_represents"]) > 0
+        assert isinstance(section_doc.get("what_it_does"), list)
+        assert len(section_doc["what_it_does"]) > 0
+
+
+def test_media_print_hides_section_info_btn_and_doc_modal() -> None:
+    """Verify both style.css and portfolio.css hide .section-info-btn in @media print."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+    port_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
+
+    for css in (style_css, port_css):
+        assert "@media print" in css
+        print_idx = css.index("@media print")
+        print_section = css[print_idx:]
+        assert ".section-info-btn" in print_section
+        assert "#section-doc-modal" in print_section
+        assert "display: none !important" in print_section
+
+
+def test_dashboard_server_serves_docs_json(tmp_path: Path) -> None:
+    """Verify DashboardRequestHandler serves GET /docs.json with HTTP 200 and application/json."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    docs_content = (templates_dir / "docs.json").read_text(encoding="utf-8")
+    (tmp_path / "docs.json").write_text(docs_content, encoding="utf-8")
+
+    server, port = run_dashboard_server(tmp_path, port=0, open_browser=False, block=False)
+    try:
+        url = f"http://127.0.0.1:{port}/docs.json"
+        req = urllib.request.Request(url)
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            assert resp.status == 200
+            content_type = resp.headers.get("Content-Type", "")
+            assert "application/json" in content_type
+            body = resp.read().decode("utf-8")
+            data = json.loads(body)
+            assert "sections" in data
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_build_agent_execution_reports_omits_hiring_signals_when_not_run() -> None:
+    """Verify build_agent_execution_reports omits hiring-signals when not executed."""
+    from erb.reporting.models import build_agent_execution_reports
+
+    state = ReviewState()
+    reports = build_agent_execution_reports(state)
+    names = [r.name for r in reports]
+    assert "hiring-signals" not in names
+    assert "portfolio-hiring" not in names
+    assert len(reports) == 24
+
+
+def test_build_agent_execution_reports_includes_hiring_signals_when_run() -> None:
+    """Verify build_agent_execution_reports includes hiring-signals when executed."""
+    from erb.reporting.models import build_agent_execution_reports
+    from erb.review.execution import AgentExecution
+
+    state = ReviewState(
+        execution=ReviewExecution(
+            repository_name="test",
+            repository_path="/tmp/test",
+            provider="gemini",
+            model="gemini-2.5-flash",
+            started_at=datetime.now(UTC),
+            completed_at=datetime.now(UTC),
+            duration_ms=1000.0,
+            status=AgentExecutionStatus.COMPLETED,
+            agents=[
+                AgentExecution(
+                    agent_name="hiring-signals",
+                    status=AgentExecutionStatus.COMPLETED,
+                    finding_count=0,
+                    duration_ms=500.0,
+                ),
+            ],
+        )
+    )
+    reports = build_agent_execution_reports(state)
+    names = [r.name for r in reports]
+    assert "hiring-signals" in names
+    assert len(reports) == 25
+
+
+def test_scorecard_styling_and_client_side_filter() -> None:
+    """Verify main.js filters skipped hiring-signals and style.css is compact."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+
+    assert "hiring-signals" in main_js
+    assert "portfolio-hiring" in main_js
+    assert "padding: 0.625rem 0.875rem;" in style_css
+    assert "gap: 0.3125rem;" in style_css
+
+
+def test_ui_polish_collapse_toggle_and_explorer_toolbar() -> None:
+    """Verify themed collapse button with chevron icon and 2-row Findings Explorer toolbar."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
+    main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+
+    # 1. Telemetry collapse button
+    assert 'class="collapse-toggle-btn' in report_html
+    assert 'class="collapse-toggle-icon"' in report_html
+    assert 'class="collapse-toggle-label"' in report_html
+    assert ".collapse-toggle-btn" in style_css
+    assert "aria-expanded" in main_js
+
+    # 2. Findings Explorer 2-Row Toolbar
+    assert "findings-explorer-header" in report_html
+    assert "findings-toolbar-row1" in report_html
+    assert "findings-toolbar-row2" in report_html
+    assert "view-switcher-label" in report_html
+    assert "Filter By:" in report_html
+    assert "view-mode-switcher" in report_html
+
+    # 3. View Switcher theme blue active state
+    assert ".view-mode-btn.active" in style_css
+    assert "linear-gradient(135deg, #2563eb, #3b82f6)" in style_css

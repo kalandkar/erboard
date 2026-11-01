@@ -1,0 +1,287 @@
+{
+  "version": "1.0",
+  "sections": {
+    "report_controls": {
+      "title": "Historical Runs, Delta Comparison & Quality Gate",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "The top control bar governing active report selection, historical baseline diffing, and CI/CD quality gate status.",
+      "what_it_represents": [
+        "Lists all timestamped <project>_report_<ddmmyyyy_hhmmss>.json runs from manifest.json.",
+        "Displays whether the run passed or failed the --fail-on severity threshold and tracks run-over-run changes."
+      ],
+      "what_it_does": [
+        "Lets you switch between historical runs instantaneously and select a baseline run in 'Compare with' to compute client-side diffs (+ New, - Resolved, = Unchanged).",
+        "Allows toggling Dark/Light theme and exporting the report as a print-ready PDF."
+      ]
+    },
+    "repository_fingerprint": {
+      "title": "System & Git Fingerprint",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "A static intelligence snapshot of the repository's architecture, technology stack, and verification posture captured by RepositoryAnalyzer.",
+      "what_it_represents": [
+        "Displays detected application archetypes (cli, service, worker, frontend, library, tooling) and Git branch/commit SHA with working-tree state.",
+        "Highlights primary languages, frameworks, package manager & lockfile integrity (Verified vs. No Lockfile), test file count, and CI/infrastructure file count."
+      ],
+      "what_it_does": [
+        "Grounds the review in concrete repository facts and explains why the --profile auto selector chose specific specialist agents for this project.",
+        "Provides reviewers and auditors with an immediate view of codebase scale and architectural boundaries."
+      ]
+    },
+    "kpi_telemetry_strip": {
+      "title": "KPI & Priority Distribution Strip",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "High-level quantitative summary of findings, severities, derived priorities, and execution cost.",
+      "what_it_represents": [
+        "Shows Consolidated Findings (after synthesis deduplication) vs. Raw Specialist Findings, alongside Severity counts (CRITICAL, HIGH, MEDIUM, LOW, INFO).",
+        "Presents objective Priority counts (P0–P3) deterministically derived from Severity × Confidence, total agents executed, wall-clock duration, and prompt/completion token usage."
+      ],
+      "what_it_does": [
+        "Gives engineering leads an immediate health and cost readout of the review run.",
+        "Allows clicking on severity and priority cards to filter the Findings Explorer below."
+      ]
+    },
+    "kpi_findings_ratio": {
+      "title": "Findings Ratio & Synthesis Deduplication",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "Summary of synthesized, actionable engineering findings versus raw specialist agent outputs.",
+      "what_it_represents": [
+        "Consolidated Findings: Final count of unique engineering issues after the Synthesis Agent merges overlapping reports across specialists.",
+        "Raw Findings & Noise Filtered (%): Total raw findings emitted across all executed agents before deduplication, and the percentage of duplicate/overlapping noise eliminated during synthesis.",
+        "Confidence, Domains, Themes & Actionable: Mean calibration certainty across findings, number of distinct engineering categories impacted, number of cross-cutting root-cause themes, and total actionable items requiring remediation."
+      ],
+      "what_it_does": [
+        "Shows at a glance both the overall defect volume of the repository and how effectively multi-agent synthesis consolidated overlapping specialist observations into a clean backlog.",
+        "Provides technical leads with an executive health overview of synthesis deduplication efficiency."
+      ]
+    },
+    "kpi_severity_breakdown": {
+      "title": "Severity Breakdown (Impact Rating)",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "Distribution of consolidated findings across ERB's 5 engineering impact severities (CRITICAL, HIGH, MEDIUM, LOW, INFO), accompanied by a proportional visual distribution bar.",
+      "what_it_represents": [
+        "CRIT (critical): Immediate production outage risk, exploitable security vulnerability, data loss, or severe corruption.",
+        "HIGH (high): Major architectural flaw, unhandled failure mode, missing timeout/retry boundary, or critical test gap that can degrade production reliability.",
+        "MED (medium): Meaningful technical debt, missing edge-case validation, observability gap, or maintainability risk.",
+        "LOW (low): Minor code smell, local readability issue, typing polish, or non-urgent improvement.",
+        "INFO (info): Informational observation or non-blocking best-practice note."
+      ],
+      "what_it_does": [
+        "Helps engineering teams gauge the blast radius of discovered issues and directly feeds into the --fail-on <severity> CI/CD quality gate evaluation.",
+        "Clicking any severity card filters the Findings Explorer below to inspect issues of that specific impact level."
+      ]
+    },
+    "kpi_priority_distribution": {
+      "title": "Priority Distribution (P0–P3 Urgency Matrix)",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "Objective remediation urgency breakdown (P0 through P3) deterministically calculated by combining each finding's Severity (impact) with its Calibrated Confidence (0.0–1.0 evidence strength).",
+      "what_it_represents": [
+        "P0 (Blocker — Immediate Fix Required): CRITICAL severity with high confidence (>= 0.80). Must be resolved before release or merge.",
+        "P1 (Urgent — Address in Current Sprint): CRITICAL with moderate confidence (0.50–0.79) or HIGH with high confidence (>= 0.80).",
+        "P2 (Normal — Standard Remediation): CRITICAL (< 0.50 confidence), HIGH (0.50–0.79 confidence), or MEDIUM (>= 0.80 confidence).",
+        "P3 (Backlog — Low Urgency or Polish): All LOW and INFO findings, plus lower-confidence MEDIUM/HIGH observations."
+      ],
+      "what_it_does": [
+        "Prevents low-confidence guesses from causing false-alarm fire drills and gives tech leads a deterministic sprint-planning queue (P0 first, then P1, P2, P3).",
+        "Clicking any priority card filters the Findings Explorer directly to that urgency tier."
+      ]
+    },
+    "kpi_review_telemetry": {
+      "title": "Review Execution & Token Telemetry",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "Runtime execution metrics, LLM token consumption, and throughput summary for the active review run.",
+      "what_it_represents": [
+        "Agents & Duration: Number of specialist review agents executed in the plan and total wall-clock execution duration in seconds.",
+        "Input Tokens & Output Tokens: Total prompt tokens sent to the LLM (repository evidence + specialist instructions) and structured JSON completion tokens generated.",
+        "Total, Engine, Profile & Speed: Combined token footprint, active LLM provider/model engine (e.g., gemini, openrouter, ollama), resolved execution profile (auto, full, quality), and effective token throughput (tok/s)."
+      ],
+      "what_it_does": [
+        "Provides complete cost, latency, and configuration auditability for local runs and CI pipelines.",
+        "Enables benchmarking agent execution efficiency and identifying token-heavy evaluation steps."
+      ]
+    },
+    "delta_comparator": {
+      "title": "Run-over-Run Delta Comparison Banner",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "Differential triage summary comparing the active report against a selected historical baseline run.",
+      "what_it_represents": [
+        "Matches findings across runs using deterministic fingerprints (category::normalized_title::primary_path) to classify issues into + New Issues, = Unchanged, and ✓ Resolved Since Baseline.",
+        "Displays delta metrics for total findings, critical/high count, duration, and LLM token consumption."
+      ],
+      "what_it_does": [
+        "Clicking any delta pill filters the Findings Explorer below to inspect newly introduced regressions or verify bugs fixed since the baseline run.",
+        "Enables continuous review verification in developer workflows and pull requests."
+      ]
+    },
+    "executive_summary": {
+      "title": "Executive Summary",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "High-level narrative synthesis of the repository's engineering posture produced by the Synthesis Agent.",
+      "what_it_represents": [
+        "Summarizes the most critical architectural, reliability, security, and production-readiness risks across all executed specialist agents.",
+        "Highlights key positive findings and core system characteristics."
+      ],
+      "what_it_does": [
+        "Provides a quick 30-second briefing for tech leads, engineering managers, and reviewers before diving into individual findings.",
+        "Frames high-priority remediation goals for engineering sprint planning."
+      ]
+    },
+    "discipline_scorecard": {
+      "title": "24-Discipline Coverage & Health Scorecard",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "Complete audit matrix showing the execution outcome of every engineering review discipline in ERB.",
+      "what_it_represents": [
+        "Groups agents into Verified Clean ✓ (0 findings—proving the domain was actively audited and passed), With Findings ! (1 or more issues identified), and Skipped / Out of Scope — (excluded by profile or application context).",
+        "Displays execution status, finding counts, and domain categories for each specialist agent."
+      ],
+      "what_it_does": [
+        "Clicking any discipline card with findings filters the Findings Explorer directly to that specialist agent's domain.",
+        "Filter tabs allow isolating clean disciplines, affected disciplines, or all 24 review areas."
+      ]
+    },
+    "architectural_themes": {
+      "title": "Cross-Cutting Architectural Themes",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "Systemic root-cause patterns synthesized when multiple findings across one or more agents point to a shared architectural gap.",
+      "what_it_represents": [
+        "Each theme card groups related consolidated finding IDs (e.g., rel:1, obs:2) under a unified architectural concern.",
+        "Highlights systemic problems that transcend individual files or single-discipline issues."
+      ],
+      "what_it_does": [
+        "Clicking a finding pill scrolls smoothly to and highlights that finding card in the Findings Explorer.",
+        "Clicking 'Filter by this Theme' isolates all findings belonging to that architectural theme."
+      ]
+    },
+    "execution_telemetry": {
+      "title": "Agent Execution & Token Telemetry",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "Per-agent performance and LLM token accounting table.",
+      "what_it_represents": [
+        "Displays each executed agent's status, raw finding count, execution time in seconds with relative waterfall bars.",
+        "Highlights rate-limit or latency outliers (>= 20s), input prompt tokens, completion output tokens, and total tokens."
+      ],
+      "what_it_does": [
+        "Helps diagnose slow agents, token-heavy prompts, and LLM provider rate-limit pacing.",
+        "Provides engineering leads with transparent observability into review runtime costs."
+      ]
+    },
+    "findings_explorer": {
+      "title": "Interactive Findings Explorer & Developer Triage",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "The primary developer workspace for searching, filtering, inspecting, and triaging synthesized engineering findings.",
+      "what_it_represents": [
+        "Each card displays Severity, Priority (P0–P3), Calibrated Confidence (%), Category, and Multi-Agent Consensus Badges (★ High Consensus when corroborated by multiple independent specialists).",
+        "Includes Problem Summary, Engineering Impact, Actionable Recommendation, Agent Provenance, and resolved file/line Code Evidence (ev-...)."
+      ],
+      "what_it_does": [
+        "Supports filtering by Severity, Priority, Category, Triage Status, and live keyword/file search.",
+        "Allows switching between Card View, Group by File View (for fixing all issues in one file at a time), and Compact Table View.",
+        "Persists local triage status (Open, In Progress, Acknowledged, False Positive) in localStorage, and supports one-click 'Copy as Issue' or 'Copy AI Fix Prompt'."
+      ]
+    },
+    "hiring_view_controls": {
+      "title": "Report View Mode: Individual vs. Consolidated All-Reports",
+      "dashboard": "Hiring Signals Dashboard",
+      "what_it_is": "Top navigation controls for switching between single-run inspection and cross-run synthesis, plus Markdown and PDF exports.",
+      "what_it_represents": [
+        "Individual Report mode displays a single <project>_hiring-signals_report_<ddmmyyyy_hhmmss>.json run.",
+        "Consolidated (All Reports) mode fetches every historical run in portfolio_manifest.json, merges near-duplicate signals across runs, combines code evidence, and computes 'Verified in X / Y reports' consistency badges."
+      ],
+      "what_it_does": [
+        "Allows hiring panels to evaluate either a specific snapshot or cumulative evidence across all historical runs.",
+        "Supports copying a clean Markdown Hiring Report or exporting a Compact Executive PDF (~8–15 pages) or Full Technical PDF (with code excerpts)."
+      ]
+    },
+    "hiring_hero_scorecard": {
+      "title": "Repository Fingerprint & 4-State Signal Scorecard",
+      "dashboard": "Hiring Signals Dashboard",
+      "what_it_is": "Executive overview of the repository's scale, tech stack, and signal distribution across the 4 evidence states.",
+      "what_it_represents": [
+        "Shows repository metadata (archetypes, git state, languages, frameworks, lockfile status, files/LOC, tokens analyzed).",
+        "Displays 4 KPI counters: Demonstrated Strengths (capabilities proven by concrete code), Potential Signals (promising patterns worth probing in an interview), Actionable Polish Gaps (high-ROI work sample improvements), and Unknown / Unverified (dimensions not observable from static code alone)."
+      ],
+      "what_it_does": [
+        "Clicking any of the 4 KPI cards filters the signal cards below directly to that evidence state.",
+        "Gives interviewers an instant pulse on candidate strengths and discussion topics."
+      ]
+    },
+    "stakeholder_lenses": {
+      "title": "Stakeholder Perspective Lenses & Role Presets",
+      "dashboard": "Hiring Signals Dashboard",
+      "what_it_is": "Three tailored narrative synthesis cards written for distinct members of a hiring loop.",
+      "what_it_represents": [
+        "Executive Hiring Brief: High-level synthesis of engineering maturity and project scope.",
+        "Recruiter & Hiring Manager Lens: Non-technical assessment of project clarity, README onboarding, product completeness, and work-sample readiness.",
+        "Senior Engineer & Architect Lens: Deep technical evaluation of system boundaries, testing rigor, error handling, reliability, and code craft."
+      ],
+      "what_it_does": [
+        "Clicking any Lens card activates a Role Preset that automatically filters and sorts the Signals Explorer below to the dimensions and priorities that specific stakeholder cares about most.",
+        "Clicking inline code/file pills (e.g., README.md) filters signals directly to that file."
+      ]
+    },
+    "lens_executive_brief": {
+      "title": "Executive Hiring Brief Lens",
+      "dashboard": "Hiring Signals Dashboard",
+      "what_it_is": "High-level executive briefing summarizing the repository's overall engineering maturity, core architectural impression, and standout engineering strengths.",
+      "what_it_represents": [
+        "Synthesizes the overall candidate impression across all evaluated engineering dimensions.",
+        "Highlights proven strengths, engineering scope, and portfolio readiness for leadership review."
+      ],
+      "what_it_does": [
+        "Provides hiring directors and CTOs with an immediate 30-second assessment of engineering caliber.",
+        "Clicking the card activates the Executive Role Preset, sorting and prioritizing the highest-signal strengths without filtering out other dimensions."
+      ]
+    },
+    "lens_recruiter_manager": {
+      "title": "Recruiter & Hiring Manager Lens",
+      "dashboard": "Hiring Signals Dashboard",
+      "what_it_is": "Evaluation lens focused on project clarity, onboarding readiness, product completeness, and overall portfolio presentation.",
+      "what_it_represents": [
+        "Analyzes README documentation clarity, setup reproducibility, dependency management, and user-facing artifacts.",
+        "Identifies high-ROI polish opportunities to improve work-sample presentation before panel review."
+      ],
+      "what_it_does": [
+        "Helps recruiters and talent partners gauge candidate communication and portfolio polish without requiring deep domain expertise.",
+        "Clicking the card activates the Recruiter Role Preset, filtering and highlighting presentation and documentation signals."
+      ]
+    },
+    "lens_senior_architect": {
+      "title": "Senior Engineer & Architect Lens",
+      "dashboard": "Hiring Signals Dashboard",
+      "what_it_is": "Deep-dive technical evaluation assessing system boundaries, architectural patterns, error resiliency, testing discipline, and code craft.",
+      "what_it_represents": [
+        "Audits modularity, separation of concerns, concurrency safety, edge-case coverage, and defensive engineering practices.",
+        "Generates targeted interview talking points and concrete code probes based on repository evidence."
+      ],
+      "what_it_does": [
+        "Equips technical interviewers with verified code excerpts and architectural discussion topics for technical deep-dive rounds.",
+        "Clicking the card activates the Architect Role Preset, filtering signals by technical depth and engineering craft."
+      ]
+    },
+    "dimension_matrix": {
+      "title": "18-Category Signal Dimension Matrix",
+      "dashboard": "Hiring Signals Dashboard",
+      "what_it_is": "Visual coverage matrix across the 18 engineering and hiring dimensions (Categories A–R).",
+      "what_it_represents": [
+        "Breaks down signal counts and evidence states across dimensions such as Architecture, Engineering Craft, Testing Discipline, Security & Privacy, Reliability & Operations, CI/CD & Delivery, Developer Experience, Documentation, Product Thinking, and AI/LLM Engineering.",
+        "Shows breadth vs. depth of candidate engineering competencies."
+      ],
+      "what_it_does": [
+        "Clicking any dimension chip filters the signals list below to isolate evidence for that specific engineering competency.",
+        "Allows resetting back to all dimensions with a single click."
+      ]
+    },
+    "hiring_signals_explorer": {
+      "title": "Hiring Signals Explorer & Verified Code Evidence",
+      "dashboard": "Hiring Signals Dashboard",
+      "what_it_is": "Searchable, filterable catalog of all evidence-backed hiring signals extracted from the full repository dump.",
+      "what_it_represents": [
+        "Each signal card presents its Evidence State badge (DEMONSTRATED, POTENTIAL, GAP, UNKNOWN), Dimension pill, Confidence score, What the Repository Demonstrates, Why Hiring Teams Care, and Interview Talking Point / High-ROI Action.",
+        "Includes resolved file/line references with expandable line-numbered code excerpts."
+      ],
+      "what_it_does": [
+        "Provides live keyword/file search, status pills, dimension filtering, sorting, and a Compact / Detailed View toggle for rapid scanning.",
+        "Features one-click Expand / Collapse All Code Excerpts."
+      ]
+    }
+  }
+}

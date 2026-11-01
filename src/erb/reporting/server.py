@@ -43,6 +43,10 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_api_hiring_signals_reports()
             return
 
+        if path in ("/docs.json", "/docs.json/"):
+            self.send_docs_json()
+            return
+
         if path == "/":
             dir_path = Path(self.directory) if self.directory else Path.cwd()
             if hasattr(self, "entry_page") and self.entry_page:
@@ -106,6 +110,35 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
     def send_api_portfolio_reports(self) -> None:
         """Backward-compatible alias for send_api_hiring_signals_reports."""
         self.send_api_hiring_signals_reports()
+
+    def send_docs_json(self) -> None:
+        """Serve section documentation docs.json from project directory or fallback to template."""
+        from erb.reporting.html_dashboard import TEMPLATES_DIR, _ensure_project_docs_json
+
+        dir_path = Path(self.directory) if self.directory else Path.cwd()
+        docs_file = dir_path / "docs.json"
+        if not docs_file.is_file():
+            try:
+                docs_file = _ensure_project_docs_json(dir_path)
+            except Exception:
+                pass
+
+        if docs_file.is_file():
+            try:
+                payload = docs_file.read_bytes()
+            except Exception:
+                payload = (TEMPLATES_DIR / "docs.json").read_bytes()
+        else:
+            payload = (TEMPLATES_DIR / "docs.json").read_bytes()
+
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("Expires", "0")
+        self.end_headers()
+        self.wfile.write(payload)
 
     def log_message(self, format: str, *args: Any) -> None:
         # Silence default access logs so stdout and stderr remain clean

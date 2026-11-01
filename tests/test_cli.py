@@ -1438,7 +1438,37 @@ def test_cli_dashboard_refresh_ui_without_serving(tmp_path: Path) -> None:
     assert (reports_dir / "report.html").exists()
     assert (reports_dir / "main.js").exists()
     assert (reports_dir / "style.css").exists()
+    assert (reports_dir / "docs.json").exists()
     assert (reports_dir / "manifest.json").exists()
+
+
+def test_cli_dashboard_all_refresh_ui(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    reports_root = tmp_path / ".erb" / "reports"
+    reports_root.mkdir(parents=True)
+    p1 = reports_root / "proj_alpha"
+    p2 = reports_root / "proj_beta"
+    p1.mkdir()
+    p2.mkdir()
+    (p1 / "manifest.json").write_text(
+        '{"project_name": "proj_alpha", "reports": []}', encoding="utf-8"
+    )
+    (p2 / "portfolio_manifest.json").write_text(
+        '{"project_name": "proj_beta", "reports": []}', encoding="utf-8"
+    )
+
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    # Test with --all flag
+    res = runner.invoke(app, ["dashboard", "--all", "--refresh-ui", "--no-serve"])
+    assert res.exit_code == 0
+    assert "Refreshed dashboard UI assets and docs.json for 2 projects" in res.stdout
+    assert (p1 / "docs.json").exists()
+    assert (p2 / "docs.json").exists()
+
+    # Test with positional 'all' argument
+    res2 = runner.invoke(app, ["dashboard", "all", "--refresh-ui", "--no-serve"])
+    assert res2.exit_code == 0
+    assert "Refreshed dashboard UI assets and docs.json for 2 projects" in res2.stdout
 
 
 def test_cli_reports_alias(tmp_path: Path) -> None:

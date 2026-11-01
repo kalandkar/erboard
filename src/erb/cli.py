@@ -999,8 +999,28 @@ def dashboard(
         "--serve/--no-serve",
         help="Run the dashboard HTTP server.",
     ),
+    all_projects: bool = typer.Option(
+        False,
+        "--all",
+        help="Refresh or operate across all available project reports in ~/.erb/reports/.",
+    ),
 ) -> None:
     """Open or refresh the engineering review report dashboard."""
+    if all_projects or repository_or_project in ("all", "--all"):
+        from erb.reporting.html_dashboard import refresh_all_dashboards_ui
+
+        refreshed = refresh_all_dashboards_ui()
+        if refreshed:
+            console.print(
+                f"Refreshed dashboard UI assets and docs.json for {len(refreshed)} projects."
+            )
+        else:
+            console.print("No projects found to refresh.")
+        if not serve:
+            return
+        if not repository_or_project or repository_or_project in ("all", "--all"):
+            return
+
     target_dir, project_name = _resolve_dashboard_target(repository_or_project)
 
     if not _dir_has_reports(target_dir):
@@ -1009,6 +1029,10 @@ def dashboard(
             f"Error: No ERB reports found for project '{project_name}' in {target_dir}."
         )
         raise typer.Exit(code=2)
+
+    from erb.reporting.html_dashboard import _ensure_project_docs_json
+
+    _ensure_project_docs_json(target_dir, refresh_ui=refresh_ui)
 
     has_std = _dir_has_standard_reports(target_dir)
     has_port = (target_dir / "portfolio_manifest.json").is_file() or bool(
@@ -1092,6 +1116,11 @@ def reports(
         "--serve/--no-serve",
         help="Run the dashboard HTTP server.",
     ),
+    all_projects: bool = typer.Option(
+        False,
+        "--all",
+        help="Refresh or operate across all available project reports in ~/.erb/reports/.",
+    ),
 ) -> None:
     """View and compare historical engineering review reports."""
     dashboard(
@@ -1102,6 +1131,7 @@ def reports(
         port=port,
         open_browser=open_browser,
         serve=serve,
+        all_projects=all_projects,
     )
 
 

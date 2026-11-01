@@ -4,6 +4,7 @@ from erb.reporting.formatter import DIVIDER, ReportFormatter
 from erb.reporting.html_dashboard import (
     DASHBOARD_UI_VERSION,
     ArchetypeProfile,
+    _ensure_project_docs_json,
     generate_hiring_signals_html,
     generate_portfolio_css,
     generate_portfolio_js,
@@ -12,6 +13,7 @@ from erb.reporting.html_dashboard import (
     list_available_projects,
     persist_hiring_signals_dashboard,
     persist_html_dashboard,
+    refresh_all_dashboards_ui,
     refresh_dashboard_ui,
     refresh_portfolio_dashboard_ui,
     scan_hiring_signals_reports_dir,
@@ -57,6 +59,7 @@ __all__ = [
     "list_available_projects",
     "persist_hiring_signals_dashboard",
     "persist_html_dashboard",
+    "refresh_all_dashboards_ui",
     "refresh_dashboard_ui",
     "refresh_portfolio_dashboard_ui",
     "run_dashboard_server",
@@ -64,4 +67,5 @@ __all__ = [
     "scan_reports_dir",
     "serve_project_dashboard",
     "update_portfolio_manifest",
+    "_ensure_project_docs_json",
 ]

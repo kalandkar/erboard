@@ -25,6 +25,7 @@
         <h1 id="project-name" class="project-title truncate" title="{{PROJECT_NAME}}">
           {{PROJECT_NAME}}
         </h1>
+        <button type="button" class="section-info-btn" data-doc-key="hiring_view_controls" aria-label="About this section" title="What is this section?">i</button>
       </div>
 
       <!-- Controls: View Mode, Report Run, Copy Markdown, PDF, Theme -->
@@ -96,7 +97,10 @@
       <div class="hero-card">
         <div class="hero-header">
           <div>
-            <h2 id="hero-title" class="hero-info-title">{{PROJECT_NAME}} — Portfolio &amp; Hiring Signals</h2>
+            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+              <h2 id="hero-title" class="hero-info-title">{{PROJECT_NAME}} — Portfolio &amp; Hiring Signals</h2>
+              <button type="button" class="section-info-btn" data-doc-key="hiring_hero_scorecard" aria-label="About this section" title="What is this section?">i</button>
+            </div>
             <p id="hero-subtitle" class="hero-subtitle">
               Evidence-backed technical craft, architecture maturity, and evaluation signals for hiring teams.
             </p>
@@ -193,16 +197,21 @@
     </section>
 
     <!-- Stakeholder Perspective Lenses (3 Executive Briefs) -->
+    <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;">
+      <h3 style="font-size: 0.9375rem; font-weight: 700; color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.05em;">Stakeholder Perspective Lenses</h3>
+      <button type="button" class="section-info-btn" data-doc-key="stakeholder_lenses" aria-label="About this section" title="What is this section?">i</button>
+    </div>
     <section class="perspectives-grid">
       <!-- 1. Executive Brief -->
       <div id="lens-card-executive" class="perspective-card" role="button" tabindex="0" data-lens="executive"
         title="Click to filter signals for Executive Hiring Brief">
         <div class="perspective-header">
           <span class="perspective-icon">🎯</span>
-          <div>
+          <div style="flex: 1 1 auto; min-width: 0;">
             <h3 class="perspective-title">Executive Hiring Brief</h3>
             <span class="perspective-subtitle">Core engineering impression &amp; standout strengths</span>
           </div>
+          <button type="button" class="section-info-btn" data-doc-key="lens_executive_brief" aria-label="About this lens" title="What is this lens?">i</button>
         </div>
         <div id="perspective-executive-body" class="perspective-body">
           Synthesizing repository signals...
@@ -218,10 +227,11 @@
         title="Click to filter signals for Recruiter &amp; Manager Lens">
         <div class="perspective-header">
           <span class="perspective-icon">🤝</span>
-          <div>
+          <div style="flex: 1 1 auto; min-width: 0;">
             <h3 class="perspective-title">Recruiter &amp; Manager Lens</h3>
             <span class="perspective-subtitle">Purpose, completeness, clarity &amp; portfolio readiness</span>
           </div>
+          <button type="button" class="section-info-btn" data-doc-key="lens_recruiter_manager" aria-label="About this lens" title="What is this lens?">i</button>
         </div>
         <div id="perspective-recruiter-body" class="perspective-body">
           Synthesizing portfolio presentation signals...
@@ -237,10 +247,11 @@
         title="Click to filter signals for Senior Engineer &amp; Architect Lens">
         <div class="perspective-header">
           <span class="perspective-icon">⚙️</span>
-          <div>
+          <div style="flex: 1 1 auto; min-width: 0;">
             <h3 class="perspective-title">Senior Engineer &amp; Architect Lens</h3>
             <span class="perspective-subtitle">Modularity, error handling, testing &amp; system craft</span>
           </div>
+          <button type="button" class="section-info-btn" data-doc-key="lens_senior_architect" aria-label="About this lens" title="What is this lens?">i</button>
         </div>
         <div id="perspective-engineer-body" class="perspective-body">
           Synthesizing technical depth signals...
@@ -255,7 +266,10 @@
     <!-- 18-Category Dimension Matrix -->
     <section id="dimension-matrix-section" class="dimension-matrix-section">
       <div class="matrix-header">
-        <span class="matrix-title">Signal Dimension Matrix</span>
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <span class="matrix-title">Signal Dimension Matrix</span>
+          <button type="button" class="section-info-btn" data-doc-key="dimension_matrix" aria-label="About this section" title="What is this section?">i</button>
+        </div>
         <span id="dim-reset-btn"
           style="font-size: 0.75rem; color: var(--indigo-primary); font-weight: 600; cursor: pointer;">
           Reset to All Dimensions
@@ -267,6 +281,10 @@
     </section>
 
     <!-- Filter & Search Bar -->
+    <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;">
+      <h3 style="font-size: 1rem; font-weight: 700; color: var(--text-primary);">Hiring Signals Explorer</h3>
+      <button type="button" class="section-info-btn" data-doc-key="hiring_signals_explorer" aria-label="About this section" title="What is this section?">i</button>
+    </div>
     <section class="filter-bar">
       <!-- Search Input -->
       <div class="search-input-wrap">
@@ -349,6 +367,22 @@
 
   <!-- Embedded Initial Report JSON (Generated on CLI runs) -->
   {{EMBEDDED_INITIAL_DATA}}
+
+  <!-- Section Documentation Modal -->
+  <div id="section-doc-modal" class="doc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="doc-modal-title">
+    <div class="doc-modal-card">
+      <div class="doc-modal-header">
+        <div>
+          <span id="doc-modal-badge" class="doc-modal-badge">Section Guide</span>
+          <h3 id="doc-modal-title" class="doc-modal-title">Section Title</h3>
+        </div>
+        <button type="button" id="doc-modal-close-btn" class="doc-modal-close-btn" aria-label="Close modal">✕</button>
+      </div>
+      <div id="doc-modal-body" class="doc-modal-body">
+        <!-- Populated dynamically from docs.json -->
+      </div>
+    </div>
+  </div>
 
   <!-- Dashboard Client Logic -->
   <script src="portfolio.js"></script>

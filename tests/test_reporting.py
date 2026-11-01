@@ -1482,8 +1482,8 @@ def test_from_review_state_populates_agent_executions_telemetry() -> None:
 
     report = FinalReviewReport.from_review_state(state)
 
-    # 1. Total disciplines covered
-    assert len(report.agent_executions) >= 25
+    # 1. Total disciplines covered (24 defect disciplines when hiring-signals is not run)
+    assert len(report.agent_executions) == 24
 
     # 2. Executed with findings
     rel_exec = next(ae for ae in report.agent_executions if ae.name == "reliability")
@@ -1571,7 +1571,7 @@ def test_from_review_state_graceful_degradation_without_repository() -> None:
     report = FinalReviewReport.from_review_state(state)
     assert report.repository == "unknown"
     assert report.repository_overview is None
-    assert len(report.agent_executions) >= 25
+    assert len(report.agent_executions) == 24
 
 
 def test_format_json_includes_agent_executions_and_repository_overview() -> None:

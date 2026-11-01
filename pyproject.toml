@@ -35,7 +35,7 @@ include-package-data = true
 where = ["src"]
 
 [tool.setuptools.package-data]
-"erb.reporting.templates" = ["*.html", "*.js", "*.css"]
+"erb.reporting.templates" = ["*.html", "*.js", "*.css", "*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

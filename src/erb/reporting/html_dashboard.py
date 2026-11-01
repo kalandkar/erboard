@@ -548,16 +548,28 @@ def generate_hiring_signals_html(
     )
 
 
+def _ensure_project_docs_json(project_dir: Path, *, refresh_ui: bool = False) -> Path:
+    """Ensure ~/.erb/reports/<project-name>/docs.json exists or is refreshed from template."""
+    docs_path = project_dir / "docs.json"
+    template_docs = TEMPLATES_DIR / "docs.json"
+    if refresh_ui or not docs_path.exists():
+        if template_docs.is_file():
+            content = template_docs.read_text(encoding="utf-8")
+            docs_path.write_text(content, encoding="utf-8")
+    return docs_path
+
+
 def refresh_portfolio_dashboard_ui(
     directory: Path,
     project_name: str | None = None,
     project_types: list[str] | None = None,
 ) -> tuple[Path, Path, Path, Path]:
-    """Regenerate hiring-signals-report.html, portfolio.css, portfolio.js,
+    """Regenerate hiring-signals-report.html, portfolio.css, portfolio.js, docs.json,
     and portfolio_manifest.json.
     """
     resolved_dir = Path(directory)
     resolved_dir.mkdir(parents=True, exist_ok=True)
+    _ensure_project_docs_json(resolved_dir, refresh_ui=True)
     manifest_data = scan_hiring_signals_reports_dir(
         resolved_dir,
         project_name=project_name,
@@ -590,13 +602,44 @@ def refresh_portfolio_dashboard_ui(
 
 
 def refresh_dashboard_ui(
-    directory: Path,
+    directory: Path | str,
     project_name: str | None = None,
     project_types: list[str] | None = None,
 ) -> tuple[Path, Path, Path, Path]:
-    """Regenerate report.html, style.css, main.js, and manifest.json in the target directory."""
-    resolved_dir = Path(directory)
+    """Regenerate report.html, style.css, main.js, docs.json, and manifest.json in directory.
+    Also regenerates hiring-signals dashboard assets if hiring-signals reports exist.
+    """
+    is_str = isinstance(directory, str)
+    if is_str and not Path(directory).is_dir() and not Path(directory).is_absolute():
+        resolved_dir = get_project_reports_dir(directory)
+        if project_name is None:
+            project_name = directory
+    else:
+        resolved_dir = Path(directory)
     resolved_dir.mkdir(parents=True, exist_ok=True)
+    _ensure_project_docs_json(resolved_dir, refresh_ui=True)
+
+    has_std = (
+        (resolved_dir / "report.html").is_file()
+        or (resolved_dir / "manifest.json").is_file()
+        or bool([
+            f for f in resolved_dir.glob("*_report_*.json")
+            if "_hiring-signals_report_" not in f.name
+        ])
+    )
+    has_port = (
+        (resolved_dir / "hiring-signals-report.html").is_file()
+        or (resolved_dir / "portfolio_manifest.json").is_file()
+        or bool(list(resolved_dir.glob("*_hiring-signals_report_*.json")))
+    )
+
+    if has_port:
+        refresh_portfolio_dashboard_ui(
+            resolved_dir,
+            project_name=project_name,
+            project_types=project_types,
+        )
+
     manifest_data = scan_reports_dir(
         resolved_dir,
         project_name=project_name,
@@ -620,19 +663,51 @@ def refresh_dashboard_ui(
     js_path = resolved_dir / "main.js"
     manifest_path = resolved_dir / "manifest.json"
 
-    html_path.write_text(
-        generate_report_html(
-            project_name=pname,
-            archetype=archetype,
-            initial_report_json=initial_json,
-        ),
-        encoding="utf-8",
-    )
-    css_path.write_text(generate_style_css(archetype), encoding="utf-8")
-    js_path.write_text(generate_main_js(), encoding="utf-8")
-    manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+    if has_std or not has_port:
+        html_path.write_text(
+            generate_report_html(
+                project_name=pname,
+                archetype=archetype,
+                initial_report_json=initial_json,
+            ),
+            encoding="utf-8",
+        )
+        css_path.write_text(generate_style_css(archetype), encoding="utf-8")
+        js_path.write_text(generate_main_js(), encoding="utf-8")
+        manifest_path.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
 
     return html_path, css_path, js_path, manifest_path
+
+
+def refresh_all_dashboards_ui(base_dir: Path | None = None) -> list[Path]:
+    """Iterate over existing project folders in ~/.erb/reports/ and refresh docs.json and UI."""
+    root = get_reports_root_dir(base_dir=base_dir)
+    if not root.is_dir():
+        return []
+    refreshed: list[Path] = []
+    for item in sorted(root.iterdir()):
+        if not item.is_dir():
+            continue
+        if item.name.startswith(("test_cli_", "test_ci_", "test_runner_", "test_progress_")):
+            continue
+        has_std = (
+            (item / "manifest.json").is_file()
+            or (item / "report.html").is_file()
+            or bool([
+                f for f in item.glob("*_report_*.json")
+                if "_hiring-signals_report_" not in f.name
+            ])
+        )
+        has_port = (
+            (item / "portfolio_manifest.json").is_file()
+            or (item / "hiring-signals-report.html").is_file()
+            or bool(list(item.glob("*_hiring-signals_report_*.json")))
+        )
+        if not (has_std or has_port or (item / "docs.json").is_file()):
+            continue
+        refresh_dashboard_ui(item)
+        refreshed.append(item)
+    return refreshed
 
 
 def update_manifest(
@@ -814,6 +889,7 @@ def persist_html_dashboard(
         js_path = target_dir / "main.js"
 
         should_refresh = refresh_ui or getattr(review_config, "refresh_ui", False)
+        _ensure_project_docs_json(target_dir, refresh_ui=should_refresh)
         all_ui_exist = html_path.exists() and css_path.exists() and js_path.exists()
 
         if should_refresh or not all_ui_exist:
@@ -959,6 +1035,7 @@ def persist_hiring_signals_dashboard(
         js_path = target_dir / "portfolio.js"
 
         should_refresh = refresh_ui or getattr(review_config, "refresh_ui", False)
+        _ensure_project_docs_json(target_dir, refresh_ui=should_refresh)
         all_ui_exist = html_path.exists() and css_path.exists() and js_path.exists()
 
         if should_refresh or not all_ui_exist:

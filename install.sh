@@ -190,6 +190,11 @@ fi
 # ---- Ensure ~/.erb Directory ------------------------------------------------
 mkdir -p "$ERB_HOME"
 
+# ---- Refresh Existing Project Reports UI Assets & docs.json -----------------
+if [ -d "$ERB_HOME/reports" ] && [ -n "$(ls -A "$ERB_HOME/reports" 2>/dev/null)" ] && check_cmd erb; then
+    erb dashboard --all --refresh-ui --no-serve >/dev/null 2>&1 || true
+fi
+
 # ---- Interactive Setup Prompt ----------------------------------------------
 ENV_FILE="$ERB_HOME/.env"
 if [ ! -f "$ENV_FILE" ]; then

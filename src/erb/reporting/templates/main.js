@@ -248,6 +248,7 @@
 
   // PDF Export Flow (Requirement 4)
   function exportAsPdf() {
+    closeDocModal();
     const previousTitle = document.title;
     const baseName = currentReportFilename
       ? currentReportFilename.replace(/\.json$/i, "")
@@ -955,10 +956,21 @@
     }
   }
 
-  // 2. Render 25-Discipline Coverage & Health Scorecard
+  // 2. Render 24-Discipline Coverage & Health Scorecard
   function renderDisciplineScorecard(agentExecutions) {
     if (!disciplineGrid || !disciplineScorecardSection) return;
-    const executions = agentExecutions || [];
+    const rawExecutions = agentExecutions || [];
+
+    // Filter out hiring-signals when not executed / skipped in defect review
+    const executions = rawExecutions.filter(ae => {
+      const name = (ae.name || "").toLowerCase();
+      const st = (ae.status || "").toLowerCase();
+      if ((name === "hiring-signals" || name === "portfolio-hiring") && (st === "skipped" || st === "not_executed")) {
+        return false;
+      }
+      return true;
+    });
+
     if (executions.length === 0) {
       disciplineScorecardSection.classList.add("hidden");
       return;
@@ -1005,20 +1017,20 @@
       if (st === "clean") {
         cardClass += "discipline-card-clean border-emerald-500/50";
         statusIconHtml = `<span class="discipline-card-icon bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400">&check;</span>`;
-        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">Clean</span>`;
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">Clean</span>`;
       } else if (st === "findings") {
         cardClass += "discipline-card-findings border-amber-500/60";
         statusIconHtml = `<span class="discipline-card-icon bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400">&excl;</span>`;
-        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">${ae.findings_count} ${ae.findings_count === 1 ? "Issue" : "Issues"}</span>`;
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">${ae.findings_count} ${ae.findings_count === 1 ? "Issue" : "Issues"}</span>`;
       } else if (st === "failed") {
         cardClass += "discipline-card-failed border-rose-500/50";
         statusIconHtml = `<span class="discipline-card-icon bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400" title="${escapeHtml(ae.error || 'Agent execution failed')}">&times;</span>`;
         const errTitle = ae.error ? ` title="${escapeHtml(ae.error)}"` : "";
-        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 cursor-help"${errTitle}>Failed</span>`;
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 cursor-help"${errTitle}>Failed</span>`;
       } else {
         cardClass += "discipline-card-skipped border-slate-300 dark:border-slate-700";
         statusIconHtml = `<span class="discipline-card-icon bg-slate-200 dark:bg-slate-800 text-slate-500">&mdash;</span>`;
-        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-xs font-medium bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">Skipped</span>`;
+        statusBadgeHtml = `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">Skipped</span>`;
       }
 
       card.className = cardClass;
@@ -1026,15 +1038,20 @@
       card.setAttribute("data-agent-status", st);
 
       const topRow = `
-        <div class="discipline-card-top">
-          <div class="discipline-card-identity">
-            ${statusIconHtml}
-            <div class="min-w-0">
-              <h4 class="text-sm font-bold text-slate-900 dark:text-slate-100 truncate" title="${escapeHtml(title)}">${escapeHtml(title)}</h4>
-              <span class="text-xs font-mono text-slate-500 dark:text-slate-400 block truncate">${escapeHtml(ae.name)}</span>
-            </div>
-          </div>
+        <div class="discipline-card-top flex items-center justify-between mb-0.5">
+          ${statusIconHtml}
           ${statusBadgeHtml}
+        </div>
+      `;
+
+      const bodyContent = `
+        <div class="discipline-card-body flex-1 py-0.5">
+          <h4 class="discipline-card-title text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug break-words m-0" title="${escapeHtml(title)}">
+            <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Discipline: </span>${escapeHtml(title)}
+          </h4>
+          <div class="discipline-card-agent text-[11px] text-slate-500 dark:text-slate-400 m-0">
+            <span class="font-medium text-slate-500 dark:text-slate-400">Agent: </span><span class="font-mono text-slate-700 dark:text-slate-300">${escapeHtml(ae.name)}</span>
+          </div>
         </div>
       `;
 
@@ -1057,7 +1074,7 @@
       }
       bottomRow += `</div>`;
 
-      card.innerHTML = topRow + bottomRow;
+      card.innerHTML = topRow + bodyContent + bottomRow;
 
       // Click handler: if findings, filter the Findings Explorer to this category/agent!
       if (st === "findings") {
@@ -2886,8 +2903,12 @@
   // View Mode Switcher
   document.querySelectorAll(".view-mode-btn").forEach(btn => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".view-mode-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".view-mode-btn").forEach(b => {
+        b.classList.remove("active");
+        b.setAttribute("aria-pressed", "false");
+      });
       btn.classList.add("active");
+      btn.setAttribute("aria-pressed", "true");
       activeViewMode = btn.getAttribute("data-view-mode") || "card";
       applyFindingsFilter();
     });
@@ -2941,7 +2962,17 @@
   if (toggleTelemetryBtn && telemetryTableWrapper) {
     toggleTelemetryBtn.addEventListener("click", () => {
       const isCollapsed = telemetryTableWrapper.classList.toggle("hidden");
-      toggleTelemetryBtn.textContent = isCollapsed ? "Expand" : "Collapse";
+      toggleTelemetryBtn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+      const iconSpan = toggleTelemetryBtn.querySelector(".collapse-toggle-icon");
+      const labelSpan = toggleTelemetryBtn.querySelector(".collapse-toggle-label");
+      if (iconSpan) {
+        iconSpan.textContent = isCollapsed ? "▾" : "▴";
+      }
+      if (labelSpan) {
+        labelSpan.textContent = isCollapsed ? "Expand" : "Collapse";
+      } else {
+        toggleTelemetryBtn.textContent = isCollapsed ? "▾ Expand" : "▴ Collapse";
+      }
     });
   }
 
@@ -2980,6 +3011,113 @@
       }
     });
   }
+
+  // =========================================================================
+  // Section Documentation Modal Controller & docs.json Loader
+  // =========================================================================
+  let sectionDocsCache = null;
+
+  async function loadSectionDocs() {
+    if (sectionDocsCache) return sectionDocsCache;
+    try {
+      const response = await fetch("docs.json", { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      sectionDocsCache = await response.json();
+      return sectionDocsCache;
+    } catch (err) {
+      console.error("Failed to load section docs:", err);
+      return null;
+    }
+  }
+
+  function renderDocModal(doc) {
+    const modal = document.getElementById("section-doc-modal");
+    const modalTitle = document.getElementById("doc-modal-title");
+    const modalBadge = document.getElementById("doc-modal-badge");
+    const modalBody = document.getElementById("doc-modal-body");
+    if (!modal || !modalBody) return;
+
+    if (modalTitle) modalTitle.textContent = doc.title || "Section Documentation";
+    if (modalBadge) modalBadge.textContent = doc.dashboard || "Section Guide";
+
+    let html = "";
+    if (doc.what_it_is) {
+      html += `
+        <div class="doc-modal-section">
+          <h4 class="doc-section-heading">What This Section Is</h4>
+          <p class="doc-section-text">${escapeHtml(doc.what_it_is)}</p>
+        </div>
+      `;
+    }
+
+    if (Array.isArray(doc.what_it_represents) && doc.what_it_represents.length > 0) {
+      html += `
+        <div class="doc-modal-section">
+          <h4 class="doc-section-heading">What Information It Represents</h4>
+          <ul class="doc-section-list">
+            ${doc.what_it_represents.map(item => `<li>${escapeHtml(item)}</li>`).join("")}
+          </ul>
+        </div>
+      `;
+    }
+
+    if (Array.isArray(doc.what_it_does) && doc.what_it_does.length > 0) {
+      html += `
+        <div class="doc-modal-section">
+          <h4 class="doc-section-heading">What It Does &amp; How to Use It</h4>
+          <ul class="doc-section-list">
+            ${doc.what_it_does.map(item => `<li>${escapeHtml(item)}</li>`).join("")}
+          </ul>
+        </div>
+      `;
+    }
+
+    modalBody.innerHTML = html;
+    modal.classList.remove("hidden");
+  }
+
+  function closeDocModal() {
+    const modal = document.getElementById("section-doc-modal");
+    if (modal) {
+      modal.classList.add("hidden");
+    }
+  }
+
+  document.addEventListener("click", async (event) => {
+    const btn = event.target.closest(".section-info-btn");
+    if (btn) {
+      event.preventDefault();
+      event.stopPropagation();
+      const docKey = btn.getAttribute("data-doc-key");
+      if (!docKey) return;
+      const docsData = await loadSectionDocs();
+      if (docsData && docsData.sections && docsData.sections[docKey]) {
+        renderDocModal(docsData.sections[docKey]);
+      }
+      return;
+    }
+
+    const closeBtn = event.target.closest("#doc-modal-close-btn");
+    if (closeBtn) {
+      event.preventDefault();
+      closeDocModal();
+      return;
+    }
+
+    const modal = document.getElementById("section-doc-modal");
+    if (modal && !modal.classList.contains("hidden")) {
+      const card = modal.querySelector(".doc-modal-card");
+      if (card && !card.contains(event.target)) {
+        closeDocModal();
+      }
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      closeDocModal();
+    }
+  });
 
   // Initialize
   initTheme();

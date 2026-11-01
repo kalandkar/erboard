@@ -152,13 +152,20 @@ def test_dashboard_templates_packaged() -> None:
     assert setuptools_cfg.get("include-package-data") is True
     pkg_data = setuptools_cfg.get("package-data", {})
     assert "erb.reporting.templates" in pkg_data
-    assert set(pkg_data["erb.reporting.templates"]) == {"*.html", "*.js", "*.css"}
+    assert set(pkg_data["erb.reporting.templates"]) == {"*.html", "*.js", "*.css", "*.json"}
 
     templates_dir = root / "src" / "erb" / "reporting" / "templates"
     assert (templates_dir / "__init__.py").is_file()
     assert (templates_dir / "report.html").is_file()
     assert (templates_dir / "main.js").is_file()
     assert (templates_dir / "style.css").is_file()
+    assert (templates_dir / "docs.json").is_file()
+
+    import json
+    docs_data = json.loads((templates_dir / "docs.json").read_text(encoding="utf-8"))
+    assert "sections" in docs_data
+    assert isinstance(docs_data["sections"], dict)
+    assert len(docs_data["sections"]) >= 14
 
 
 def test_install_and_uninstall_scripts_executable_and_valid_syntax() -> None:

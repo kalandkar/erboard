@@ -1226,10 +1226,12 @@
     // 10. Lens Preset Cards
     Object.entries(lensCards).forEach(([lensKey, card]) => {
       if (!card) return;
-      card.addEventListener("click", () => {
+      card.addEventListener("click", (e) => {
+        if (e.target.closest(".section-info-btn")) return;
         setLensFilter(lensKey);
       });
       card.addEventListener("keydown", (e) => {
+        if (e.target.closest(".section-info-btn")) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           setLensFilter(lensKey);
@@ -1306,6 +1308,7 @@
 
     if (exportCompactPdfBtn) {
       exportCompactPdfBtn.addEventListener("click", () => {
+        closeDocModal();
         if (pdfExportMenu) pdfExportMenu.classList.add("hidden");
         document.body.classList.add("print-compact-mode");
         // Ensure code accordions stay collapsed in compact print
@@ -1318,6 +1321,7 @@
 
     if (exportFullPdfBtn) {
       exportFullPdfBtn.addEventListener("click", () => {
+        closeDocModal();
         if (pdfExportMenu) pdfExportMenu.classList.add("hidden");
         document.body.classList.remove("print-compact-mode");
         // Expand all accordions for full technical Report print
@@ -1446,4 +1450,111 @@
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#039;");
   }
+
+  // =========================================================================
+  // Section Documentation Modal Controller & docs.json Loader
+  // =========================================================================
+  let sectionDocsCache = null;
+
+  async function loadSectionDocs() {
+    if (sectionDocsCache) return sectionDocsCache;
+    try {
+      const response = await fetch("docs.json", { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      sectionDocsCache = await response.json();
+      return sectionDocsCache;
+    } catch (err) {
+      console.error("Failed to load section docs:", err);
+      return null;
+    }
+  }
+
+  function renderDocModal(doc) {
+    const modal = document.getElementById("section-doc-modal");
+    const modalTitle = document.getElementById("doc-modal-title");
+    const modalBadge = document.getElementById("doc-modal-badge");
+    const modalBody = document.getElementById("doc-modal-body");
+    if (!modal || !modalBody) return;
+
+    if (modalTitle) modalTitle.textContent = doc.title || "Section Documentation";
+    if (modalBadge) modalBadge.textContent = doc.dashboard || "Section Guide";
+
+    let html = "";
+    if (doc.what_it_is) {
+      html += `
+        <div class="doc-modal-section">
+          <h4 class="doc-section-heading">What This Section Is</h4>
+          <p class="doc-section-text">${escapeHtml(doc.what_it_is)}</p>
+        </div>
+      `;
+    }
+
+    if (Array.isArray(doc.what_it_represents) && doc.what_it_represents.length > 0) {
+      html += `
+        <div class="doc-modal-section">
+          <h4 class="doc-section-heading">What Information It Represents</h4>
+          <ul class="doc-section-list">
+            ${doc.what_it_represents.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}
+          </ul>
+        </div>
+      `;
+    }
+
+    if (Array.isArray(doc.what_it_does) && doc.what_it_does.length > 0) {
+      html += `
+        <div class="doc-modal-section">
+          <h4 class="doc-section-heading">What It Does &amp; How to Use It</h4>
+          <ul class="doc-section-list">
+            ${doc.what_it_does.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}
+          </ul>
+        </div>
+      `;
+    }
+
+    modalBody.innerHTML = html;
+    modal.classList.remove("hidden");
+  }
+
+  function closeDocModal() {
+    const modal = document.getElementById("section-doc-modal");
+    if (modal) {
+      modal.classList.add("hidden");
+    }
+  }
+
+  document.addEventListener("click", async (event) => {
+    const btn = event.target.closest(".section-info-btn");
+    if (btn) {
+      event.preventDefault();
+      event.stopPropagation();
+      const docKey = btn.getAttribute("data-doc-key");
+      if (!docKey) return;
+      const docsData = await loadSectionDocs();
+      if (docsData && docsData.sections && docsData.sections[docKey]) {
+        renderDocModal(docsData.sections[docKey]);
+      }
+      return;
+    }
+
+    const closeBtn = event.target.closest("#doc-modal-close-btn");
+    if (closeBtn) {
+      event.preventDefault();
+      closeDocModal();
+      return;
+    }
+
+    const modal = document.getElementById("section-doc-modal");
+    if (modal && !modal.classList.contains("hidden")) {
+      const card = modal.querySelector(".doc-modal-card");
+      if (card && !card.contains(event.target)) {
+        closeDocModal();
+      }
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      closeDocModal();
+    }
+  });
 })();
