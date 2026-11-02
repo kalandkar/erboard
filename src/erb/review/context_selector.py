@@ -242,8 +242,8 @@ class ContextAgentSelector:
             for agent_name in self.config.conditional_signals.get("has_event_messaging", []):
                 add_agent(agent_name)
 
-        # 4. Filter excluded agents
-        exclude_set = set(self.config.exclude_agents)
+        # 4. Filter excluded agents (unconditionally exclude hiring signals from defect reviews)
+        exclude_set = set(self.config.exclude_agents) | {"hiring-signals", "portfolio-hiring"}
         result = [name for name in selected if name not in exclude_set]
 
         # 5. Filter to agents registered in registry if provided

@@ -41,16 +41,36 @@
           </svg>
         </button>
 
-        <!-- Export PDF Button -->
-        <button id="export-pdf-btn" type="button"
-          class="flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white shadow-sm transition-all no-print cursor-pointer shrink-0"
-          title="Export Dashboard as PDF">
-          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-          </svg>
-          <span class="hidden md:inline">Export as PDF</span>
-        </button>
+        <!-- Export PDF Dropdown -->
+        <div class="pdf-export-dropdown-wrap relative inline-block no-print">
+          <button id="export-pdf-menu-btn" type="button"
+            class="flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white shadow-sm transition-all cursor-pointer shrink-0"
+            aria-haspopup="true" aria-expanded="false" title="Export as PDF / Print">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+            </svg>
+            <span class="hidden md:inline">Export PDF ▾</span>
+          </button>
+          <div id="export-pdf-dropdown" class="pdf-dropdown-menu hidden">
+            <button type="button" id="export-pdf-standard-btn" class="pdf-menu-item">
+              <div class="pdf-item-title font-semibold text-xs text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                <span>📄</span> Standard Engineering PDF (Recommended)
+              </div>
+              <div class="pdf-item-sub text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Includes Fingerprint, KPIs, Executive Summary, Themes, Discipline Scorecard &amp; Findings (Excludes Agent Token Telemetry).
+              </div>
+            </button>
+            <button type="button" id="export-pdf-with-telemetry-btn" class="pdf-menu-item">
+              <div class="pdf-item-title font-semibold text-xs text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                <span>📊</span> Full Report + Agent Telemetry PDF
+              </div>
+              <div class="pdf-item-sub text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Includes all sections plus the Agent Execution &amp; Token Telemetry table.
+              </div>
+            </button>
+          </div>
+        </div>
       </div>
 
       <!-- 3. Tags: "Tags:" label followed by project type pills -->
@@ -193,6 +213,78 @@
           </div>
         </div>
 
+      </div>
+    </section>
+
+    <!-- Run Comparison Delta Banner -->
+    <section id="run-comparison-banner"
+      class="hidden run-comparison-card p-4 sm:p-5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-gradient-to-r from-indigo-50/80 via-white to-purple-50/80 dark:from-indigo-950/40 dark:via-slate-900 dark:to-purple-950/30 shadow-sm backdrop-blur space-y-3">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <span
+              class="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider bg-indigo-600 text-white shadow-xs">Run
+              Comparison</span>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+              Run-over-Run Delta Analysis
+            </h2>
+            <button type="button" class="section-info-btn" data-doc-key="delta_comparator" aria-label="About this section" title="What is this section?">i</button>
+          </div>
+          <div class="text-xs text-slate-600 dark:text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
+            <span>Comparing:</span>
+            <span id="delta-baseline-label" class="font-semibold text-slate-800 dark:text-slate-200">Baseline</span>
+            <span class="text-slate-400 dark:text-slate-500">&rarr;</span>
+            <span id="delta-active-label" class="font-semibold text-slate-800 dark:text-slate-200">Active Run</span>
+            <span id="delta-git-info" class="text-slate-500 font-mono text-[11px]"></span>
+          </div>
+        </div>
+
+        <!-- Delta KPI Badges -->
+        <div class="flex items-center gap-2 flex-wrap" id="delta-kpis">
+          <div
+            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Findings</span>
+            <span id="delta-kpi-total" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
+          </div>
+          <div
+            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Crit / High</span>
+            <span id="delta-kpi-crithigh" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
+          </div>
+          <div
+            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Duration</span>
+            <span id="delta-kpi-duration" class="font-mono font-bold text-slate-800 dark:text-slate-200">0.0s</span>
+          </div>
+          <div
+            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Tokens</span>
+            <span id="delta-kpi-tokens" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Delta Filter Pills -->
+      <div class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-200 dark:border-slate-800 text-xs"
+        id="delta-filter-pills">
+        <span class="font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px]">Filter
+          Delta:</span>
+        <button type="button" data-delta-filter="ALL_ACTIVE"
+          class="delta-pill active px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+          All Active (<span id="delta-count-active">0</span>)
+        </button>
+        <button type="button" data-delta-filter="NEW"
+          class="delta-pill delta-pill-new px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+          + New Issues (<span id="delta-count-new">0</span>)
+        </button>
+        <button type="button" data-delta-filter="UNCHANGED"
+          class="delta-pill delta-pill-unchanged px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+          = Unchanged (<span id="delta-count-unchanged">0</span>)
+        </button>
+        <button type="button" data-delta-filter="RESOLVED"
+          class="delta-pill delta-pill-resolved px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+          &check; Resolved Since Baseline (<span id="delta-count-resolved">0</span>)
+        </button>
       </div>
     </section>
 
@@ -462,7 +554,7 @@
     </section>
 
     <!-- Executive Summary Card -->
-    <section class="card p-6 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+    <section id="executive-summary-section" class="card p-6 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
       <div class="flex items-center gap-2">
         <span class="w-3 h-3 rounded-full" style="background-color: var(--archetype-primary)"></span>
         <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
@@ -473,6 +565,17 @@
       <p id="executive-summary-text" class="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed">
         Loading review summary...
       </p>
+    </section>
+
+    <!-- Cross-Cutting Architectural Themes -->
+    <section id="themes-section" class="space-y-4">
+      <div class="flex items-center gap-2">
+        <h2 class="text-lg font-bold text-slate-900 dark:text-slate-100">Cross-Cutting Architectural Themes</h2>
+        <button type="button" class="section-info-btn" data-doc-key="architectural_themes" aria-label="About this section" title="What is this section?">i</button>
+      </div>
+      <div id="themes-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Rendered dynamically -->
+      </div>
     </section>
 
     <!-- Engineering Discipline Coverage & Health Scorecard -->
@@ -515,262 +618,8 @@
       </div>
     </section>
 
-    <!-- Agent Execution & Cost Telemetry Panel -->
-    <section id="telemetry-panel-section"
-      class="card rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
-      <div class="flex items-center justify-between">
-        <div>
-          <div class="flex items-center gap-2">
-            <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">Agent Execution &amp; Token
-              Telemetry</h2>
-            <button type="button" class="section-info-btn" data-doc-key="execution_telemetry" aria-label="About this section" title="What is this section?">i</button>
-          </div>
-          <p class="text-xs text-slate-500 dark:text-slate-400">
-            Per-agent latency, rate-limit backoff distribution, and input/output token allocation
-          </p>
-        </div>
-        <button type="button" id="toggle-telemetry-btn" class="collapse-toggle-btn no-print" aria-expanded="true">
-          <span class="collapse-toggle-icon" aria-hidden="true">▴</span>
-          <span class="collapse-toggle-label">Collapse</span>
-        </button>
-      </div>
-
-      <div id="telemetry-table-wrapper" class="overflow-x-auto">
-        <table class="w-full text-left text-xs">
-          <thead>
-            <tr
-              class="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase tracking-wider font-semibold">
-              <th class="py-2.5 px-3">Agent / Discipline</th>
-              <th class="py-2.5 px-3">Status</th>
-              <th class="py-2.5 px-3 text-center">Findings</th>
-              <th class="py-2.5 px-3 min-w-[150px]">Duration</th>
-              <th class="py-2.5 px-3 text-right">Input Tokens</th>
-              <th class="py-2.5 px-3 text-right">Output Tokens</th>
-              <th class="py-2.5 px-3 text-right">Total Tokens</th>
-            </tr>
-          </thead>
-          <tbody id="telemetry-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
-            <!-- Rendered dynamically -->
-          </tbody>
-          <tfoot id="telemetry-table-foot" class="border-t-2 font-semibold font-mono">
-            <!-- Rendered dynamically with totals -->
-          </tfoot>
-        </table>
-      </div>
-    </section>
-
-    <!-- Cross-Cutting Architectural Themes -->
-    <section id="themes-section" class="space-y-4">
-      <div class="flex items-center gap-2">
-        <h2 class="text-lg font-bold text-slate-900 dark:text-slate-100">Cross-Cutting Architectural Themes</h2>
-        <button type="button" class="section-info-btn" data-doc-key="architectural_themes" aria-label="About this section" title="What is this section?">i</button>
-      </div>
-      <div id="themes-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <!-- Rendered dynamically -->
-      </div>
-    </section>
-
-    <!-- Run Comparison Delta Banner -->
-    <section id="run-comparison-banner"
-      class="hidden run-comparison-card p-4 sm:p-5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-gradient-to-r from-indigo-50/80 via-white to-purple-50/80 dark:from-indigo-950/40 dark:via-slate-900 dark:to-purple-950/30 shadow-sm backdrop-blur space-y-3">
-      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <div class="flex items-center gap-2">
-            <span
-              class="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider bg-indigo-600 text-white shadow-xs">Run
-              Comparison</span>
-            <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-              Run-over-Run Delta Analysis
-            </h2>
-            <button type="button" class="section-info-btn" data-doc-key="delta_comparator" aria-label="About this section" title="What is this section?">i</button>
-          </div>
-          <div class="text-xs text-slate-600 dark:text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
-            <span>Comparing:</span>
-            <span id="delta-baseline-label" class="font-semibold text-slate-800 dark:text-slate-200">Baseline</span>
-            <span class="text-slate-400 dark:text-slate-500">&rarr;</span>
-            <span id="delta-active-label" class="font-semibold text-slate-800 dark:text-slate-200">Active Run</span>
-            <span id="delta-git-info" class="text-slate-500 font-mono text-[11px]"></span>
-          </div>
-        </div>
-
-        <!-- Delta KPI Badges -->
-        <div class="flex items-center gap-2 flex-wrap" id="delta-kpis">
-          <div
-            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
-            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Findings</span>
-            <span id="delta-kpi-total" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
-          </div>
-          <div
-            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
-            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Crit / High</span>
-            <span id="delta-kpi-crithigh" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
-          </div>
-          <div
-            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
-            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Duration</span>
-            <span id="delta-kpi-duration" class="font-mono font-bold text-slate-800 dark:text-slate-200">0.0s</span>
-          </div>
-          <div
-            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
-            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Tokens</span>
-            <span id="delta-kpi-tokens" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Delta Filter Pills -->
-      <div class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-200 dark:border-slate-800 text-xs"
-        id="delta-filter-pills">
-        <span class="font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px]">Filter
-          Delta:</span>
-        <button type="button" data-delta-filter="ALL_ACTIVE"
-          class="delta-pill active px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
-          All Active (<span id="delta-count-active">0</span>)
-        </button>
-        <button type="button" data-delta-filter="NEW"
-          class="delta-pill delta-pill-new px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
-          + New Issues (<span id="delta-count-new">0</span>)
-        </button>
-        <button type="button" data-delta-filter="UNCHANGED"
-          class="delta-pill delta-pill-unchanged px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
-          = Unchanged (<span id="delta-count-unchanged">0</span>)
-        </button>
-        <button type="button" data-delta-filter="RESOLVED"
-          class="delta-pill delta-pill-resolved px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
-          &check; Resolved Since Baseline (<span id="delta-count-resolved">0</span>)
-        </button>
-      </div>
-    </section>
-
-    <!-- Portfolio & Hiring Signals Assessment Showcase -->
-    <section id="hiring-signals-section"
-      class="hidden space-y-6 card p-6 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 shadow-sm">
-      <!-- Section Header -->
-      <div
-        class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-        <div>
-          <div class="flex items-center gap-2.5 flex-wrap">
-            <span
-              class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-              Specialist Review
-            </span>
-            <h2 class="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
-              Portfolio &amp; Hiring Signals Assessment
-            </h2>
-          </div>
-          <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Evaluation of engineering craft, architecture, and team readiness across senior technical and non-technical
-            hiring lenses.
-          </p>
-        </div>
-
-        <!-- Header Actions: Context Pills + Copy Dossier Button -->
-        <div class="flex items-center gap-2.5 flex-wrap shrink-0 no-print">
-          <div class="flex items-center gap-1.5 flex-wrap" id="ph-context-pills">
-            <!-- Project Context Pills dynamically populated -->
-          </div>
-          <button id="copy-hiring-dossier-btn" type="button"
-            class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition-all cursor-pointer shrink-0"
-            title="Copy entire Portfolio & Hiring Signals Dossier as Markdown">
-            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 002 2v8a2 2 0 002 2z" />
-            </svg>
-            <span id="copy-dossier-label">Copy Hiring Dossier as Markdown</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- 3 Perspective Callout Cards -->
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <!-- Card 1: Executive Hiring Brief -->
-        <div
-          class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
-          <div class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
-              Executive Hiring Brief
-            </h3>
-          </div>
-          <p id="ph-executive-summary"
-            class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-          </p>
-        </div>
-
-        <!-- Card 2: Technical Reviewer Lens -->
-        <div
-          class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
-          <div class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-cyan-500"></span>
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
-              Technical Reviewer Lens (Senior Eng / EM)
-            </h3>
-          </div>
-          <p id="ph-technical-perspective"
-            class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-          </p>
-        </div>
-
-        <!-- Card 3: Recruiter & Hiring Manager Lens -->
-        <div
-          class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
-          <div class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100">
-              Recruiter &amp; Hiring Manager Lens (Non-Technical)
-            </h3>
-          </div>
-          <p id="ph-nontechnical-perspective"
-            class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-          </p>
-        </div>
-      </div>
-
-      <!-- Assessment Limitations & Verification Notes (Collapsible or Box) -->
-      <div id="ph-limitations-box"
-        class="hidden p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-amber-50/40 dark:bg-amber-950/20 text-xs text-slate-700 dark:text-slate-300 space-y-1">
-        <span class="font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider text-[11px] block">
-          Assessment Limitations &amp; Verification Notes
-        </span>
-        <p id="ph-limitations-text" class="leading-relaxed"></p>
-      </div>
-
-      <!-- 4-State Interactive Filter Bar -->
-      <div
-        class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-200 dark:border-slate-800 text-xs no-print"
-        id="ph-filter-bar">
-        <span class="font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px] mr-1">Filter
-          Signals:</span>
-        <button type="button" data-ph-filter="ALL"
-          class="ph-filter-pill active px-3 py-1 rounded-full font-semibold border transition cursor-pointer bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-sm">
-          All Signals (<span id="ph-count-all">0</span>)
-        </button>
-        <button type="button" data-ph-filter="demonstrated"
-          class="ph-filter-pill ph-pill-demonstrated px-3 py-1 rounded-full font-semibold border transition cursor-pointer text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800">
-          &check; Demonstrated Strengths (<span id="ph-count-demonstrated">0</span>)
-        </button>
-        <button type="button" data-ph-filter="potential"
-          class="ph-filter-pill ph-pill-potential px-3 py-1 rounded-full font-semibold border transition cursor-pointer text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/40 border-cyan-300 dark:border-cyan-800">
-          &#9672; Potential / Needs Verification (<span id="ph-count-potential">0</span>)
-        </button>
-        <button type="button" data-ph-filter="gap"
-          class="ph-filter-pill ph-pill-gap px-3 py-1 rounded-full font-semibold border transition cursor-pointer text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800">
-          ! Actionable Hiring Gaps (<span id="ph-count-gap">0</span>)
-        </button>
-        <button type="button" data-ph-filter="unknown"
-          class="ph-filter-pill ph-pill-unknown px-3 py-1 rounded-full font-semibold border transition cursor-pointer text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/60 border-slate-300 dark:border-slate-700">
-          ? Unknown / Unverified (<span id="ph-count-unknown">0</span>)
-        </button>
-      </div>
-
-      <!-- Signals Cards List Container -->
-      <div id="ph-signals-container" class="space-y-3">
-        <!-- Rendered dynamically -->
-      </div>
-    </section>
-
     <!-- Interactive Findings Explorer -->
-    <section class="space-y-4">
+    <section id="findings-explorer-section" class="space-y-4">
       <!-- 1. Header Block -->
       <div class="findings-explorer-header">
         <div class="flex items-center gap-2">
@@ -883,6 +732,50 @@
       <!-- Findings List -->
       <div id="findings-container" class="space-y-4">
         <!-- Finding cards rendered dynamically -->
+      </div>
+    </section>
+
+    <!-- Agent Execution & Token Telemetry -->
+    <section id="execution-telemetry-section"
+      class="execution-telemetry-section card rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">Agent Execution &amp; Token
+              Telemetry</h2>
+            <button type="button" class="section-info-btn" data-doc-key="execution_telemetry" aria-label="About this section" title="What is this section?">i</button>
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400">
+            Per-agent latency, rate-limit backoff distribution, and input/output token allocation
+          </p>
+        </div>
+        <button type="button" id="toggle-telemetry-btn" class="collapse-toggle-btn no-print" aria-expanded="true">
+          <span class="collapse-toggle-icon" aria-hidden="true">▴</span>
+          <span class="collapse-toggle-label">Collapse</span>
+        </button>
+      </div>
+
+      <div id="telemetry-table-wrapper" class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead>
+            <tr
+              class="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase tracking-wider font-semibold">
+              <th class="py-2.5 px-3">Agent / Discipline</th>
+              <th class="py-2.5 px-3">Status</th>
+              <th class="py-2.5 px-3 text-center">Findings</th>
+              <th class="py-2.5 px-3 min-w-[150px]">Duration</th>
+              <th class="py-2.5 px-3 text-right">Input Tokens</th>
+              <th class="py-2.5 px-3 text-right">Output Tokens</th>
+              <th class="py-2.5 px-3 text-right">Total Tokens</th>
+            </tr>
+          </thead>
+          <tbody id="telemetry-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
+            <!-- Rendered dynamically -->
+          </tbody>
+          <tfoot id="telemetry-table-foot" class="border-t-2 font-semibold font-mono">
+            <!-- Rendered dynamically with totals -->
+          </tfoot>
+        </table>
       </div>
     </section>
 

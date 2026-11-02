@@ -1503,6 +1503,20 @@
       `;
     }
 
+    if (doc.formula_or_logic) {
+      const formulaItems = Array.isArray(doc.formula_or_logic)
+        ? doc.formula_or_logic.map((item) => `<div>${escapeHtml(item)}</div>`).join("")
+        : `<div>${escapeHtml(doc.formula_or_logic)}</div>`;
+      html += `
+        <div class="doc-modal-section">
+          <h4 class="doc-section-heading">Formula &amp; Evaluation Logic</h4>
+          <div class="doc-formula-box">
+            ${formulaItems}
+          </div>
+        </div>
+      `;
+    }
+
     if (Array.isArray(doc.what_it_does) && doc.what_it_does.length > 0) {
       html += `
         <div class="doc-modal-section">
@@ -1510,6 +1524,17 @@
           <ul class="doc-section-list">
             ${doc.what_it_does.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}
           </ul>
+        </div>
+      `;
+    }
+
+    if (doc.how_to_use_tip) {
+      html += `
+        <div class="doc-tip-banner">
+          <div class="doc-tip-icon">💡</div>
+          <div class="doc-tip-content">
+            <span class="doc-tip-label">Pro Tip:</span> ${escapeHtml(doc.how_to_use_tip)}
+          </div>
         </div>
       `;
     }

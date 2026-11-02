@@ -14,6 +14,50 @@ if TYPE_CHECKING:
     from erb.reporting.models import FinalReviewReport
 
 
+def compute_finding_fingerprint(finding: Any) -> str:
+    """Compute a deterministic finding fingerprint matching JS computeFindingFingerprint."""
+    if not finding:
+        return ""
+    if hasattr(finding, "category"):
+        cat_val = getattr(finding.category, "value", str(finding.category))
+    elif isinstance(finding, dict):
+        cat_val = str(finding.get("category", "general"))
+    else:
+        cat_val = "general"
+    cat = (cat_val or "general").lower().strip()
+
+    if hasattr(finding, "title"):
+        title_val = finding.title or ""
+    elif isinstance(finding, dict):
+        title_val = str(finding.get("title", ""))
+    else:
+        title_val = ""
+    title = re.sub(r"[^\w\s]", "", title_val.lower())
+    title = re.sub(r"\s+", " ", title).strip()
+
+    primary_path = ""
+    evidence_details = getattr(finding, "evidence_details", None)
+    if evidence_details is None and isinstance(finding, dict):
+        evidence_details = finding.get("evidence_details")
+    if evidence_details and len(evidence_details) > 0:
+        first_ed = evidence_details[0]
+        if hasattr(first_ed, "path") or hasattr(first_ed, "location"):
+            primary_path = (
+                getattr(first_ed, "path", None)
+                or getattr(first_ed, "location", None)
+                or ""
+            ).strip()
+        elif isinstance(first_ed, dict):
+            primary_path = (first_ed.get("path") or first_ed.get("location") or "").strip()
+    elif hasattr(finding, "evidence") and finding.evidence:
+        primary_path = str(finding.evidence[0]).strip()
+    elif isinstance(finding, dict) and finding.get("evidence"):
+        primary_path = str(finding["evidence"][0]).strip()
+
+    clean_path = primary_path.lower().replace("\\", "/").split(":")[0].strip()
+    return f"{cat}::{title}::{clean_path}"
+
+
 @dataclass(frozen=True)
 class ArchetypeProfile:
     project_type: str
@@ -844,6 +888,34 @@ def persist_html_dashboard(
         sorted_themes = sorted(report.themes, key=_theme_sort_key)
         summary_text = report.summary or report.executive_summary or ""
 
+        # Pre-populate triage status from triage_state.json if available
+        triage_state_path = target_dir / "triage_state.json"
+        triage_map: dict[str, str] = {}
+        if triage_state_path.is_file():
+            try:
+                triage_map = json.loads(triage_state_path.read_text(encoding="utf-8"))
+            except Exception:
+                triage_map = {}
+
+        formatted_findings: list[dict[str, Any]] = []
+        for f in sorted_findings:
+            f_json = _format_finding_json(f)
+            if triage_map:
+                f_id = f_json.get("id") or (getattr(f, "id", None) or "")
+                f_fp = compute_finding_fingerprint(f_json)
+                saved_status = triage_map.get(f_fp) or (triage_map.get(f_id) if f_id else None)
+                if saved_status and saved_status.lower() in {
+                    "open",
+                    "in_progress",
+                    "acknowledged",
+                    "false_positive",
+                }:
+                    norm_saved = saved_status.lower()
+                    f_json["triage_status"] = norm_saved
+                    if hasattr(f, "triage_status"):
+                        f.triage_status = norm_saved
+            formatted_findings.append(f_json)
+
         stats_payload = {
             "agents_executed": report.statistics.agents_executed,
             "raw_findings": report.statistics.raw_findings,
@@ -880,7 +952,7 @@ def persist_html_dashboard(
             "summary": summary_text,
             "executive_summary": report.executive_summary or summary_text,
             "themes": [t.model_dump(mode="json") for t in sorted_themes],
-            "findings": [_format_finding_json(f) for f in sorted_findings],
+            "findings": formatted_findings,
             "statistics": stats_payload,
             "generated_at": now.isoformat(),
             "report_filename": json_filename,

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from erb.core.findings import (
@@ -78,6 +78,16 @@ class SynthesizedFinding(BaseModel):
     source_agents: list[str] = Field(default_factory=list)
     corroboration_count: int = 1
     matched_themes: list[str] = Field(default_factory=list)
+    triage_status: str = "open"
+
+    @field_validator("triage_status")
+    @classmethod
+    def _validate_triage_status(cls, v: str) -> str:
+        val = (v or "open").lower().strip()
+        allowed = {"open", "in_progress", "acknowledged", "false_positive"}
+        if val not in allowed:
+            return "open"
+        return val
 
     @model_validator(mode="after")
     def _compute_consensus(self) -> Self:

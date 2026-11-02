@@ -3,6 +3,7 @@ from __future__ import annotations
 import functools
 import http.server
 import json
+import os
 import sys
 import threading
 import urllib.parse
@@ -10,7 +11,11 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-from erb.reporting.html_dashboard import scan_hiring_signals_reports_dir, scan_reports_dir
+from erb.reporting.html_dashboard import (
+    compute_finding_fingerprint,
+    scan_hiring_signals_reports_dir,
+    scan_reports_dir,
+)
 
 
 class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
@@ -25,6 +30,146 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
     ) -> None:
         self.entry_page = entry_page
         super().__init__(*args, directory=directory, **kwargs)
+
+    @property
+    def project_dir(self) -> Path:
+        return Path(self.directory) if self.directory else Path.cwd()
+
+    def do_POST(self) -> None:
+        parsed_url = urllib.parse.urlparse(self.path)
+        path = parsed_url.path
+
+        if path in ("/api/triage", "/api/triage/"):
+            self.handle_api_triage()
+            return
+
+        self.send_error(404, "Endpoint not found")
+
+    def handle_api_triage(self) -> None:
+        try:
+            content_length = int(self.headers.get("Content-Length", 0))
+            body_bytes = self.rfile.read(content_length)
+            data = json.loads(body_bytes.decode("utf-8"))
+        except Exception:
+            self.send_error(400, "Invalid JSON body")
+            return
+
+        report_filename = data.get("report_filename")
+        finding_id = data.get("finding_id", "")
+        fingerprint = data.get("fingerprint", "")
+        triage_status = str(data.get("triage_status", "")).lower().strip()
+
+        allowed_statuses = {"open", "in_progress", "acknowledged", "false_positive"}
+        if triage_status not in allowed_statuses:
+            self.send_error(400, f"Invalid triage_status: {triage_status}")
+            return
+
+        # Security validation for report_filename: safe .json file, no traversal
+        project_dir = self.project_dir.resolve()
+        if (
+            not report_filename
+            or not isinstance(report_filename, str)
+            or not report_filename.endswith(".json")
+        ):
+            self.send_error(400, "Invalid or missing report_filename")
+            return
+
+        target_file = (project_dir / report_filename).resolve()
+        try:
+            target_file.relative_to(project_dir)
+        except ValueError:
+            self.send_error(403, "Path traversal forbidden")
+            return
+
+        # 1. Update target report file if it exists
+        updated = False
+        if target_file.is_file():
+            try:
+                report_data = json.loads(target_file.read_text(encoding="utf-8"))
+                findings = report_data.get("findings", [])
+                for f in findings:
+                    f_id = f.get("id")
+                    f_fp = compute_finding_fingerprint(f)
+                    if (finding_id and f_id == finding_id) or (fingerprint and f_fp == fingerprint):
+                        f["triage_status"] = triage_status
+                        updated = True
+                if updated:
+                    self._atomic_write_json(target_file, report_data)
+            except Exception:
+                pass
+
+        # 2. Update triage_state.json
+        triage_state_path = project_dir / "triage_state.json"
+        triage_map: dict[str, str] = {}
+        if triage_state_path.is_file():
+            try:
+                triage_map = json.loads(triage_state_path.read_text(encoding="utf-8"))
+            except Exception:
+                triage_map = {}
+
+        if fingerprint:
+            triage_map[fingerprint] = triage_status
+        if finding_id:
+            triage_map[finding_id] = triage_status
+
+        try:
+            self._atomic_write_json(triage_state_path, triage_map)
+        except Exception:
+            pass
+
+        # 3. Synchronize matching findings across other *_report_*.json in project_dir
+        other_files = list(project_dir.glob("*_report_*.json"))
+        report_json_file = project_dir / "report.json"
+        if report_json_file.is_file():
+            other_files.append(report_json_file)
+
+        for other_json in other_files:
+            if other_json == target_file:
+                continue
+            try:
+                rep = json.loads(other_json.read_text(encoding="utf-8"))
+                other_findings = rep.get("findings", [])
+                other_updated = False
+                for of in other_findings:
+                    of_id = of.get("id")
+                    of_fp = compute_finding_fingerprint(of)
+                    if (
+                        (fingerprint and of_fp == fingerprint)
+                        or (finding_id and of_id == finding_id)
+                    ):
+                        of["triage_status"] = triage_status
+                        other_updated = True
+                if other_updated:
+                    self._atomic_write_json(other_json, rep)
+            except Exception:
+                continue
+
+        resp_payload = json.dumps({
+            "status": "ok",
+            "saved": True,
+            "triage_status": triage_status,
+        }).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(resp_payload)))
+        self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+        self.end_headers()
+        self.wfile.write(resp_payload)
+
+    @staticmethod
+    def _atomic_write_json(target_path: Path, data: Any) -> None:
+        temp_file = target_path.with_suffix(f".tmp.{os.getpid()}.{threading.get_ident()}")
+        try:
+            content = json.dumps(data, indent=2) + "\n"
+            temp_file.write_text(content, encoding="utf-8")
+            temp_file.replace(target_path)
+        except Exception:
+            if temp_file.exists():
+                try:
+                    temp_file.unlink()
+                except OSError:
+                    pass
+            raise
 
     def do_GET(self) -> None:
         parsed_url = urllib.parse.urlparse(self.path)

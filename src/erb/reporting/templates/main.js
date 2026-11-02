@@ -158,7 +158,7 @@
   const scorecardCountSkipped = document.getElementById("scorecard-count-skipped");
   const disciplineGrid = document.getElementById("discipline-grid");
 
-  const telemetryPanelSection = document.getElementById("telemetry-panel-section");
+  const telemetryPanelSection = document.getElementById("execution-telemetry-section") || document.getElementById("telemetry-panel-section");
   const toggleTelemetryBtn = document.getElementById("toggle-telemetry-btn");
   const telemetryTableWrapper = document.getElementById("telemetry-table-wrapper");
   const telemetryTableBody = document.getElementById("telemetry-table-body");
@@ -209,26 +209,11 @@
 
   let allThemes = [];
 
-  // Portfolio & Hiring Signals DOM Elements
-  const portfolioHiringSection = document.getElementById("hiring-signals-section");
-  const phContextPills = document.getElementById("ph-context-pills");
-  const copyHiringDossierBtn = document.getElementById("copy-hiring-dossier-btn");
-  const copyDossierLabel = document.getElementById("copy-dossier-label");
-  const phExecutiveSummary = document.getElementById("ph-executive-summary");
-  const phTechnicalPerspective = document.getElementById("ph-technical-perspective");
-  const phNontechnicalPerspective = document.getElementById("ph-nontechnical-perspective");
-  const phLimitationsBox = document.getElementById("ph-limitations-box");
-  const phLimitationsText = document.getElementById("ph-limitations-text");
-  const phCountAll = document.getElementById("ph-count-all");
-  const phCountDemonstrated = document.getElementById("ph-count-demonstrated");
-  const phCountPotential = document.getElementById("ph-count-potential");
-  const phCountGap = document.getElementById("ph-count-gap");
-  const phCountUnknown = document.getElementById("ph-count-unknown");
-  const phFilterBar = document.getElementById("ph-filter-bar");
-  const phSignalsContainer = document.getElementById("ph-signals-container");
-
-  let currentPortfolioData = null;
-  let activePortfolioFilter = "ALL";
+  // PDF Export Dropdown DOM Elements
+  const exportPdfMenuBtn = document.getElementById("export-pdf-menu-btn");
+  const exportPdfDropdown = document.getElementById("export-pdf-dropdown");
+  const exportPdfStandardBtn = document.getElementById("export-pdf-standard-btn");
+  const exportPdfWithTelemetryBtn = document.getElementById("export-pdf-with-telemetry-btn");
 
   // Theme Management
   function initTheme() {
@@ -246,14 +231,50 @@
     localStorage.setItem("erb-theme", isDark ? "dark" : "light");
   }
 
-  // PDF Export Flow (Requirement 4)
-  function exportAsPdf() {
+  // Toast Notification
+  function showToast(message) {
+    const existing = document.querySelector(".toast-notice");
+    if (existing) existing.remove();
+
+    const toast = document.createElement("div");
+    toast.className = "toast-notice no-print";
+    toast.innerHTML = `
+      <svg class="w-4 h-4 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+      </svg>
+      <span>${escapeHtml(message)}</span>
+    `;
+    document.body.appendChild(toast);
+    setTimeout(() => {
+      toast.style.opacity = "0";
+      toast.style.transition = "opacity 0.3s ease";
+      setTimeout(() => toast.remove(), 300);
+    }, 2500);
+  }
+
+  // PDF Export Flow (with Optional Telemetry)
+  function exportAsPdf({ includeTelemetry = false } = {}) {
     closeDocModal();
+    closeStatusModal();
+    if (exportPdfDropdown) {
+      exportPdfDropdown.classList.add("hidden");
+      if (exportPdfMenuBtn) exportPdfMenuBtn.setAttribute("aria-expanded", "false");
+    }
+
     const previousTitle = document.title;
     const baseName = currentReportFilename
       ? currentReportFilename.replace(/\.json$/i, "")
       : `${currentReportData?.repository || "engineering-review-board"}_report`;
     document.title = baseName;
+
+    if (includeTelemetry) {
+      document.body.classList.add("print-include-telemetry");
+      if (telemetryTableWrapper) {
+        telemetryTableWrapper.classList.remove("hidden");
+      }
+    } else {
+      document.body.classList.remove("print-include-telemetry");
+    }
 
     // Ensure all finding cards and code evidence blocks are fully visible
     document.querySelectorAll(".finding-card-details").forEach(el => {
@@ -263,14 +284,15 @@
       el.setAttribute("open", "");
     });
 
-    closeDocModal();
-    closeStatusModal();
-
     window.print();
 
-    setTimeout(() => {
+    const cleanup = () => {
       document.title = previousTitle;
-    }, 1000);
+      document.body.classList.remove("print-include-telemetry");
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    setTimeout(cleanup, 1500);
   }
 
   // Deterministic Client-Side Finding Fingerprinting (Phase 4)
@@ -294,15 +316,20 @@
   }
   window.computeFindingFingerprint = computeFindingFingerprint;
 
-  // Local Developer Triage Storage (Phase 4)
+  // Local Developer Triage Storage & Cross-Run Synchronization (Phase 4)
   function getTriageStorageKey() {
     const proj = currentReportData?.repository || cachedManifest?.project_name || "engineering-review-board";
     return `erb_triage_${proj.replace(/[^\w\-_.]/g, "_")}`;
   }
 
   function getFindingTriageStatus(finding) {
+    if (!finding) return "OPEN";
+    if (typeof finding === "object" && finding.triage_status) {
+      const st = String(finding.triage_status).toUpperCase();
+      if (st && st !== "OPEN") return st;
+    }
     const fp = typeof finding === "string" ? finding : computeFindingFingerprint(finding);
-    if (!fp) return "OPEN";
+    if (!fp) return (typeof finding === "object" && finding.triage_status) ? String(finding.triage_status).toUpperCase() : "OPEN";
     try {
       const key = getTriageStorageKey();
       const raw = localStorage.getItem(key);
@@ -311,6 +338,9 @@
         if (map[fp]) return map[fp];
       }
     } catch (_) { }
+    if (typeof finding === "object" && finding.triage_status) {
+      return String(finding.triage_status).toUpperCase();
+    }
     return "OPEN";
   }
 
@@ -321,9 +351,53 @@
       const key = getTriageStorageKey();
       const raw = localStorage.getItem(key);
       const map = raw ? JSON.parse(raw) : {};
-      map[fp] = status;
+      map[fp] = String(status).toUpperCase();
       localStorage.setItem(key, JSON.stringify(map));
     } catch (_) { }
+  }
+
+  async function updateFindingTriageStatus(finding, status) {
+    const normStatus = (status || "open").toLowerCase();
+    const fp = typeof finding === "string" ? finding : computeFindingFingerprint(finding);
+    if (typeof finding === "object" && finding !== null) {
+      finding.triage_status = normStatus;
+    }
+    if (fp) {
+      try {
+        const key = getTriageStorageKey();
+        const raw = localStorage.getItem(key);
+        const map = raw ? JSON.parse(raw) : {};
+        map[fp] = normStatus.toUpperCase();
+        localStorage.setItem(key, JSON.stringify(map));
+      } catch (_) { }
+    }
+
+    // Persist to disk via POST /api/triage
+    if (currentReportFilename && typeof finding === "object" && finding !== null) {
+      try {
+        const res = await fetch("/api/triage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            report_filename: currentReportFilename,
+            finding_id: finding.id || "",
+            fingerprint: fp,
+            triage_status: normStatus
+          })
+        });
+        if (res.ok) {
+          showToast("✓ Triage status saved to report.json");
+        } else {
+          showToast("✓ Triage status saved (local storage)");
+        }
+      } catch (err) {
+        showToast("✓ Triage status saved (local storage)");
+      }
+    } else {
+      showToast("✓ Triage status saved (local storage)");
+    }
+
+    applyFindingsFilter();
   }
 
   // Populate "Compare With" Baseline Selector (Phase 4)
@@ -606,9 +680,43 @@
 
   // Render Full Dashboard
   function renderReport(data, filename) {
+    if (!data) return;
+
+    // Defensively filter out hiring-signals from agent_executions and findings
+    if (Array.isArray(data.agent_executions)) {
+      data.agent_executions = data.agent_executions.filter(ae => {
+        const n = (ae.name || "").toLowerCase();
+        return n !== "hiring-signals" && n !== "portfolio-hiring";
+      });
+    }
+    if (Array.isArray(data.findings)) {
+      data.findings = data.findings.filter(f => {
+        const c = (f.category || "").toLowerCase();
+        return c !== "hiring_signals" && c !== "portfolio_hiring";
+      });
+    }
+    if (data.hiring_signals) {
+      delete data.hiring_signals;
+    }
+
     currentReportData = data;
     currentReportFilename = filename;
     allFindings = data.findings || [];
+
+    // Initialize and sync triage_status across report and localStorage
+    allFindings.forEach(f => {
+      const jsonStatus = (f.triage_status || "").toUpperCase();
+      const validStatuses = ["OPEN", "IN_PROGRESS", "ACKNOWLEDGED", "FALSE_POSITIVE"];
+      const localStatus = getFindingTriageStatus(f);
+      if (jsonStatus && validStatuses.includes(jsonStatus) && jsonStatus !== "OPEN") {
+        f.triage_status = jsonStatus.toLowerCase();
+        setFindingTriageStatus(f, jsonStatus);
+      } else if (localStatus && localStatus !== "OPEN") {
+        f.triage_status = localStatus.toLowerCase();
+      } else {
+        f.triage_status = (jsonStatus || "open").toLowerCase();
+      }
+    });
 
     // Header & Archetype Updates
     const archetype = resolveArchetype(data, cachedManifest);
@@ -821,9 +929,6 @@
     // Agent Execution & Token Telemetry Table
     renderTelemetryTable(data.agent_executions, data.total_usage, data.duration_seconds, data.synthesis_usage);
 
-    // Portfolio & Hiring Signals Assessment
-    renderHiringSignals(data.hiring_signals);
-
     // Findings Filter Setup & Render
     populateCategories();
     populateCompareSelector();
@@ -868,7 +973,6 @@
     "product-engineering": "Product & Domain Alignment",
     "frontend-engineering": "Frontend & UI Engineering",
     "ai-llm-engineering": "AI & LLM Integration",
-    "hiring-signals": "Engineering Practices",
   };
 
   function formatAgentTitle(name) {
@@ -964,14 +1068,10 @@
     if (!disciplineGrid || !disciplineScorecardSection) return;
     const rawExecutions = agentExecutions || [];
 
-    // Filter out hiring-signals when not executed / skipped in defect review
+    // Filter out hiring-signals unconditionally in defect review
     const executions = rawExecutions.filter(ae => {
       const name = (ae.name || "").toLowerCase();
-      const st = (ae.status || "").toLowerCase();
-      if ((name === "hiring-signals" || name === "portfolio-hiring") && (st === "skipped" || st === "not_executed")) {
-        return false;
-      }
-      return true;
+      return name !== "hiring-signals" && name !== "portfolio-hiring";
     });
 
     if (executions.length === 0) {
@@ -1318,374 +1418,7 @@
     }
   }
 
-  // 4. Render Portfolio & Hiring Signals Assessment
-  function renderHiringSignals(phData) {
-    if (!portfolioHiringSection) return;
-    if (!phData || !phData.enabled) {
-      portfolioHiringSection.classList.add("hidden");
-      currentPortfolioData = null;
-      return;
-    }
 
-    portfolioHiringSection.classList.remove("hidden");
-    currentPortfolioData = phData;
-
-    // Project Context Pills
-    if (phContextPills) {
-      phContextPills.innerHTML = "";
-      const types = phData.project_types || [];
-      types.forEach(t => {
-        const pill = document.createElement("span");
-        pill.className = "px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800";
-        pill.textContent = t;
-        phContextPills.appendChild(pill);
-      });
-    }
-
-    // 3 Perspective Callout Cards
-    if (phExecutiveSummary) {
-      phExecutiveSummary.textContent = phData.executive_summary || "No executive brief provided.";
-    }
-    if (phTechnicalPerspective) {
-      phTechnicalPerspective.textContent = phData.technical_perspective || "No technical reviewer perspective provided.";
-    }
-    if (phNontechnicalPerspective) {
-      phNontechnicalPerspective.textContent = phData.nontechnical_perspective || "No non-technical hiring perspective provided.";
-    }
-
-    // Limitations Box
-    if (phLimitationsBox && phLimitationsText) {
-      if (phData.limitations && phData.limitations.trim()) {
-        phLimitationsText.textContent = phData.limitations;
-        phLimitationsBox.classList.remove("hidden");
-      } else {
-        phLimitationsBox.classList.add("hidden");
-      }
-    }
-
-    // Signal Counts
-    const signals = phData.signals || [];
-    let demCount = phData.demonstrated_count ?? 0;
-    let potCount = phData.potential_count ?? 0;
-    let gapCount = phData.gap_count ?? 0;
-    let unkCount = phData.unknown_count ?? 0;
-
-    if (demCount === 0 && potCount === 0 && gapCount === 0 && unkCount === 0 && signals.length > 0) {
-      signals.forEach(s => {
-        const st = (s.status || "").toLowerCase();
-        if (st === "demonstrated") demCount++;
-        else if (st === "potential") potCount++;
-        else if (st === "gap") gapCount++;
-        else if (st === "unknown") unkCount++;
-      });
-    }
-
-    if (phCountAll) phCountAll.textContent = signals.length;
-    if (phCountDemonstrated) phCountDemonstrated.textContent = demCount;
-    if (phCountPotential) phCountPotential.textContent = potCount;
-    if (phCountGap) phCountGap.textContent = gapCount;
-    if (phCountUnknown) phCountUnknown.textContent = unkCount;
-
-    // Reset filter pills to ALL
-    activePortfolioFilter = "ALL";
-    document.querySelectorAll(".ph-filter-pill").forEach(p => {
-      const isAll = (p.getAttribute("data-ph-filter") || "").toUpperCase() === "ALL";
-      if (isAll) {
-        p.classList.add("active", "bg-white", "dark:bg-slate-800", "shadow-sm");
-      } else {
-        p.classList.remove("active", "bg-white", "dark:bg-slate-800", "shadow-sm");
-      }
-    });
-
-    // Render Signals
-    renderPortfolioSignals(signals, "ALL");
-  }
-
-  function renderPortfolioSignals(signals, filter) {
-    if (!phSignalsContainer) return;
-    phSignalsContainer.innerHTML = "";
-
-    const activeFilter = (filter || "ALL").toLowerCase();
-    const filtered = (signals || []).filter(s => {
-      if (activeFilter === "all") return true;
-      return (s.status || "").toLowerCase() === activeFilter;
-    });
-
-    if (filtered.length === 0) {
-      const emptyBox = document.createElement("div");
-      emptyBox.className = "p-8 text-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-sm";
-      emptyBox.innerHTML = `No signals found matching the <strong>${escapeHtml(filter)}</strong> filter.`;
-      phSignalsContainer.appendChild(emptyBox);
-      return;
-    }
-
-    filtered.forEach(signal => {
-      const card = document.createElement("div");
-      const statusKey = (signal.status || "unknown").toLowerCase();
-      let borderClass = "border-l-slate-400";
-      let statusBadgeClass = "status-badge-unknown";
-      let statusIcon = "?";
-
-      if (statusKey === "demonstrated") {
-        borderClass = "border-l-emerald-500";
-        statusBadgeClass = "status-badge-demonstrated";
-        statusIcon = "&check;";
-      } else if (statusKey === "potential") {
-        borderClass = "border-l-cyan-500";
-        statusBadgeClass = "status-badge-potential";
-        statusIcon = "&#9672;";
-      } else if (statusKey === "gap") {
-        borderClass = "border-l-amber-500";
-        statusBadgeClass = "status-badge-gap";
-        statusIcon = "!";
-      }
-
-      card.className = `ph-signal-card p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs border-l-4 ${borderClass} space-y-3`;
-
-      // Header Row: Badges
-      const headerRow = document.createElement("div");
-      headerRow.className = "flex items-center justify-between gap-2 flex-wrap";
-
-      const badgesLeft = document.createElement("div");
-      badgesLeft.className = "flex items-center gap-2 flex-wrap";
-
-      // Status Badge
-      const statusBadge = document.createElement("span");
-      statusBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1 shadow-2xs ${statusBadgeClass}`;
-      statusBadge.innerHTML = `<span>${statusIcon}</span><span>${escapeHtml(statusKey.toUpperCase())}</span>`;
-      badgesLeft.appendChild(statusBadge);
-
-      // Dimension Pill
-      if (signal.signal_dimension) {
-        const dimPill = document.createElement("span");
-        dimPill.className = "px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700";
-        dimPill.textContent = signal.signal_dimension;
-        badgesLeft.appendChild(dimPill);
-      }
-
-      // Confidence Badge
-      if (signal.confidence !== undefined && signal.confidence !== null) {
-        const confBadge = document.createElement("span");
-        confBadge.className = "px-2 py-0.5 rounded-full text-xs text-slate-400 font-mono";
-        confBadge.textContent = `conf: ${signal.confidence}`;
-        badgesLeft.appendChild(confBadge);
-      }
-
-      headerRow.appendChild(badgesLeft);
-      card.appendChild(headerRow);
-
-      // Title
-      const titleEl = document.createElement("h3");
-      titleEl.className = "text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 leading-snug";
-      titleEl.textContent = signal.title;
-      card.appendChild(titleEl);
-
-      // What Evidence Shows (Summary)
-      if (signal.summary) {
-        const sumEl = document.createElement("p");
-        sumEl.className = "text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed";
-        sumEl.textContent = signal.summary;
-        card.appendChild(sumEl);
-      }
-
-      // Details grid: Why Hiring Teams Care & Recommendation
-      if (signal.hiring_relevance || signal.recommendation) {
-        const detailsGrid = document.createElement("div");
-        detailsGrid.className = "grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 text-xs";
-
-        if (signal.hiring_relevance) {
-          const relBox = document.createElement("div");
-          relBox.className = "p-3 rounded-lg bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/40 space-y-1";
-          relBox.innerHTML = `
-            <span class="font-bold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider text-[11px] block">Why Hiring Teams Care:</span>
-            <span class="text-slate-700 dark:text-slate-300 leading-relaxed block">${escapeHtml(signal.hiring_relevance)}</span>
-          `;
-          detailsGrid.appendChild(relBox);
-        }
-
-        if (signal.recommendation) {
-          const isGap = statusKey === "gap";
-          const boxBg = isGap
-            ? "bg-amber-50/50 dark:bg-amber-950/20 border-amber-100 dark:border-amber-900/40"
-            : "bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-100 dark:border-emerald-900/40";
-          const labelColor = isGap
-            ? "text-amber-700 dark:text-amber-300"
-            : "text-emerald-700 dark:text-emerald-300";
-          const labelText = isGap
-            ? "Recommended Action / Remediation:"
-            : "Interview Talking Point / How to Highlight:";
-
-          const recBox = document.createElement("div");
-          recBox.className = `p-3 rounded-lg ${boxBg} border space-y-1`;
-          recBox.innerHTML = `
-            <span class="font-bold ${labelColor} uppercase tracking-wider text-[11px] block">${labelText}</span>
-            <span class="text-slate-700 dark:text-slate-300 leading-relaxed block">${escapeHtml(signal.recommendation)}</span>
-          `;
-          detailsGrid.appendChild(recBox);
-        }
-
-        card.appendChild(detailsGrid);
-      }
-
-      // Evidence Details & Locations
-      const evidenceDetails = signal.evidence_details || [];
-      const evidenceStrings = signal.evidence || [];
-
-      if (evidenceDetails.length > 0) {
-        const evSection = document.createElement("div");
-        evSection.className = "space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs";
-
-        const evHeading = document.createElement("div");
-        evHeading.className = "text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400";
-        evHeading.textContent = "Inspected Code & Artifact Evidence:";
-        evSection.appendChild(evHeading);
-
-        evidenceDetails.forEach(ed => {
-          const itemBox = document.createElement("div");
-          itemBox.className = "evidence-item-card rounded-lg border border-slate-200 dark:border-slate-800 p-2.5 space-y-2";
-
-          const badgeRow = document.createElement("div");
-          badgeRow.className = "flex items-center gap-2 flex-wrap text-xs";
-
-          const locBadge = document.createElement("span");
-          locBadge.className = "inline-flex items-center gap-1.5 px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-slate-800 dark:text-slate-200 font-semibold shadow-2xs";
-          locBadge.innerHTML = `
-            <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-            <span>${escapeHtml(ed.location || ed.path || ed.evidence_id)}</span>
-          `;
-          badgeRow.appendChild(locBadge);
-
-          if (ed.role) {
-            const roleBadge = document.createElement("span");
-            roleBadge.className = "evidence-role-badge";
-            roleBadge.textContent = ed.role;
-            badgeRow.appendChild(roleBadge);
-          }
-
-          itemBox.appendChild(badgeRow);
-
-          if (ed.excerpt && ed.excerpt.trim()) {
-            const detailsEl = document.createElement("details");
-            detailsEl.className = "evidence-excerpt-details";
-            const summaryEl = document.createElement("summary");
-            summaryEl.className = "cursor-pointer font-mono text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 select-none";
-            summaryEl.textContent = "View inspected code excerpt";
-            detailsEl.appendChild(summaryEl);
-
-            const preEl = document.createElement("pre");
-            preEl.className = "evidence-code-block font-mono text-xs p-2.5 rounded bg-slate-900 text-slate-100 dark:bg-slate-950 overflow-x-auto mt-1.5 leading-relaxed";
-            preEl.textContent = ed.excerpt;
-            detailsEl.appendChild(preEl);
-
-            itemBox.appendChild(detailsEl);
-          }
-
-          evSection.appendChild(itemBox);
-        });
-
-        card.appendChild(evSection);
-      } else if (evidenceStrings.length > 0) {
-        const evSection = document.createElement("div");
-        evSection.className = "flex items-center gap-2 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800 text-xs";
-        const label = document.createElement("span");
-        label.className = "text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400";
-        label.textContent = "Locations:";
-        evSection.appendChild(label);
-
-        evidenceStrings.forEach(loc => {
-          const locBadge = document.createElement("span");
-          locBadge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-slate-700 dark:text-slate-300 text-xs border border-slate-200 dark:border-slate-700";
-          locBadge.textContent = loc;
-          evSection.appendChild(locBadge);
-        });
-        card.appendChild(evSection);
-      }
-
-      phSignalsContainer.appendChild(card);
-    });
-  }
-
-  function generateHiringDossierMarkdown(phData) {
-    if (!phData) return "";
-    const repo = (currentReportData && currentReportData.repository) || "Repository";
-    const types = (phData.project_types || []).join(", ") || "General";
-    const lines = [];
-
-    lines.push(`# Portfolio & Hiring Signals Assessment: ${repo}`);
-    lines.push(`**Project Type(s)**: ${types}`);
-    lines.push("");
-
-    if (phData.executive_summary) {
-      lines.push("## Executive Hiring Brief");
-      lines.push(phData.executive_summary);
-      lines.push("");
-    }
-
-    if (phData.technical_perspective) {
-      lines.push("## Technical Reviewer Lens (Senior Eng / EM / Architect)");
-      lines.push(phData.technical_perspective);
-      lines.push("");
-    }
-
-    if (phData.nontechnical_perspective) {
-      lines.push("## Recruiter & Hiring Manager Lens (Non-Technical)");
-      lines.push(phData.nontechnical_perspective);
-      lines.push("");
-    }
-
-    if (phData.limitations) {
-      lines.push("## Assessment Limitations & Verification Notes");
-      lines.push(phData.limitations);
-      lines.push("");
-    }
-
-    lines.push("## Hiring Signals Summary");
-    lines.push(`- **Demonstrated Strengths**: ${phData.demonstrated_count || 0}`);
-    lines.push(`- **Potential / Needs Verification**: ${phData.potential_count || 0}`);
-    lines.push(`- **Actionable Hiring Gaps**: ${phData.gap_count || 0}`);
-    lines.push(`- **Unknown / Unverified**: ${phData.unknown_count || 0}`);
-    lines.push("");
-
-    const signals = phData.signals || [];
-    if (signals.length > 0) {
-      lines.push("## Detailed Assessment Signals");
-      lines.push("");
-
-      const groups = [
-        { key: "demonstrated", heading: "### Demonstrated Strengths" },
-        { key: "potential", heading: "### Potential Signals (Verify in Interview)" },
-        { key: "gap", heading: "### Actionable Hiring Gaps" },
-        { key: "unknown", heading: "### Unknown / Unverified Dimensions" },
-      ];
-
-      groups.forEach(g => {
-        const groupSignals = signals.filter(s => (s.status || "").toLowerCase() === g.key);
-        if (groupSignals.length > 0) {
-          lines.push(g.heading);
-          lines.push("");
-          groupSignals.forEach(s => {
-            const dim = s.signal_dimension ? ` [${s.signal_dimension}]` : "";
-            lines.push(`#### [${s.status.toUpperCase()}] ${s.title}${dim}`);
-            if (s.summary) {
-              lines.push(`- **What Evidence Shows**: ${s.summary}`);
-            }
-            if (s.hiring_relevance) {
-              lines.push(`- **Why Hiring Teams Care**: ${s.hiring_relevance}`);
-            }
-            if (s.recommendation) {
-              lines.push(`- **Recommendation / Talking Point**: ${s.recommendation}`);
-            }
-            if (s.evidence && s.evidence.length > 0) {
-              lines.push(`- **File Locations**: ${s.evidence.join(", ")}`);
-            }
-            lines.push("");
-          });
-        }
-      });
-    }
-
-    return lines.join("\n");
-  }
 
   // Bidirectional Finding Resolution for Themes
   function findFindingsForTheme(theme, findings) {
@@ -2288,12 +2021,9 @@
       if (opt.val === currTriage) o.selected = true;
       triageSelect.appendChild(o);
     });
-    triageSelect.addEventListener("change", (e) => {
+    triageSelect.addEventListener("change", async (e) => {
       e.stopPropagation();
-      setFindingTriageStatus(finding, e.target.value);
-      if (triageFilter && triageFilter.value !== "ALL") {
-        applyFindingsFilter();
-      }
+      await updateFindingTriageStatus(finding, e.target.value);
     });
     actionsRight.appendChild(triageSelect);
 
@@ -2864,12 +2594,9 @@
         if (opt.val === currTriage) o.selected = true;
         triageSelect.appendChild(o);
       });
-      triageSelect.addEventListener("change", (e) => {
+      triageSelect.addEventListener("change", async (e) => {
         e.stopPropagation();
-        setFindingTriageStatus(finding, e.target.value);
-        if (triageFilter && triageFilter.value !== "ALL") {
-          applyFindingsFilter();
-        }
+        await updateFindingTriageStatus(finding, e.target.value);
       });
       triageCell.appendChild(triageSelect);
 
@@ -2922,7 +2649,36 @@
 
   // Event Listeners
   if (themeToggle) themeToggle.addEventListener("click", toggleTheme);
-  if (exportPdfBtn) exportPdfBtn.addEventListener("click", exportAsPdf);
+  if (exportPdfBtn) {
+    exportPdfBtn.addEventListener("click", () => exportAsPdf({ includeTelemetry: false }));
+  }
+  if (exportPdfMenuBtn && exportPdfDropdown) {
+    exportPdfMenuBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isHidden = exportPdfDropdown.classList.toggle("hidden");
+      exportPdfMenuBtn.setAttribute("aria-expanded", isHidden ? "false" : "true");
+    });
+  }
+  if (exportPdfStandardBtn) {
+    exportPdfStandardBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (exportPdfDropdown) {
+        exportPdfDropdown.classList.add("hidden");
+        if (exportPdfMenuBtn) exportPdfMenuBtn.setAttribute("aria-expanded", "false");
+      }
+      exportAsPdf({ includeTelemetry: false });
+    });
+  }
+  if (exportPdfWithTelemetryBtn) {
+    exportPdfWithTelemetryBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (exportPdfDropdown) {
+        exportPdfDropdown.classList.add("hidden");
+        if (exportPdfMenuBtn) exportPdfMenuBtn.setAttribute("aria-expanded", "false");
+      }
+      exportAsPdf({ includeTelemetry: true });
+    });
+  }
   if (reportSelect) {
     reportSelect.addEventListener("change", (e) => {
       fetchAndRenderReport(e.target.value);
@@ -3036,42 +2792,6 @@
     });
   }
 
-  // Portfolio & Hiring Signals Filter Pills
-  document.querySelectorAll(".ph-filter-pill").forEach(pill => {
-    pill.addEventListener("click", () => {
-      document.querySelectorAll(".ph-filter-pill").forEach(p => {
-        p.classList.remove("active", "bg-white", "dark:bg-slate-800", "shadow-sm");
-      });
-      pill.classList.add("active", "bg-white", "dark:bg-slate-800", "shadow-sm");
-      activePortfolioFilter = pill.getAttribute("data-ph-filter") || "ALL";
-      if (currentPortfolioData && currentPortfolioData.signals) {
-        renderPortfolioSignals(currentPortfolioData.signals, activePortfolioFilter);
-      }
-    });
-  });
-
-  // Copy Hiring Dossier as Markdown Button
-  if (copyHiringDossierBtn) {
-    copyHiringDossierBtn.addEventListener("click", async () => {
-      if (!currentPortfolioData) return;
-      try {
-        const md = generateHiringDossierMarkdown(currentPortfolioData);
-        await navigator.clipboard.writeText(md);
-        const origText = copyDossierLabel ? copyDossierLabel.textContent : "Copy Hiring Dossier as Markdown";
-        if (copyDossierLabel) copyDossierLabel.textContent = "Copied Dossier!";
-        copyHiringDossierBtn.classList.remove("bg-indigo-600", "hover:bg-indigo-700");
-        copyHiringDossierBtn.classList.add("bg-emerald-600", "hover:bg-emerald-700");
-        setTimeout(() => {
-          if (copyDossierLabel) copyDossierLabel.textContent = origText;
-          copyHiringDossierBtn.classList.remove("bg-emerald-600", "hover:bg-emerald-700");
-          copyHiringDossierBtn.classList.add("bg-indigo-600", "hover:bg-indigo-700");
-        }, 1500);
-      } catch (err) {
-        console.error("Failed to copy dossier to clipboard", err);
-      }
-    });
-  }
-
   // =========================================================================
   // Section Documentation Modal Controller & docs.json Loader
   // =========================================================================
@@ -3121,6 +2841,20 @@
       `;
     }
 
+    if (doc.formula_or_logic) {
+      const formulaItems = Array.isArray(doc.formula_or_logic)
+        ? doc.formula_or_logic.map(item => `<div>${escapeHtml(item)}</div>`).join("")
+        : `<div>${escapeHtml(doc.formula_or_logic)}</div>`;
+      html += `
+        <div class="doc-modal-section">
+          <h4 class="doc-section-heading">Formula &amp; Evaluation Logic</h4>
+          <div class="doc-formula-box">
+            ${formulaItems}
+          </div>
+        </div>
+      `;
+    }
+
     if (Array.isArray(doc.what_it_does) && doc.what_it_does.length > 0) {
       html += `
         <div class="doc-modal-section">
@@ -3128,6 +2862,17 @@
           <ul class="doc-section-list">
             ${doc.what_it_does.map(item => `<li>${escapeHtml(item)}</li>`).join("")}
           </ul>
+        </div>
+      `;
+    }
+
+    if (doc.how_to_use_tip) {
+      html += `
+        <div class="doc-tip-banner">
+          <div class="doc-tip-icon">💡</div>
+          <div class="doc-tip-content">
+            <span class="doc-tip-label">Pro Tip:</span> ${escapeHtml(doc.how_to_use_tip)}
+          </div>
         </div>
       `;
     }
@@ -3305,12 +3050,23 @@
         closeDocModal();
       }
     }
+
+    if (exportPdfDropdown && !exportPdfDropdown.classList.contains("hidden")) {
+      if (!exportPdfDropdown.contains(event.target) && (!exportPdfMenuBtn || !exportPdfMenuBtn.contains(event.target))) {
+        exportPdfDropdown.classList.add("hidden");
+        if (exportPdfMenuBtn) exportPdfMenuBtn.setAttribute("aria-expanded", "false");
+      }
+    }
   });
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       closeDocModal();
       closeStatusModal();
+      if (exportPdfDropdown) {
+        exportPdfDropdown.classList.add("hidden");
+        if (exportPdfMenuBtn) exportPdfMenuBtn.setAttribute("aria-expanded", "false");
+      }
     }
   });
 

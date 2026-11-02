@@ -252,7 +252,42 @@ def test_profile_resolver_hiring_signals() -> None:
     resolver = ReviewProfileResolver(registry)
     requested = resolver.resolve(ReviewProfile.HIRING_SIGNALS)
 
-    assert requested == ["hiring-signals"]
+    assert requested == ["repository-analyst", "hiring-signals"]
+
+
+def test_profile_resolver_full_excludes_hiring_signals() -> None:
+    from erb.agents.defaults import create_default_agent_registry
+
+    registry = create_default_agent_registry()
+    resolver = ReviewProfileResolver(registry)
+    requested = resolver.resolve(ReviewProfile.FULL)
+
+    assert "hiring-signals" not in requested
+    assert "portfolio-hiring" not in requested
+    assert len(requested) == 24
+
+
+def test_context_selector_unconditionally_excludes_hiring_signals(tmp_path: Path) -> None:
+    from erb.agents.defaults import create_default_agent_registry
+    from erb.repository.application_context import ApplicationContext
+    from erb.repository.intelligence import RepositoryIntelligence
+    from erb.review.agent_config import AgentConfig
+    from erb.review.context_selector import ContextAgentSelector
+
+    registry = create_default_agent_registry()
+    config = AgentConfig(always_include=["repository-analyst", "hiring-signals", "architecture"])
+    selector = ContextAgentSelector(config)
+    intelligence = RepositoryIntelligence(
+        repository_path=str(tmp_path),
+        repository_name=tmp_path.name,
+        application_context=ApplicationContext(types=["cli"]),
+    )
+
+    selected = selector.select(intelligence, registry=registry)
+    assert "hiring-signals" not in selected
+    assert "portfolio-hiring" not in selected
+    assert "architecture" in selected
+    assert "repository-analyst" in selected
 
 
 def test_profile_resolver_unsupported_profile() -> None:

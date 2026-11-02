@@ -26,6 +26,7 @@ from erb.reporting import (
     scan_reports_dir,
 )
 from erb.reporting.html_dashboard import (
+    TEMPLATES_DIR,
     get_archetype_profile,
     get_reports_root_dir,
     list_available_projects,
@@ -810,7 +811,10 @@ def test_html_dashboard_templates_contain_phase3_telemetry_and_scorecard(
     assert 'id="discipline-scorecard-section"' in html_content
     assert 'id="scorecard-counter-pills"' in html_content
     assert 'id="discipline-grid"' in html_content
-    assert 'id="telemetry-panel-section"' in html_content
+    assert (
+        'id="execution-telemetry-section"' in html_content
+        or 'id="telemetry-panel-section"' in html_content
+    )
     assert 'id="telemetry-table-wrapper"' in html_content
     assert 'id="telemetry-table-body"' in html_content
 
@@ -1083,34 +1087,17 @@ def test_persist_html_dashboard_with_hiring_signals(
     assert ph_json["signals"][0]["title"] == "Decoupled Domain Layer"
     assert ph_json["signals"][0]["evidence_details"][0]["location"] == "src/core.py:10-30"
 
-    # 2. report.html structure check
+    # 2. report.html structure check: guarantees report.html is pure defect review
     html_content = html_path.read_text(encoding="utf-8")
-    assert 'id="hiring-signals-section"' in html_content
-    assert 'id="ph-context-pills"' in html_content
-    assert 'id="copy-hiring-dossier-btn"' in html_content
-    assert 'id="ph-executive-summary"' in html_content
-    assert 'id="ph-technical-perspective"' in html_content
-    assert 'id="ph-nontechnical-perspective"' in html_content
-    assert 'id="ph-limitations-box"' in html_content
-    assert 'id="ph-filter-bar"' in html_content
-    assert 'id="ph-signals-container"' in html_content
+    assert 'id="hiring-signals-section"' not in html_content
+    assert 'id="portfolio-hiring-section"' not in html_content
+    assert 'id="copy-hiring-dossier-btn"' not in html_content
+    assert 'id="ph-signals-container"' not in html_content
 
-    # 3. main.js functions check
+    # 3. main.js functions check: pure defect review, no leftover portfolio renderers
     js_content = (html_path.parent / "main.js").read_text(encoding="utf-8")
-    assert "renderHiringSignals" in js_content
-    assert "renderPortfolioSignals" in js_content
-    assert "generateHiringDossierMarkdown" in js_content
-    assert ".ph-filter-pill" in js_content
-
-    # 4. style.css rules check
-    css_content = (html_path.parent / "style.css").read_text(encoding="utf-8")
-    assert ".ph-filter-pill" in css_content
-    assert ".ph-signal-card" in css_content
-    assert ".status-badge-demonstrated" in css_content
-    assert ".status-badge-potential" in css_content
-    assert ".status-badge-gap" in css_content
-    assert ".status-badge-unknown" in css_content
-    assert "#hiring-signals-section" in css_content
+    assert "renderPortfolioSignals" not in js_content
+    assert "generateHiringDossierMarkdown" not in js_content
 
 
 def test_persist_hiring_signals_dashboard_contract(
@@ -1760,5 +1747,209 @@ def test_failed_agent_status_message_button_and_modal() -> None:
     assert ".status-modal-card" in style_css
     assert "#status-message-modal" in style_css
     assert "#telemetry-table-wrapper" in style_css
+
+
+def test_report_html_section_ordering() -> None:
+    """Verify optimal executive & developer section ordering in report.html."""
+    html = (TEMPLATES_DIR / "report.html").read_text(encoding="utf-8")
+
+    pos_fingerprint = html.find('id="repo-fingerprint-bar"')
+    pos_delta = html.find('id="run-comparison-banner"')
+    pos_exec = html.find('id="executive-summary-section"')
+    pos_themes = html.find('id="themes-section"')
+    pos_scorecard = html.find('id="discipline-scorecard-section"')
+    pos_findings = html.find('id="findings-explorer-section"')
+    pos_telemetry = html.find('id="execution-telemetry-section"')
+
+    assert pos_fingerprint != -1
+    assert pos_delta != -1
+    assert pos_exec != -1
+    assert pos_themes != -1
+    assert pos_scorecard != -1
+    assert pos_findings != -1
+    assert pos_telemetry != -1
+
+    # Strict progression ordering:
+    assert pos_fingerprint < pos_delta, "Fingerprint bar must precede delta comparison"
+    assert pos_delta < pos_exec, "Delta comparison banner must appear before Executive Summary"
+    assert pos_exec < pos_themes, "Themes must appear immediately after Executive Summary"
+    assert pos_themes < pos_scorecard, "Discipline Scorecard must appear after Themes"
+    assert (
+        pos_scorecard < pos_findings
+    ), "Discipline Scorecard must appear directly above Findings Explorer"
+    assert pos_findings < pos_telemetry, "Telemetry section must be at the very bottom"
+
+
+def test_docs_json_schema_and_keys() -> None:
+    """Verify docs.json has enriched fields and covers all data-doc-key elements."""
+    import re
+
+    docs = json.loads((TEMPLATES_DIR / "docs.json").read_text(encoding="utf-8"))
+    sections = docs.get("sections", {})
+
+    # Every section should have required enriched schema fields
+    for key, doc in sections.items():
+        assert "title" in doc, f"Missing title in {key}"
+        assert "dashboard" in doc, f"Missing dashboard in {key}"
+        assert "what_it_is" in doc, f"Missing what_it_is in {key}"
+        assert isinstance(
+            doc.get("what_it_represents"), list
+        ), f"what_it_represents not a list in {key}"
+        assert isinstance(doc.get("what_it_does"), list), f"what_it_does not a list in {key}"
+
+    # Extract all data-doc-key from report.html and hiring-signals-report.html
+    for tmpl_name in ("report.html", "hiring-signals-report.html"):
+        tmpl_content = (TEMPLATES_DIR / tmpl_name).read_text(encoding="utf-8")
+        keys = re.findall(r'data-doc-key="([^"]+)"', tmpl_content)
+        for k in keys:
+            assert k in sections, f"Doc key '{k}' in {tmpl_name} not found in docs.json"
+
+
+def test_print_styles_telemetry_isolation() -> None:
+    """Verify style.css hides telemetry by default during print unless class is added."""
+    css = (TEMPLATES_DIR / "style.css").read_text(encoding="utf-8")
+
+    assert "@media print" in css
+    assert "body.print-include-telemetry" in css
+    assert "#execution-telemetry-section" in css
+
+
+def test_synthesized_finding_triage_status() -> None:
+    """Verify SynthesizedFinding defaults to 'open' and validates triage_status."""
+    from erb.synthesis.models import SynthesizedFinding
+
+    f = SynthesizedFinding(title="Test Finding", summary="Summary")
+    assert f.triage_status == "open"
+
+    f2 = SynthesizedFinding(
+        title="Test Finding 2", summary="Summary", triage_status="ACKNOWLEDGED"
+    )
+    assert f2.triage_status == "acknowledged"
+
+    f3 = SynthesizedFinding(
+        title="Test Finding 3", summary="Summary", triage_status="invalid_value"
+    )
+    assert f3.triage_status == "open"
+
+
+def test_persist_html_dashboard_preserves_triage_state(tmp_path: Path) -> None:
+    """Verify persist_html_dashboard pre-populates triage_status from triage_state.json."""
+    from erb.reporting.html_dashboard import compute_finding_fingerprint
+
+    base_reports_dir = tmp_path / "reports"
+    report = _create_sample_report(repo_name="triage-sync-app")
+    review_cfg = resolve_review_config(repository=tmp_path)
+
+    project_dir = base_reports_dir / "triage-sync-app"
+    project_dir.mkdir(parents=True, exist_ok=True)
+
+    # First finding in sample report
+    first_f = report.findings[0]
+    fp = compute_finding_fingerprint(first_f)
+    triage_state = {fp: "acknowledged"}
+    (project_dir / "triage_state.json").write_text(json.dumps(triage_state), encoding="utf-8")
+
+    target_dir, json_path = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        refresh_ui=True,
+    )
+
+    assert json_path is not None
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    findings = data.get("findings", [])
+    assert len(findings) > 0
+    assert findings[0]["triage_status"] == "acknowledged"
+
+
+def test_server_api_triage_endpoint(tmp_path: Path) -> None:
+    """Verify DashboardRequestHandler POST /api/triage updates disk JSON and triage_state.json."""
+    import io
+
+    from erb.reporting.server import DashboardRequestHandler
+
+    proj_dir = tmp_path / "test-proj"
+    proj_dir.mkdir(parents=True, exist_ok=True)
+
+    report_payload = {
+        "repository": "test-proj",
+        "findings": [
+            {
+                "id": "sec:1",
+                "category": "security",
+                "title": "SQL Injection in Login",
+                "evidence": ["src/login.py:10"],
+                "triage_status": "open",
+            }
+        ],
+    }
+    report_file = proj_dir / "test-proj_report_01012026_120000.json"
+    report_file.write_text(json.dumps(report_payload, indent=2), encoding="utf-8")
+
+    class TestHandler(DashboardRequestHandler):
+        def __init__(self, req_body: bytes, path: str = "/api/triage"):
+            self.rfile = io.BytesIO(req_body)
+            self.wfile = io.BytesIO()
+            self.headers = {"Content-Length": str(len(req_body))}
+            self.path = path
+            self.directory = str(proj_dir)
+            self.entry_page = "report.html"
+            self._code = 0
+
+        def send_response(self, code: int, message: str | None = None) -> None:
+            self._code = code
+
+        def send_header(self, keyword: str, value: str) -> None:
+            pass
+
+        def end_headers(self) -> None:
+            pass
+
+        def send_error(
+            self, code: int, message: str | None = None, explain: str | None = None
+        ) -> None:
+            self._code = code
+
+    req_json = {
+        "report_filename": report_file.name,
+        "finding_id": "sec:1",
+        "fingerprint": "security::sql injection in login::src/login.py",
+        "triage_status": "acknowledged",
+    }
+    handler = TestHandler(json.dumps(req_json).encode("utf-8"))
+    handler.do_POST()
+
+    assert handler._code == 200
+
+    # 1. Verify target report updated
+    updated_rep = json.loads(report_file.read_text(encoding="utf-8"))
+    assert updated_rep["findings"][0]["triage_status"] == "acknowledged"
+
+    # 2. Verify triage_state.json updated
+    triage_state = json.loads((proj_dir / "triage_state.json").read_text(encoding="utf-8"))
+    assert triage_state.get("sec:1") == "acknowledged"
+    assert triage_state.get("security::sql injection in login::src/login.py") == "acknowledged"
+
+    # 3. Path traversal rejection
+    bad_req = {
+        "report_filename": "../other.json",
+        "finding_id": "sec:1",
+        "triage_status": "acknowledged",
+    }
+    bad_handler = TestHandler(json.dumps(bad_req).encode("utf-8"))
+    bad_handler.do_POST()
+    assert bad_handler._code in (400, 403)
+
+    # 4. Invalid triage_status rejection
+    bad_status_req = {
+        "report_filename": report_file.name,
+        "finding_id": "sec:1",
+        "triage_status": "invalid_status",
+    }
+    bad_status_handler = TestHandler(json.dumps(bad_status_req).encode("utf-8"))
+    bad_status_handler.do_POST()
+    assert bad_status_handler._code == 400
+
 
 

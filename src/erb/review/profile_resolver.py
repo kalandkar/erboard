@@ -95,10 +95,18 @@ class ReviewProfileResolver:
                 if a not in combined:
                     combined.append(a)
             valid_names = {a.name for a in self.registry.all()}
-            return [name for name in combined if name in valid_names]
+            return [
+                name
+                for name in combined
+                if name in valid_names and name not in {"hiring-signals", "portfolio-hiring"}
+            ]
 
         if profile == ReviewProfile.FULL:
-            return [agent.name for agent in self.registry.all()]
+            return [
+                agent.name
+                for agent in self.registry.all()
+                if agent.name not in {"hiring-signals", "portfolio-hiring"}
+            ]
 
         if profile == ReviewProfile.ARCHITECTURE:
             return [
@@ -237,11 +245,11 @@ class ReviewProfileResolver:
             ]
 
         if profile == ReviewProfile.HIRING_SIGNALS:
+            valid_names = {a.name for a in self.registry.all()}
             return [
-                agent.name
-                for agent in self.registry.by_group(
-                    AgentGroup.HIRING_SIGNALS,
-                )
+                name
+                for name in ("repository-analyst", "hiring-signals")
+                if name in valid_names
             ]
 
         if profile == ReviewProfile.QUALITY:

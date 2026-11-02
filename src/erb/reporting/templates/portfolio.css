@@ -1320,6 +1320,53 @@ html.dark .consolidated-banner {
   color: var(--text-secondary);
 }
 
+.doc-formula-box {
+  background-color: var(--bg-card-alt);
+  border: 1px solid var(--border-app);
+  border-left: 3px solid var(--indigo-primary);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  line-height: 1.6;
+  color: var(--text-primary);
+  overflow-x: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.doc-tip-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  background-color: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--emerald-primary);
+}
+
+.doc-tip-icon {
+  font-size: 1rem;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.doc-tip-content {
+  flex: 1;
+}
+
+.doc-tip-label {
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 0.6875rem;
+  letter-spacing: 0.05em;
+  margin-right: 0.25rem;
+}
+
 @keyframes fadeInModal {
   from { opacity: 0; transform: scale(0.98); }
   to { opacity: 1; transform: scale(1); }
