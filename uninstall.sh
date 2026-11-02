@@ -68,6 +68,20 @@ printf '%s%s============================================================%s\n\n' 
 
 UNINSTALLED=0
 
+# ---- Shell Autocomplete Cleanup --------------------------------------------
+if check_cmd erb; then
+    erb completion uninstall 2>/dev/null || true
+fi
+rm -rf "$ERB_HOME/completions"
+rm -f "$HOME/.config/fish/completions/erb.fish"
+for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
+    if [ -f "$rc" ]; then
+        sed -i.bak '/# ERB CLI Autocomplete/,+1d' "$rc" 2>/dev/null || true
+        sed -i.bak '/\.erb\/completions\/erb\./d' "$rc" 2>/dev/null || true
+        rm -f "${rc}.bak"
+    fi
+done
+
 # 1. uv tool
 if check_cmd uv; then
     if uv tool list 2>/dev/null | grep -q "$PACKAGE_NAME"; then

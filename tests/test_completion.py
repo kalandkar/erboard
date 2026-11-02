@@ -1,0 +1,344 @@
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from typer.testing import CliRunner
+
+from erb.cli import app
+from erb.completion import (
+    DASHBOARD_OPTION_SPECS,
+    FAIL_ON_SPECS,
+    MODEL_SPECS_ALL,
+    OUTPUT_FORMAT_SPECS,
+    PROFILE_SPECS,
+    PROVIDER_SPECS,
+    REVIEW_OPTION_SPECS,
+    SETUP_OPTION_SPECS,
+    SPECIALIST_AGENT_SPECS,
+    SUBCOMMAND_SPECS,
+    complete_dashboard_target,
+    complete_fail_on,
+    complete_model,
+    complete_output_format,
+    complete_profile,
+    complete_provider,
+    complete_skip_agents,
+    generate_bash_completion,
+    generate_fish_completion,
+    generate_zsh_completion,
+    install_completion,
+    resolve_cli_completions,
+    run_cli_completion,
+    uninstall_completion,
+)
+
+
+def test_subcommand_relevance_ordering() -> None:
+    """Verifies resolve_cli_completions(["erb"], 1, "") returns review as #0, dashboard as #1,
+
+    reports as #2, and setup as #3 (not alphabetical analyze), each with its description.
+    """
+    completions = resolve_cli_completions(["erb"], 1, "")
+    assert len(completions) >= 9
+
+    assert completions[0][0] == "review"
+    assert "Execute an AI engineering review" in completions[0][1]
+
+    assert completions[1][0] == "dashboard"
+    assert "Open or serve the local HTML report dashboard" in completions[1][1]
+
+    assert completions[2][0] == "reports"
+    assert "Alias for dashboard" in completions[2][1]
+
+    assert completions[3][0] == "setup"
+    assert "Interactive setup" in completions[3][1]
+
+    # Verify not alphabetical ('analyze' is not first)
+    subcmd_names = [c[0] for c in completions]
+    assert subcmd_names.index("review") < subcmd_names.index("analyze")
+    assert subcmd_names.index("dashboard") < subcmd_names.index("analyze")
+
+
+def test_review_options_relevance_ordering() -> None:
+    """Verifies erb review . - suggests --profile, --hiring-signals, --skip, --fail-on."""
+    completions = resolve_cli_completions(["erb", "review", ".", "-"], 3, "-")
+    assert len(completions) >= 4
+
+    opts = [c[0] for c in completions]
+    assert opts[0] == "--profile"
+    assert opts[1] == "--hiring-signals"
+    assert opts[2] == "--skip"
+    assert opts[3] == "--fail-on"
+
+    for opt, desc in completions:
+        assert opt.startswith("--")
+        assert len(desc) > 0
+
+
+def test_complete_profile_relevance_and_deduplication() -> None:
+    """Verifies auto, full, quality, security are at the top and duplicates are filtered out."""
+    # Without ctx
+    all_profiles = complete_profile(None, "")
+    profile_names = [p[0] for p in all_profiles]
+    assert profile_names[0] == "auto"
+    assert profile_names[1] == "full"
+    assert profile_names[2] == "quality"
+    assert profile_names[3] == "security"
+
+    # With ctx already containing 'auto' and 'quality'
+    mock_ctx = MagicMock()
+    mock_ctx.params = {"profile": ["auto", "quality"]}
+
+    filtered = complete_profile(mock_ctx, "")
+    filtered_names = [p[0] for p in filtered]
+    assert "auto" not in filtered_names
+    assert "quality" not in filtered_names
+    assert filtered_names[0] == "full"
+    assert filtered_names[1] == "security"
+
+    # Prefix filtering
+    sec_matches = complete_profile(mock_ctx, "sec")
+    assert len(sec_matches) == 1
+    assert sec_matches[0][0] == "security"
+
+
+def test_complete_skip_agents_excludes_repository_analyst_and_supports_comma_lists() -> None:
+    """Verifies repository-analyst is not suggested, and --skip devops,ca completes caching."""
+    all_skip = complete_skip_agents(None, "")
+    agent_names = [s[0] for s in all_skip]
+    assert "repository-analyst" not in agent_names
+    assert "architecture" in agent_names
+    assert "caching" in agent_names
+
+    # Comma-separated completion
+    comma_res = complete_skip_agents(None, "devops,ca")
+    assert len(comma_res) == 1
+    assert comma_res[0][0] == "devops,caching"
+    assert "Caching architecture" in comma_res[0][1]
+
+    # Context already containing devops
+    mock_ctx = MagicMock()
+    mock_ctx.params = {"skip": ["devops"]}
+    filtered = complete_skip_agents(mock_ctx, "")
+    filtered_names = [s[0] for s in filtered]
+    assert "devops" not in filtered_names
+    assert "caching" in filtered_names
+
+
+def test_complete_fail_on_order() -> None:
+    """Verifies complete_fail_on returns CI-relevant severity order."""
+    res = complete_fail_on("hi")
+    assert len(res) == 1
+    assert res[0][0] == "high"
+
+    all_res = complete_fail_on("")
+    levels = [r[0] for r in all_res]
+    assert levels == ["high", "critical", "medium", "low", "info", "none"]
+
+
+def test_complete_output_format_order() -> None:
+    """Verifies complete_output_format returns formats."""
+    res = complete_output_format("")
+    names = [r[0] for r in res]
+    assert names == ["terminal", "json", "text"]
+
+
+def test_complete_provider_order() -> None:
+    """Verifies complete_provider returns providers."""
+    res = complete_provider("")
+    names = [r[0] for r in res]
+    assert names == ["gemini", "openrouter", "ollama"]
+
+
+def test_complete_model_provider_awareness() -> None:
+    """Verifies complete_model adapts to provider in context params."""
+    # Ollama
+    mock_ollama = MagicMock()
+    mock_ollama.params = {"ollama": True}
+    res_ollama = complete_model(mock_ollama, "")
+    assert any("qwen" in r[0] for r in res_ollama)
+
+    # OpenRouter
+    mock_or = MagicMock()
+    mock_or.params = {"openrouter": True}
+    res_or = complete_model(mock_or, "")
+    assert any("claude" in r[0] for r in res_or)
+
+    # Gemini
+    mock_gemini = MagicMock()
+    mock_gemini.params = {"gemini": True}
+    res_gemini = complete_model(mock_gemini, "")
+    assert any("gemini-3.5" in r[0] for r in res_gemini)
+
+
+def test_complete_dashboard_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verifies complete_dashboard_target provides '.', saved projects, and 'all'."""
+    monkeypatch.chdir(tmp_path)
+    res = complete_dashboard_target(None, "")
+    targets = [r[0] for r in res]
+    assert "." in targets
+    assert "all" in targets
+
+
+def test_zsh_bash_fish_scripts_contain_blue_theme_and_space_trigger() -> None:
+    """Verifies generate_zsh_completion(), generate_bash_completion(), and
+
+    generate_fish_completion() contain the Royal Blue ANSI theme codes (48;5;25 / 1d4ed8),
+    unsorted group flags (-V / -k), and the _erb_magic_space trigger.
+    """
+    zsh = generate_zsh_completion()
+    assert "48;5;25" in zsh
+    assert "-V" in zsh
+    assert "_erb_magic_space" in zsh
+    assert "bindkey" in zsh
+
+    bash = generate_bash_completion()
+    assert "48;5;25" in bash
+    assert "$'\\033[48;5;25;38;5;255;1m'" in bash
+    assert "$'\\033[38;5;245m'" in bash
+    assert "term_cols=" in bash
+    assert "avail_desc=" in bash
+    assert "max_cmd_len=16" in bash
+    assert "inner_width=" in bash
+    assert "desc_width=" in bash
+    assert "\\r%s(Press <Tab> to insert '%s'" in bash
+    assert "_erb_interactive_menu" in bash
+    assert "selected_idx" in bash
+    assert "_erb_magic_space" in bash
+    assert "bind -x" in bash
+    assert "complete -o default -F _erb_completion erb" in bash
+
+    fish = generate_fish_completion()
+    assert "1d4ed8" in fish
+    assert "-k" in fish
+    assert "_erb_magic_space" in fish
+    assert "bind ' ' _erb_magic_space" in fish
+
+
+def test_descriptions_are_pure_ascii() -> None:
+    """Verifies that all command and option descriptions contain only ASCII characters.
+
+    This guarantees Bash printf width padding matches displayed character count.
+    """
+    all_specs = [
+        SUBCOMMAND_SPECS,
+        REVIEW_OPTION_SPECS,
+        PROFILE_SPECS,
+        SPECIALIST_AGENT_SPECS,
+        FAIL_ON_SPECS,
+        OUTPUT_FORMAT_SPECS,
+        PROVIDER_SPECS,
+        MODEL_SPECS_ALL,
+        DASHBOARD_OPTION_SPECS,
+        SETUP_OPTION_SPECS,
+    ]
+    for spec_list in all_specs:
+        for val, desc in spec_list:
+            for ch in val + desc:
+                assert ord(ch) <= 127, f"Non-ASCII character {ch!r} found in {val} -> {desc}"
+
+
+def test_completion_install_and_uninstall_idempotent(tmp_path: Path) -> None:
+    """Uses a temporary HOME directory with mock .bashrc and .zshrc files to verify
+
+    erb completion install writes ~/.erb/completions/ and adds the source block once,
+    and erb completion uninstall cleanly removes it without modifying existing user lines.
+    """
+    mock_bashrc = tmp_path / ".bashrc"
+    mock_zshrc = tmp_path / ".zshrc"
+
+    initial_bash_lines = "# User custom config\nexport PATH=/usr/bin:$PATH\nalias ll='ls -l'\n"
+    initial_zsh_lines = "# User ZSH config\nexport THEME=awesome\n"
+
+    mock_bashrc.write_text(initial_bash_lines, encoding="utf-8")
+    mock_zshrc.write_text(initial_zsh_lines, encoding="utf-8")
+
+    # 1. Install completion
+    installed = install_completion(home=tmp_path)
+    assert len(installed) >= 2
+    assert (tmp_path / ".erb" / "completions" / "erb.bash").is_file()
+    assert (tmp_path / ".erb" / "completions" / "erb.zsh").is_file()
+
+    bashrc_content = mock_bashrc.read_text(encoding="utf-8")
+    assert "# ERB CLI Autocomplete" in bashrc_content
+    assert 'source "$HOME/.erb/completions/erb.bash"' in bashrc_content
+    assert "export PATH=/usr/bin:$PATH" in bashrc_content
+
+    zshrc_content = mock_zshrc.read_text(encoding="utf-8")
+    assert "# ERB CLI Autocomplete" in zshrc_content
+    assert 'source "$HOME/.erb/completions/erb.zsh"' in zshrc_content
+    assert "export THEME=awesome" in zshrc_content
+
+    # 2. Re-install is idempotent (does not duplicate lines)
+    install_completion(home=tmp_path)
+    bashrc_content_2 = mock_bashrc.read_text(encoding="utf-8")
+    assert bashrc_content_2.count("# ERB CLI Autocomplete") == 1
+    assert bashrc_content_2.count('source "$HOME/.erb/completions/erb.bash"') == 1
+
+    # 3. Uninstall cleanly removes ERB completions and preserves user lines
+    removed = uninstall_completion(home=tmp_path)
+    assert len(removed) >= 2
+    assert not (tmp_path / ".erb" / "completions").exists()
+
+    bashrc_cleaned = mock_bashrc.read_text(encoding="utf-8")
+    assert "# ERB CLI Autocomplete" not in bashrc_cleaned
+    assert "erb.bash" not in bashrc_cleaned
+    assert "export PATH=/usr/bin:$PATH" in bashrc_cleaned
+    assert "alias ll='ls -l'" in bashrc_cleaned
+
+    zshrc_cleaned = mock_zshrc.read_text(encoding="utf-8")
+    assert "# ERB CLI Autocomplete" not in zshrc_cleaned
+    assert "erb.zsh" not in zshrc_cleaned
+    assert "export THEME=awesome" in zshrc_cleaned
+
+    # 4. Uninstall again is safe
+    uninstall_completion(home=tmp_path)
+
+
+def test_cli_completion_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verifies erb completion CLI subcommands (show, install, uninstall)."""
+    runner = CliRunner()
+
+    # Show bash
+    res_bash = runner.invoke(app, ["completion", "show", "bash"])
+    assert res_bash.exit_code == 0
+    assert "_erb_completion" in res_bash.stdout
+    assert "48;5;25" in res_bash.stdout
+
+    # Show zsh
+    res_zsh = runner.invoke(app, ["completion", "show", "zsh"])
+    assert res_zsh.exit_code == 0
+    assert "_erb_magic_space" in res_zsh.stdout
+
+    # Show fish
+    res_fish = runner.invoke(app, ["completion", "show", "fish"])
+    assert res_fish.exit_code == 0
+    assert "1d4ed8" in res_fish.stdout
+
+    # Install & Uninstall via CLI
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".bashrc").write_text("# bashrc\n", encoding="utf-8")
+    res_install = runner.invoke(app, ["completion", "install", "bash"])
+    assert res_install.exit_code == 0
+    assert "Installed blue-themed autocomplete" in res_install.stdout
+    assert (tmp_path / ".erb" / "completions" / "erb.bash").is_file()
+
+    res_uninstall = runner.invoke(app, ["completion", "uninstall"])
+    assert res_uninstall.exit_code == 0
+    assert "Uninstalled ERB autocomplete scripts" in res_uninstall.stdout
+    assert not (tmp_path / ".erb" / "completions").exists()
+
+
+def test_cli_hidden_complete_subcommand() -> None:
+    """Verifies erb _complete hidden command via Typer runner and direct function."""
+    runner = CliRunner()
+    res = runner.invoke(app, ["_complete", "--cword", "1", "--", "erb"])
+    assert res.exit_code == 0
+    assert "review\tExecute an AI engineering review" in res.stdout
+    assert "dashboard\tOpen or serve" in res.stdout
+
+    # Direct run_cli_completion
+    ret = run_cli_completion(["--cword", "3", "--", "erb", "review", ".", "-"])
+    assert ret == 0

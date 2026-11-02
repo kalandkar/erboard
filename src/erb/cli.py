@@ -6,6 +6,12 @@ import time
 from pathlib import Path
 from typing import Any
 
+# Fast-path early intercept for shell autocompletion before heavy imports (< 30ms latency)
+if len(sys.argv) > 1 and sys.argv[1] == "_complete":
+    from erb.completion import run_cli_completion
+
+    sys.exit(run_cli_completion(sys.argv[2:]))
+
 import typer
 import typer.rich_utils
 from rich.console import Console
@@ -15,6 +21,21 @@ from erb.agents.defaults import (
     create_default_agent_registry,
 )
 from erb.agents.runner import AgentRunner
+from erb.completion import (
+    complete_dashboard_target,
+    complete_fail_on,
+    complete_model,
+    complete_output_format,
+    complete_profile,
+    complete_provider,
+    complete_skip_agents,
+    generate_bash_completion,
+    generate_fish_completion,
+    generate_zsh_completion,
+    install_completion,
+    resolve_cli_completions,
+    uninstall_completion,
+)
 from erb.evidence.selector import EvidenceSelector
 from erb.llm.config import LLMProviderName
 from erb.llm.factory import create_llm_provider
@@ -78,12 +99,14 @@ def main(
         None,
         "--model",
         help="LLM model override.",
+        autocompletion=complete_model,
     ),
     format: OutputFormat | None = typer.Option(
         None,
         "--format",
         "--output-format",
         help="Report format.",
+        autocompletion=complete_output_format,
     ),
     debug: bool = typer.Option(
         False,
@@ -138,6 +161,7 @@ def setup(
         "--provider",
         "-p",
         help="LLM provider to configure (gemini, openrouter, ollama).",
+        autocompletion=complete_provider,
     ),
     api_key: str | None = typer.Option(
         None,
@@ -150,6 +174,7 @@ def setup(
         "--model",
         "-m",
         help="Model name override.",
+        autocompletion=complete_model,
     ),
     non_interactive: bool = typer.Option(
         False,
@@ -362,11 +387,13 @@ def review(
         "--format",
         "--output-format",
         help="Report format.",
+        autocompletion=complete_output_format,
     ),
     fail_on: FailureThreshold = typer.Option(
         FailureThreshold.NONE,
         "--fail-on",
         help="Fail when findings meet or exceed this severity.",
+        autocompletion=complete_fail_on,
     ),
     output: Path | None = typer.Option(
         None,
@@ -393,6 +420,7 @@ def review(
         None,
         "--model",
         help="LLM model override.",
+        autocompletion=complete_model,
     ),
     profile: list[ReviewProfile] = typer.Option(
         [ReviewProfile.AUTO],
@@ -401,11 +429,13 @@ def review(
             "Review profile to execute ('auto' selects context-appropriate agents; "
             "'hiring-signals' is optional unless enabled via prompt or --hiring-signals)."
         ),
+        autocompletion=complete_profile,
     ),
     skip: list[str] = typer.Option(
         [],
         "--skip",
         help="Agents to skip (comma-separated or repeatable).",
+        autocompletion=complete_skip_agents,
     ),
     agent_config: Path | None = typer.Option(
         None,
@@ -969,6 +999,7 @@ def dashboard(
             "Repository directory or project name. "
             "Omit to choose interactively from available reports."
         ),
+        autocompletion=complete_dashboard_target,
     ),
     hiring_signals: bool = typer.Option(
         False,
@@ -1088,6 +1119,7 @@ def reports(
             "Repository directory or project name. "
             "Omit to choose interactively from available reports."
         ),
+        autocompletion=complete_dashboard_target,
     ),
     hiring_signals: bool = typer.Option(
         False,
@@ -1136,6 +1168,80 @@ def reports(
         serve=serve,
         all_projects=all_projects,
     )
+
+
+completion_app = typer.Typer(
+    name="completion",
+    help="Install or manage terminal autocomplete scripts (bash, zsh, fish).",
+)
+app.add_typer(completion_app)
+
+
+@completion_app.command(name="install")
+def completion_install(
+    shell: str | None = typer.Argument(
+        None,
+        help="Target shell (bash, zsh, fish). Auto-detected if omitted.",
+    ),
+) -> None:
+    """Install ERB terminal autocomplete scripts."""
+    installed = install_completion(shell=shell)
+    target = shell or "detected shell(s)"
+    console.print(
+        f"[green]✓[/green] Installed blue-themed autocomplete for {target} "
+        f"({len(installed)} files written)."
+    )
+    console.print("Run 'source ~/.<shell>rc' or open a new terminal session to activate.")
+
+
+@completion_app.command(name="show")
+def completion_show(
+    shell: str = typer.Argument(
+        "bash",
+        help="Shell script to display (bash, zsh, fish).",
+    ),
+) -> None:
+    """Display generated ERB terminal autocomplete script on stdout."""
+    sh = shell.lower()
+    if sh == "zsh":
+        sys.stdout.write(generate_zsh_completion())
+    elif sh == "fish":
+        sys.stdout.write(generate_fish_completion())
+    else:
+        sys.stdout.write(generate_bash_completion())
+    sys.stdout.flush()
+
+
+@completion_app.command(name="uninstall")
+def completion_uninstall() -> None:
+    """Uninstall ERB terminal autocomplete scripts and remove configuration hooks."""
+    removed = uninstall_completion()
+    console.print(
+        f"[green]✓[/green] Uninstalled ERB autocomplete scripts and cleaned up "
+        f"shell configurations ({len(removed)} paths updated/removed)."
+    )
+
+
+@app.command(name="_complete", hidden=True)
+def cli_complete(
+    cword: int = typer.Option(1, "--cword", help="Current word index"),
+    words: list[str] = typer.Argument(None, help="Command line words"),
+) -> None:
+    """Internal fast completion helper."""
+    cmd_words = words or ["erb"]
+    incomplete = ""
+    if 0 <= cword < len(cmd_words):
+        incomplete = cmd_words[cword]
+    else:
+        incomplete = ""
+
+    completions = resolve_cli_completions(cmd_words, cword, incomplete)
+    for val, desc in completions:
+        if desc:
+            sys.stdout.write(f"{val}\t{desc}\n")
+        else:
+            sys.stdout.write(f"{val}\n")
+    sys.stdout.flush()
 
 
 if __name__ == "__main__":

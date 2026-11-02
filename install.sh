@@ -187,6 +187,21 @@ else
     warn "Executable installed to $BIN_DIR/erb."
 fi
 
+# ---- Install Shell Autocompletion -------------------------------------------
+if check_cmd erb; then
+    USER_SHELL="$(basename "${SHELL:-bash}")"
+    if [ "$USER_SHELL" = "zsh" ] || [ -f "$HOME/.zshrc" ]; then
+        erb completion install zsh >/dev/null 2>&1 || true
+    fi
+    if [ "$USER_SHELL" = "bash" ] || [ -f "$HOME/.bashrc" ]; then
+        erb completion install bash >/dev/null 2>&1 || true
+    fi
+    if [ "$USER_SHELL" = "fish" ] || [ -d "$HOME/.config/fish" ]; then
+        erb completion install fish >/dev/null 2>&1 || true
+    fi
+    ok "Installed blue-themed interactive Tab/Space autocomplete for $USER_SHELL (run 'source ~/.${USER_SHELL}rc' or open a new terminal to activate)."
+fi
+
 # ---- Ensure ~/.erb Directory ------------------------------------------------
 mkdir -p "$ERB_HOME"
 

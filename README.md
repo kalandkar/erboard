@@ -193,8 +193,49 @@ The ERB CLI entry point is `erb` (run with `uv run erb` or installed directly).
 | `erb analyze` | `<repository>` | Perform static repository analysis and output structure intelligence as JSON. |
 | `erb evidence` | `<repository>` | Extract and display structured repository evidence items as JSON. |
 | `erb setup` | *None* | Interactive first-time setup for LLM provider API keys and default models. |
+| `erb completion` | `[install\|show\|uninstall]` | Install, display, or manage terminal autocomplete scripts (bash, zsh, fish). |
 | `erb hello` | *None* | Verify CLI availability and configuration. |
 | `erb version` | *None* | Display the installed ERB version. |
+
+---
+
+### Terminal Autocomplete (<Space> & <Tab>)
+
+ERB includes a zero-latency terminal autocomplete experience for `bash`, `zsh`, and `fish` triggered on `<Space>` and `<Tab>`, featuring a Royal Blue highlight theme and commands ordered by practical relevance:
+
+```text
+$ erb █
+┌──────────────────────────────────────────────────────────────────────────┐
+│ ▸ review      Execute an AI engineering review on the target directory   │ ← Highlighted in Royal Blue (#2563eb)
+│   dashboard   Open or serve the local HTML report dashboard              │
+│   reports     View and compare historical evaluation reports             │
+│   setup       Interactive setup for LLM provider API keys and models     │
+│   analyze     Perform static repository analysis and output JSON         │
+│   evidence    Extract and display structured repository evidence JSON    │
+│   completion  Install or manage terminal autocomplete scripts            │
+│   version     Display the installed ERB version                          │
+│   hello       Verify CLI availability and configuration                  │
+└──────────────────────────────────────────────────────────────────────────┘
+(Press <Tab> to insert 'review', or use ↑/↓ arrows to select)
+```
+
+#### Autocomplete Management
+
+```bash
+# Auto-detect shell and install completions
+erb completion install
+
+# Install for a specific shell
+erb completion install bash
+erb completion install zsh
+erb completion install fish
+
+# Display completion script to stdout
+erb completion show zsh
+
+# Uninstall completions and remove shell hooks
+erb completion uninstall
+```
 
 ---
 
