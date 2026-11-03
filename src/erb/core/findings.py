@@ -1,6 +1,7 @@
 from enum import StrEnum
+from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class FindingSeverity(StrEnum):
@@ -11,6 +12,15 @@ class FindingSeverity(StrEnum):
     MEDIUM = "medium"
     LOW = "low"
     INFO = "info"
+
+    @classmethod
+    def _missing_(cls, value: object):
+        if isinstance(value, str):
+            val_lower = value.strip().lower()
+            for member in cls:
+                if member.value == val_lower or member.name.lower() == val_lower:
+                    return member
+        return super()._missing_(value)
 
 
 class FindingCategory(StrEnum):
@@ -148,6 +158,80 @@ class Finding(BaseModel):
     evidence_ids: list[str] = Field(
         min_length=1,
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_finding(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        d = dict(data)
+
+        # 1. Severity: case-insensitive coercion
+        if "severity" in d and d["severity"] is not None:
+            if isinstance(d["severity"], str):
+                sev_lower = d["severity"].strip().lower()
+                for member in FindingSeverity:
+                    if member.value == sev_lower or member.name.lower() == sev_lower:
+                        d["severity"] = member
+                        break
+        elif "severity" not in d or d["severity"] is None:
+            d["severity"] = FindingSeverity.MEDIUM
+
+        # 2. Confidence: coerce percentage (e.g. 85 or "85%" -> 0.85)
+        if "confidence" in d and d["confidence"] is not None:
+            conf = d["confidence"]
+            if isinstance(conf, str):
+                c_clean = conf.strip()
+                if c_clean.endswith("%"):
+                    try:
+                        d["confidence"] = max(0.0, min(1.0, float(c_clean[:-1].strip()) / 100.0))
+                    except ValueError:
+                        pass
+                else:
+                    try:
+                        num = float(c_clean)
+                        if num > 5.0 or (num > 1.0 and num.is_integer()):
+                            d["confidence"] = max(0.0, min(1.0, num / 100.0))
+                        else:
+                            d["confidence"] = num
+                    except ValueError:
+                        pass
+            elif isinstance(conf, int) and conf > 1:
+                d["confidence"] = max(0.0, min(1.0, float(conf) / 100.0))
+            elif isinstance(conf, float) and conf > 5.0:
+                d["confidence"] = max(0.0, min(1.0, conf / 100.0))
+        elif "confidence" not in d or d["confidence"] is None:
+            d["confidence"] = 0.85
+
+        # 3. Description and title defaults / aliases
+        if ("description" not in d or not d["description"]) and d.get("summary"):
+            d["description"] = str(d["summary"])
+        if ("title" not in d or not d["title"]):
+            if d.get("summary"):
+                d["title"] = str(d["summary"])[:100]
+            elif d.get("description"):
+                d["title"] = str(d["description"])[:100]
+
+        # 4. Impact and recommendation defaults if missing
+        if "impact" not in d or not d["impact"]:
+            title = d.get("title") or "this finding"
+            d["impact"] = f"Impact associated with {title}."
+        if "recommendation" not in d or not d["recommendation"]:
+            title = d.get("title") or "the identified issue"
+            d["recommendation"] = f"Review and remediate {title}."
+
+        # 5. Evidence IDs aliases / normalization
+        if "evidence_ids" in d and d["evidence_ids"] is not None:
+            if isinstance(d["evidence_ids"], str):
+                d["evidence_ids"] = [d["evidence_ids"]]
+        elif "evidence_id" in d and d["evidence_id"] is not None:
+            eid = d["evidence_id"]
+            d["evidence_ids"] = [eid] if isinstance(eid, str) else list(eid)
+        elif "evidence" in d and d["evidence"] is not None:
+            ev = d["evidence"]
+            d["evidence_ids"] = [ev] if isinstance(ev, str) else list(ev)
+
+        return d
 
     @property
     def priority(self) -> FindingPriority:

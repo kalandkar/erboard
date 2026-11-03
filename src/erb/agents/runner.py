@@ -399,6 +399,11 @@ class AgentRunner:
                     execution.duration_ms = agent_duration * 1000
                     failed_agents += 1
 
+                    debug_details = (
+                        exc.format_debug_details()
+                        if hasattr(exc, "format_debug_details")
+                        else None
+                    )
                     if self.progress is not None:
                         self.progress.on_event(
                             AgentFailed(
@@ -407,6 +412,7 @@ class AgentRunner:
                                 total=total_agents,
                                 duration=agent_duration,
                                 error=str(exc),
+                                debug_details=debug_details,
                             )
                         )
 

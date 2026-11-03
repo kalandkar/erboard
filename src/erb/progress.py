@@ -86,6 +86,7 @@ class AgentFailed:
     total: int
     duration: float
     error: str
+    debug_details: str | None = None
 
 
 @dataclass(frozen=True)
@@ -194,8 +195,9 @@ class CLIProgressReporter:
 
     _ACTIVE_INSTANCE: CLIProgressReporter | None = None
 
-    def __init__(self, console: Console | None = None) -> None:
+    def __init__(self, console: Console | None = None, *, debug: bool = False) -> None:
         self.console = console or Console(stderr=True)
+        self.debug = debug
         self.events: list[Any] = []
         self._status: Status | None = None
         self._status_text: str = ""
@@ -318,6 +320,9 @@ class CLIProgressReporter:
             if event.error:
                 first_line = str(event.error).strip().splitlines()[0]
                 self.console.print(f"      [dim red]Error: {first_line}[/dim red]")
+            if self.debug and event.debug_details:
+                for line in event.debug_details.splitlines():
+                    self.console.print(f"      [dim red]{line}[/dim red]")
 
         elif isinstance(event, AgentSkipped):
             self._stop_status()

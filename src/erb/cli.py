@@ -611,7 +611,9 @@ def review(
 
             delete_checkpoint(proj_name)
 
-        progress_reporter = CLIProgressReporter() if review_config.progress else None
+        progress_reporter = (
+            CLIProgressReporter(debug=review_config.debug) if review_config.progress else None
+        )
 
         runner = AgentRunner(
             agents=execution_plan,
@@ -638,7 +640,12 @@ def review(
         raise typer.Exit(code=2) from None
     except Exception as exc:
         err_console = Console(stderr=True)
-        err_console.print(f"Error: {exc}")
+        first_line = str(exc).strip().splitlines()[0]
+        err_console.print(f"Error: {first_line}")
+        if selected_debug and hasattr(exc, "format_debug_details"):
+            details = exc.format_debug_details()
+            if details:
+                err_console.print(f"[dim]{details}[/dim]")
         raise typer.Exit(code=2) from None
 
     final_report = FinalReviewReport.from_review_state(state)
@@ -866,7 +873,9 @@ def _run_hiring_signals_workflow(
 
     agent = HiringSignalAgent(llm=provider_instance, full_repo_chunked=True)
 
-    progress_reporter = CLIProgressReporter() if review_config.progress else None
+    progress_reporter = (
+        CLIProgressReporter(debug=review_config.debug) if review_config.progress else None
+    )
 
     if progress_reporter is not None:
         detected_types: list[str] = []

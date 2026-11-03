@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from erb.core.agent_group import AgentGroup
@@ -44,6 +44,44 @@ class AgentResult(BaseModel):
     usage: SkipJsonSchema[LLMUsage | None] = Field(
         default=None,
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        d = dict(data)
+        if "summary" not in d or d["summary"] is None or d["summary"] == "":
+            for alias in (
+                "overview",
+                "repository_summary",
+                "executive_summary",
+                "analysis",
+                "description",
+                "evaluation",
+            ):
+                if d.get(alias):
+                    d["summary"] = str(d[alias])
+                    break
+            else:
+                agent = d.get("agent_name") or "Agent"
+                d["summary"] = f"{agent} review evaluation completed."
+
+        for field in ("strengths", "limitations"):
+            val = d.get(field)
+            if val is None:
+                d[field] = []
+            elif isinstance(val, str):
+                d[field] = [val]
+            elif not isinstance(val, list):
+                d[field] = [val]
+
+        if "findings" not in d or d["findings"] is None:
+            d["findings"] = []
+        elif not isinstance(d["findings"], list):
+            d["findings"] = [d["findings"]]
+
+        return d
 
 
 class AgentContext(BaseModel):

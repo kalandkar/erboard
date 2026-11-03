@@ -401,3 +401,51 @@ def test_progress_header_displays_unknown_or_omitted_project_types() -> None:
         )
     )
     assert "Type:" not in output_none.getvalue()
+
+
+def test_progress_renders_debug_details_when_debug_enabled() -> None:
+    """Verify that CLIProgressReporter renders debug details only when debug is True."""
+    # Debug disabled: only first line
+    output_stream1 = io.StringIO()
+    reporter_normal = CLIProgressReporter(
+        console=Console(file=output_stream1, force_terminal=False),
+        debug=False,
+    )
+    details_msg = (
+        "Validation error details:\n- summary: Field required\nRaw LLM response preview:\n{}"
+    )
+    reporter_normal.on_event(
+        AgentFailed(
+            agent_name="repository-analyst",
+            index=1,
+            total=5,
+            duration=1.2,
+            error="LLM response failed RepositoryAnalystResult validation.",
+            debug_details=details_msg,
+        )
+    )
+    rendered1 = output_stream1.getvalue()
+    assert "Error: LLM response failed RepositoryAnalystResult validation." in rendered1
+    assert "Field required" not in rendered1
+
+    # Debug enabled: full details rendered
+    output_stream2 = io.StringIO()
+    reporter_debug = CLIProgressReporter(
+        console=Console(file=output_stream2, force_terminal=False),
+        debug=True,
+    )
+    reporter_debug.on_event(
+        AgentFailed(
+            agent_name="repository-analyst",
+            index=1,
+            total=5,
+            duration=1.2,
+            error="LLM response failed RepositoryAnalystResult validation.",
+            debug_details=details_msg,
+        )
+    )
+    rendered2 = output_stream2.getvalue()
+    assert "Error: LLM response failed RepositoryAnalystResult validation." in rendered2
+    assert "Validation error details:" in rendered2
+    assert "- summary: Field required" in rendered2
+

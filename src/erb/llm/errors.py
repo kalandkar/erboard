@@ -16,3 +16,29 @@ class LLMResponseError(LLMError):
 
 class StructuredOutputError(RuntimeError):
     """Raised when an LLM response cannot be validated as structured output."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        raw_response: str | None = None,
+        validation_error: Exception | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.raw_response = raw_response
+        self.validation_error = validation_error
+
+    def format_debug_details(self) -> str:
+        """Format detailed validation error and raw response preview for debug diagnostics."""
+        parts: list[str] = []
+        if self.validation_error is not None:
+            parts.append(f"Validation error details:\n{self.validation_error}")
+        if self.raw_response is not None:
+            preview = (
+                self.raw_response[:500] + "... [truncated]"
+                if len(self.raw_response) > 500
+                else self.raw_response
+            )
+            parts.append(f"Raw LLM response preview (first 500 chars):\n{preview}")
+        return "\n".join(parts)

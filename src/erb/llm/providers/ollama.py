@@ -6,9 +6,10 @@ from collections.abc import Callable
 from typing import Any, TypeVar
 
 from openai import OpenAI
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from erb.llm.defaults import DEFAULT_MAX_RETRIES
+from erb.llm.json_utils import append_schema_to_prompt
 from erb.llm.models import LLMUsage
 from erb.llm.provider import LLMProvider
 from erb.llm.retry import execute_with_retry
@@ -243,17 +244,21 @@ class OllamaProvider(LLMProvider):
             self._emit_debug(f"{prefix} LLM request started")
             self._emit_debug(f"{prefix} model: {self.model}")
 
+        eff_system_prompt, eff_user_prompt = append_schema_to_prompt(
+            system_prompt, user_prompt, response_model
+        )
+
         def _call() -> Any:
             kwargs: dict[str, Any] = {
                 "model": self.model,
                 "messages": [
                     {
                         "role": "system",
-                        "content": system_prompt,
+                        "content": eff_system_prompt,
                     },
                     {
                         "role": "user",
-                        "content": user_prompt,
+                        "content": eff_user_prompt,
                     },
                 ],
                 "response_format": {
@@ -267,7 +272,23 @@ class OllamaProvider(LLMProvider):
             }
             if self.reasoning_effort:
                 kwargs["extra_body"] = {"reasoning_effort": self.reasoning_effort}
-            return self.client.chat.completions.create(**kwargs)
+
+            try:
+                return self.client.chat.completions.create(**kwargs)
+            except Exception as exc:
+                if "connection" in str(exc).lower() or "timeout" in str(exc).lower():
+                    raise
+                if self.debug:
+                    self._emit_debug(
+                        f"{prefix} json_schema response_format rejected ({exc}); "
+                        "falling back to json_object"
+                    )
+                kwargs["response_format"] = {"type": "json_object"}
+                try:
+                    return self.client.chat.completions.create(**kwargs)
+                except Exception:
+                    kwargs.pop("response_format", None)
+                    return self.client.chat.completions.create(**kwargs)
 
         response = execute_with_retry(
             _call,
@@ -291,10 +312,29 @@ class OllamaProvider(LLMProvider):
                 "Ollama returned an empty structured response.",
             )
 
-        parsed = parse_structured_output(
-            content,
-            response_model,
-        )
+        try:
+            parsed = parse_structured_output(
+                content,
+                response_model,
+            )
+        except Exception as exc:
+            if self.debug:
+                preview = (
+                    content[:500] + "... [truncated]"
+                    if len(content) > 500
+                    else content
+                )
+                self._emit_debug(
+                    f"{prefix} raw response preview (first 500 chars):\n{preview}"
+                )
+                val_err = getattr(exc, "validation_error", None) or (
+                    exc if isinstance(exc, ValidationError) else None
+                )
+                if val_err:
+                    self._emit_debug(
+                        f"{prefix} validation error details:\n{val_err}"
+                    )
+            raise
 
         if self.debug:
             findings_count = len(getattr(parsed, "findings", []))

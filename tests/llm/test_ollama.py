@@ -268,3 +268,129 @@ def test_ollama_generate_plain_text() -> None:
     all_debug = "\n".join(emitted)
     assert "--- Ollama thinking ---" in all_debug
     assert "text thinking" in all_debug
+
+
+def test_ollama_generate_structured_with_fences_and_think_tags() -> None:
+    """Verify generate_structured succeeds with fenced JSON and <think> blocks."""
+    provider = OllamaProvider(
+        model="huihui_ai/qwen3.5-abliterated:4b",
+        base_url="http://localhost:11434",
+    )
+    raw_content = (
+        "<think>Let me analyze this repository...</think>\n"
+        "```json\n"
+        "{\n"
+        '  "findings": ["finding-1", "finding-2", ],\n'
+        "}\n"
+        "```\n"
+    )
+    mock_resp = MagicMock()
+    mock_resp.choices = [_make_mock_choice(raw_content)]
+    mock_resp.usage = None
+
+    with patch.object(provider.client.chat.completions, "create", return_value=mock_resp):
+        result = provider.generate_structured(
+            system_prompt="system",
+            user_prompt="user",
+            response_model=DummyResponseModel,
+        )
+        assert result.findings == ["finding-1", "finding-2"]
+
+
+def test_ollama_generate_structured_repository_analyst_small_model() -> None:
+    """Verify generate_structured succeeds with RepositoryAnalystResult on small model quirks."""
+    from erb.agents.repository_analyst.models import RepositoryAnalystResult
+
+    provider = OllamaProvider(
+        model="qwen2.5-coder:3b",
+        base_url="http://localhost:11434",
+    )
+    # Small model payload: alias 'overview', string for languages, null frameworks,
+    # and missing components
+    raw_content = """
+    {
+      "overview": "Python CLI tool for repository analysis.",
+      "language": "Python",
+      "languages": "Python",
+      "frameworks": null,
+      "package_managers": null,
+      "confidence": "90%"
+    }
+    """
+    mock_resp = MagicMock()
+    mock_resp.choices = [_make_mock_choice(raw_content)]
+    mock_resp.usage = None
+
+    with patch.object(provider.client.chat.completions, "create", return_value=mock_resp):
+        result = provider.generate_structured(
+            system_prompt="system",
+            user_prompt="user",
+            response_model=RepositoryAnalystResult,
+        )
+        assert result.summary == "Python CLI tool for repository analysis."
+        assert result.primary_language == "Python"
+        assert result.languages == ["Python"]
+        assert result.frameworks == []
+        assert result.package_managers == []
+        assert result.confidence == 0.9
+        assert result.components == []
+
+
+def test_ollama_generate_structured_debug_diagnostics_on_failure() -> None:
+    """Verify debug mode emits raw response preview and validation details on failure."""
+    from erb.llm.errors import StructuredOutputError
+
+    emitted: list[str] = []
+    provider = OllamaProvider(
+        model="qwen2.5-coder:3b",
+        base_url="http://localhost:11434",
+        debug=True,
+        debug_sink=emitted.append,
+    )
+    mock_resp = MagicMock()
+    mock_resp.choices = [_make_mock_choice('{"findings": "not-a-list"}')]
+    mock_resp.usage = None
+
+    with patch.object(provider.client.chat.completions, "create", return_value=mock_resp):
+        with pytest.raises(StructuredOutputError, match="failed DummyResponseModel validation"):
+            provider.generate_structured(
+                system_prompt="system",
+                user_prompt="user",
+                response_model=DummyResponseModel,
+            )
+
+    all_debug = "\n".join(emitted)
+    assert "raw response preview (first 500 chars)" in all_debug
+    assert '{"findings": "not-a-list"}' in all_debug
+    assert "validation error details" in all_debug
+
+
+def test_ollama_generate_structured_falls_back_when_json_schema_rejected() -> None:
+    """Verify provider falls back to json_object when endpoint rejects json_schema."""
+    provider = OllamaProvider(
+        model="huihui_ai/qwen3.5-abliterated:4b",
+        base_url="http://localhost:11434",
+    )
+    mock_resp = MagicMock()
+    mock_resp.choices = [_make_mock_choice('{"findings": []}')]
+    mock_resp.usage = None
+
+    calls: list[dict[str, Any]] = []
+
+    def mock_create(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        if kwargs.get("response_format", {}).get("type") == "json_schema":
+            raise Exception("Endpoint does not support json_schema")
+        return mock_resp
+
+    with patch.object(provider.client.chat.completions, "create", side_effect=mock_create):
+        result = provider.generate_structured(
+            system_prompt="system",
+            user_prompt="user",
+            response_model=DummyResponseModel,
+        )
+        assert result.findings == []
+        assert len(calls) == 2
+        assert calls[0]["response_format"]["type"] == "json_schema"
+        assert calls[1]["response_format"]["type"] == "json_object"
+

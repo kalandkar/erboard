@@ -74,7 +74,7 @@ class ReviewRunner:
         progress_reporter = (
             self.progress
             if self.progress is not None
-            else (CLIProgressReporter() if self.config.progress else None)
+            else (CLIProgressReporter(debug=self.config.debug) if self.config.progress else None)
         )
 
         return AgentRunner(
