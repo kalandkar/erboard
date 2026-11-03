@@ -38,6 +38,12 @@ html.dark {
   border-color: var(--border-color);
 }
 
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
 html {
   line-height: 1.5;
   -webkit-text-size-adjust: 100%;
@@ -1515,8 +1521,14 @@ html.dark .repo-fingerprint-card {
 
 .tech-stack-header-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   margin-bottom: 10px;
 }
 
@@ -1524,6 +1536,18 @@ html.dark .repo-fingerprint-card {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.tech-stack-header-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .tech-stack-title-label {
@@ -1541,10 +1565,18 @@ html.dark .tech-stack-title-label {
 .tech-stack-hint {
   font-size: 0.725rem;
   color: #64748b;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  flex: 1 1 200px;
 }
 
 html.dark .tech-stack-hint {
   color: #94a3b8;
+}
+
+.badge-audit-scope {
+  flex-shrink: 0;
 }
 
 .tech-stack-grid {
@@ -2272,6 +2304,59 @@ html.dark .filter-reset-btn:hover {
   .filter-select {
     flex: 1 1 auto;
   }
+
+  .header-bar,
+  .top-header,
+  #report-controls-bar,
+  header {
+    padding: 10px 12px !important;
+  }
+
+  .header-container,
+  .header-content {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .dashboard-container,
+  main,
+  .container,
+  .hero-card,
+  .finding-card {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+
+  #report-selector,
+  #compare-report-selector,
+  #portfolio-report-selector,
+  #portfolio-view-mode {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+
+  .header-select-group {
+    max-width: 100%;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .triage-save-badge {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 32px);
+    z-index: 9995;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+    white-space: nowrap;
+    padding: 6px 14px;
+    font-size: 0.8125rem;
+    border-radius: 9999px;
+    box-sizing: border-box;
+  }
 }
 
 /* Jump Highlight Animation */
@@ -2368,7 +2453,7 @@ html.dark .filter-reset-btn:hover {
   letter-spacing: 0.02em;
 }
 
-/* Developer Triage Action Buttons */
+/* Developer Triage Action Controls & Visual Symmetry */
 .finding-actions {
   display: flex;
   align-items: center;
@@ -2376,19 +2461,35 @@ html.dark .filter-reset-btn:hover {
   flex-wrap: wrap;
 }
 
-.finding-action-btn {
+.finding-action-btn,
+.finding-actions .triage-select,
+.finding-actions .triage-status-select {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
-  padding: 0.25rem 0.625rem;
-  border-radius: 0.375rem;
-  font-size: 0.75rem;
-  font-weight: 500;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  transition: all 0.15s ease-in-out;
+  cursor: pointer;
+}
+
+.finding-actions .triage-select,
+.finding-actions .triage-status-select {
+  padding-right: 28px;
+}
+
+.finding-action-btn {
   border: 1px solid var(--border-color);
   background-color: var(--bg-card);
   color: var(--text-muted);
-  transition: all 0.15s ease-in-out;
-  cursor: pointer;
 }
 
 .finding-action-btn:hover {
@@ -2397,10 +2498,136 @@ html.dark .filter-reset-btn:hover {
   border-color: var(--text-dim);
 }
 
+@media (max-width: 480px) {
+  .finding-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+
+  .finding-actions .triage-select,
+  .finding-actions .triage-status-select,
+  .finding-actions .triage-select-wrapper {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .finding-actions .finding-action-btn.finding-action-issue {
+    grid-column: 1 / 2;
+    width: 100%;
+  }
+
+  .finding-actions .finding-action-btn.finding-action-ai {
+    grid-column: 2 / 3;
+    width: 100%;
+  }
+}
+
+/* Copy as Issue Intent Styling */
+.finding-action-btn.finding-action-issue {
+  background-color: rgba(99, 102, 241, 0.06);
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  color: #4338ca;
+}
+
+.finding-action-btn.finding-action-issue .action-icon-issue {
+  color: #4f46e5;
+  stroke: #4f46e5;
+}
+
+.finding-action-btn.finding-action-issue:hover {
+  background-color: rgba(99, 102, 241, 0.14);
+  border-color: rgba(99, 102, 241, 0.5);
+  color: #3730a3;
+}
+
+html.dark .finding-action-btn.finding-action-issue {
+  background-color: rgba(99, 102, 241, 0.12);
+  border-color: rgba(99, 102, 241, 0.35);
+  color: #c7d2fe;
+}
+
+html.dark .finding-action-btn.finding-action-issue .action-icon-issue {
+  color: #818cf8;
+  stroke: #818cf8;
+}
+
+html.dark .finding-action-btn.finding-action-issue:hover {
+  background-color: rgba(99, 102, 241, 0.22);
+  border-color: rgba(99, 102, 241, 0.6);
+  color: #ffffff;
+}
+
+/* Copy AI Fix Prompt Intent Styling (Deep Reasoning / Electric Blue Theme) */
+.finding-action-btn.finding-action-ai {
+  background-color: rgba(22, 119, 255, 0.06);
+  border: 1px solid rgba(22, 119, 255, 0.32);
+  color: #0958d9;
+}
+
+.finding-action-btn.finding-action-ai .action-icon-ai {
+  color: #1677ff;
+  stroke: #1677ff;
+}
+
+.finding-action-btn.finding-action-ai:hover {
+  background-color: rgba(22, 119, 255, 0.14);
+  border-color: rgba(22, 119, 255, 0.6);
+  color: #003eb3;
+}
+
+html.dark .finding-action-btn.finding-action-ai {
+  background-color: rgba(22, 119, 255, 0.1);
+  border: 1px solid rgba(30, 139, 255, 0.42);
+  color: #38bdf8;
+}
+
+html.dark .finding-action-btn.finding-action-ai .action-icon-ai {
+  color: #38bdf8;
+  stroke: #38bdf8;
+}
+
+html.dark .finding-action-btn.finding-action-ai:hover {
+  background-color: rgba(22, 119, 255, 0.2);
+  border-color: rgba(56, 189, 248, 0.7);
+  color: #7dd3fc;
+}
+
+/* High-Contrast Copied State on Green Background */
 .finding-action-btn.btn-copied {
   background-color: #10b981 !important;
-  color: #ffffff !important;
+  color: #022c22 !important;
   border-color: #059669 !important;
+  font-weight: 700 !important;
+}
+
+.finding-action-btn.btn-copied svg,
+.finding-action-btn.btn-copied .action-icon-issue,
+.finding-action-btn.btn-copied .action-icon-ai {
+  color: #022c22 !important;
+  stroke: #022c22 !important;
+}
+
+html.dark .finding-action-btn.btn-copied {
+  background-color: #34d399 !important;
+  color: #022c22 !important;
+  border-color: #10b981 !important;
+  font-weight: 700 !important;
+}
+
+html.dark .finding-action-btn.btn-copied svg,
+html.dark .finding-action-btn.btn-copied .action-icon-issue,
+html.dark .finding-action-btn.btn-copied .action-icon-ai {
+  color: #022c22 !important;
+  stroke: #022c22 !important;
+}
+
+/* Confidence pill styling */
+.confidence-pill {
+  font-size: 0.725rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 /* Phase 3: System & Git Fingerprint, 25-Discipline Coverage Scorecard & Telemetry */
@@ -2651,6 +2878,14 @@ html.dark .collapse-toggle-btn:hover {
 }
 
 /* Findings Card Evidence & Code Excerpt Elements */
+.evidence-section,
+.evidence-item,
+.evidence-item-card {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
 .evidence-item-card {
   background-color: #f8fafc;
   border: 1px solid #e2e8f0;
@@ -2660,6 +2895,40 @@ html.dark .collapse-toggle-btn:hover {
 html.dark .evidence-item-card {
   background-color: #0b1120;
   border-color: #1e293b;
+}
+
+.evidence-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.evidence-location-badge,
+.file-path-badge,
+.evidence-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.evidence-location-badge span,
+.evidence-path-text,
+.evidence-path,
+.file-path-badge,
+.evidence-badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  line-height: 1.4;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .evidence-hash-badge {
@@ -3345,14 +3614,19 @@ html.dark .section-info-btn:hover {
 .doc-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 100;
-  background-color: rgba(15, 23, 42, 0.6);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  width: 100vw;
+  max-width: 100%;
+  height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
+  padding: 12px;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  z-index: 9999;
+  background-color: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   animation: fadeInModal 0.15s ease-out;
 }
 
@@ -3361,10 +3635,13 @@ html.dark .section-info-btn:hover {
 }
 
 .doc-modal-card {
-  max-width: 580px;
-  width: 92%;
-  max-height: 85vh;
+  width: 100%;
+  max-width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: 0 auto;
   overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
   background-color: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 1rem;
@@ -3385,7 +3662,8 @@ html.dark .doc-modal-card {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 12px;
+  min-width: 0;
   position: sticky;
   top: 0;
   background: inherit;
@@ -3463,6 +3741,26 @@ html.dark .doc-modal-close-btn:hover {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#doc-modal-body,
+.doc-modal-body,
+.doc-modal-section,
+.doc-section-text,
+.doc-section-list,
+.doc-section-list li,
+.doc-formula-box,
+.doc-formula-box pre,
+.doc-formula-box code {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
+  box-sizing: border-box;
 }
 
 .doc-modal-section {

@@ -2094,6 +2094,16 @@ def test_ui_ux_tech_stack_header_labels_and_unclipped_title() -> None:
     assert 'id="search-filter"' in report_html
     assert 'id="view-mode-switcher"' in report_html
 
+    # 9. Finding card confidence percentage and action buttons intent styling
+    assert "confidence: ${confPct}%" in main_js
+    assert "finding-action-issue" in main_js
+    assert "finding-action-ai" in main_js
+    assert ".finding-action-issue" in style_css
+    assert ".finding-action-ai" in style_css
+    assert ".action-icon-issue" in style_css
+    assert ".action-icon-ai" in style_css
+    assert "#022c22" in style_css
+
 
 def test_launch_browser_gracefully_isolates_zygote_noise(
     capsys: pytest.CaptureFixture[str],
@@ -2260,6 +2270,51 @@ def test_serve_project_dashboard_with_monkeypatched_browser(
         finally:
             server.shutdown()
             server.server_close()
+
+
+def test_action_button_symmetry_and_mobile_responsive_overflow() -> None:
+    """Verify action control symmetry, mobile 2-col grid, and overflow protections."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+    portfolio_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
+    main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
+    report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
+    hiring_html = (templates_dir / "hiring-signals-report.html").read_text(encoding="utf-8")
+
+    # 1. Action button and triage select visual symmetry (height: 34px, font-size: 0.8125rem)
+    assert "height: 34px;" in style_css
+    assert "font-size: 0.8125rem;" in style_css
+    assert ".finding-actions" in style_css
+
+    # 2. 2-column mobile grid under @media (max-width: 480px)
+    assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in style_css
+    assert "max-width: 480px" in style_css
+
+    # 3. Mobile responsive word-breaking for evidence file paths
+    assert "overflow-wrap: anywhere;" in style_css
+    assert "word-break: break-all;" in style_css
+    assert ".evidence-location-badge" in style_css
+    assert "evidence-header" in main_js
+    assert "overflow-wrap: anywhere;" in portfolio_css
+
+    # 4. Viewport-constrained modal rules
+    assert "calc(100vw - 24px)" in style_css
+    assert "calc(100vw - 24px)" in portfolio_css
+    assert "overflow-x: hidden;" in style_css
+    assert "overflow-x: hidden;" in portfolio_css
+
+    # 5. Tech stack sub-card header wrapping & AUDIT SCOPE badge
+    assert "badge-audit-scope" in report_html
+    assert "tech-stack-header-row" in hiring_html
+    assert "flex-wrap: wrap;" in style_css
+    assert "flex-wrap: wrap;" in portfolio_css
+
+    # 6. Viewport-safe triage save indicator
+    assert "triage-save-indicator" in main_js
+    assert "position: fixed;" in style_css
+    assert "max-width: calc(100vw - 32px);" in style_css
 
 
 

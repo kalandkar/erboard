@@ -93,6 +93,12 @@ html.dark {
   padding: 0;
 }
 
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
 body {
   font-family: var(--font-sans);
   background-color: var(--bg-app);
@@ -456,8 +462,14 @@ html.dark .hero-tech-stack-strip {
 
 .tech-stack-header-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   margin-bottom: 8px;
 }
 
@@ -465,6 +477,18 @@ html.dark .hero-tech-stack-strip {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.tech-stack-header-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .tech-stack-title-label {
@@ -478,6 +502,14 @@ html.dark .hero-tech-stack-strip {
 .tech-stack-hint {
   font-size: 0.725rem;
   color: var(--text-muted, #64748b);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.badge-audit-scope {
+  flex-shrink: 0;
 }
 
 @media print {
@@ -1252,12 +1284,22 @@ html.dark .consolidated-banner {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .evidence-badges {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .evidence-badge {
@@ -1271,6 +1313,13 @@ html.dark .consolidated-banner {
   background-color: var(--bg-card-alt);
   color: var(--text-primary);
   border: 1px solid var(--border-app);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  line-height: 1.4;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .evidence-accordion {
@@ -1402,14 +1451,19 @@ html.dark .consolidated-banner {
 .doc-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 100;
-  background-color: rgba(15, 23, 42, 0.6);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  width: 100vw;
+  max-width: 100%;
+  height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
+  padding: 12px;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  z-index: 9999;
+  background-color: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   animation: fadeInModal 0.15s ease-out;
 }
 
@@ -1418,10 +1472,13 @@ html.dark .consolidated-banner {
 }
 
 .doc-modal-card {
-  max-width: 580px;
-  width: 92%;
-  max-height: 85vh;
+  width: 100%;
+  max-width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: 0 auto;
   overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
   background-color: var(--bg-card);
   border: 1px solid var(--border-app);
   border-radius: 1rem;
@@ -1436,7 +1493,8 @@ html.dark .consolidated-banner {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 12px;
+  min-width: 0;
   position: sticky;
   top: 0;
   background: inherit;
@@ -1491,6 +1549,26 @@ html.dark .consolidated-banner {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#doc-modal-body,
+.doc-modal-body,
+.doc-modal-section,
+.doc-section-text,
+.doc-section-list,
+.doc-section-list li,
+.doc-formula-box,
+.doc-formula-box pre,
+.doc-formula-box code {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
+  box-sizing: border-box;
 }
 
 .doc-modal-section {
@@ -1577,6 +1655,42 @@ html.dark .consolidated-banner {
 @keyframes fadeInModal {
   from { opacity: 0; transform: scale(0.98); }
   to { opacity: 1; transform: scale(1); }
+}
+
+/* Compact Mobile Viewport Adjustments (<= 640px) */
+@media (max-width: 640px) {
+  .header-bar,
+  .top-header,
+  header {
+    padding: 10px 12px !important;
+  }
+
+  .header-content {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    max-width: 100% !important;
+  }
+
+  main,
+  .container,
+  .hero-card,
+  .signal-card {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+
+  #portfolio-report-selector,
+  #portfolio-view-mode {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+
+  .header-select-group {
+    max-width: 100%;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
 }
 
 /* Print Styles & 2-Mode PDF Export */

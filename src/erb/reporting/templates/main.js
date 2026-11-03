@@ -369,7 +369,7 @@
       let badge = parent.querySelector(".triage-save-badge");
       if (!badge) {
         badge = document.createElement("span");
-        badge.className = "triage-save-badge";
+        badge.className = "triage-save-badge triage-save-indicator";
         selectEl.insertAdjacentElement("afterend", badge);
       }
       badge.innerHTML = `<span style="color: #10b981; font-weight: bold;">✓</span> <span>Saved to report.json</span>`;
@@ -2318,9 +2318,10 @@
     }
 
     if (finding.confidence !== undefined && finding.confidence !== null) {
+      const confPct = Math.round(Number(finding.confidence) * 100);
       const confBadge = document.createElement("span");
-      confBadge.className = "px-2 py-0.5 rounded-full text-xs text-slate-400 font-mono";
-      confBadge.textContent = `conf: ${finding.confidence}`;
+      confBadge.className = "confidence-pill px-2 py-0.5 rounded-full text-xs text-slate-500 dark:text-slate-400 font-mono";
+      confBadge.textContent = `confidence: ${confPct}%`;
       badgesLeft.appendChild(confBadge);
     }
 
@@ -2350,7 +2351,7 @@
 
     // Local Developer Triage Selector Pill
     const triageSelect = document.createElement("select");
-    triageSelect.className = "triage-status-select triage-select filter-select text-xs py-0.5 px-2 h-7 rounded-md font-semibold cursor-pointer shadow-xs";
+    triageSelect.className = "triage-status-select triage-select filter-select cursor-pointer shadow-xs";
     triageSelect.title = "Update local triage status for this finding";
     const currTriage = getFindingTriageStatus(finding);
     [
@@ -2373,9 +2374,9 @@
 
     const copyIssueBtn = document.createElement("button");
     copyIssueBtn.type = "button";
-    copyIssueBtn.className = "finding-action-btn";
+    copyIssueBtn.className = "finding-action-btn finding-action-issue";
     copyIssueBtn.innerHTML = `
-      <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
+      <svg class="w-3.5 h-3.5 action-icon-issue" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
       <span class="action-btn-label">Copy as Issue</span>
     `;
     copyIssueBtn.title = "Copy finding formatted as Markdown issue";
@@ -2399,9 +2400,13 @@
 
     const copyAiBtn = document.createElement("button");
     copyAiBtn.type = "button";
-    copyAiBtn.className = "finding-action-btn";
+    copyAiBtn.className = "finding-action-btn finding-action-ai";
     copyAiBtn.innerHTML = `
-      <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+      <svg class="w-3.5 h-3.5 action-icon-ai" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3c0 4.5 3.5 8 8 8-4.5 0-8 3.5-8 8 0-4.5-3.5-8-8-8 4.5 0 8-3.5 8-8z"></path>
+        <path d="M19 3v4m-2-2h4"></path>
+        <path d="M4 18v2m-1-1h2"></path>
+      </svg>
       <span class="action-btn-label">Copy AI Fix Prompt</span>
     `;
     copyAiBtn.title = "Copy self-contained prompt with code excerpts for AI coding assistants";
@@ -2506,14 +2511,14 @@
 
         // Badge Row
         const badgeRow = document.createElement("div");
-        badgeRow.className = "flex items-center gap-2 flex-wrap text-xs";
+        badgeRow.className = "evidence-header flex items-center gap-2 flex-wrap text-xs min-w-0 max-w-full";
 
         // File icon + formatted location in monospace
         const locBadge = document.createElement("span");
-        locBadge.className = "evidence-location-badge inline-flex items-center gap-1.5 px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-slate-800 dark:text-slate-200 font-semibold shadow-xs";
+        locBadge.className = "evidence-location-badge evidence-path inline-flex items-center gap-1.5 px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-slate-800 dark:text-slate-200 font-semibold shadow-xs min-w-0 max-w-full";
         locBadge.innerHTML = `
           <svg class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-          <span>${escapeHtml(ed.location || ed.path || ed.evidence_id)}</span>
+          <span class="evidence-path-text">${escapeHtml(ed.location || ed.path || ed.evidence_id)}</span>
         `;
         badgeRow.appendChild(locBadge);
 
