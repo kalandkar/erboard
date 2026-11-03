@@ -1723,7 +1723,19 @@
     const markdownText = lines.join("\n");
     navigator.clipboard
       .writeText(markdownText)
-      .then(() => showToast("Copied Hiring Report (Markdown) to clipboard!"))
+      .then(() => {
+        showToast("Copied Hiring Report (Markdown) to clipboard!");
+        if (copyMarkdownBtn) {
+          const span = copyMarkdownBtn.querySelector("span");
+          const origText = span ? span.textContent : "Copy Markdown (MD)";
+          if (span) span.textContent = "Copied Markdown (MD)!";
+          copyMarkdownBtn.classList.add("btn-copied");
+          setTimeout(() => {
+            if (span) span.textContent = origText;
+            copyMarkdownBtn.classList.remove("btn-copied");
+          }, 1500);
+        }
+      })
       .catch((err) => {
         console.error("Clipboard copy failed:", err);
         showToast("Failed to copy to clipboard.");

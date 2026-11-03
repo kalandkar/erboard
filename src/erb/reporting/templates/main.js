@@ -96,11 +96,15 @@
   const compareReportSelect = document.getElementById("compare-report-selector") || document.getElementById("compare-report-select");
   const qualityGateBadge = document.getElementById("quality-gate-badge");
   const projectNameEl = document.getElementById("project-name");
-  const projectTypesContainer = document.getElementById("project-types-container");
+  const heroReviewTitle = document.getElementById("hero-review-title");
+  const heroReviewSubtitle = document.getElementById("hero-review-subtitle");
+  const projectTypesContainer = document.getElementById("project-type-pills") || document.getElementById("project-types-container");
   const archetypeBadge = document.getElementById("archetype-badge");
   const archetypeBannerTitle = document.getElementById("archetype-banner-title");
   const archetypeBannerSubtitle = document.getElementById("archetype-banner-subtitle");
   const focusBadgesContainer = document.getElementById("focus-badges-container");
+  const heroTechStackSection = document.getElementById("hero-tech-stack-section");
+  const heroTechStackGrid = document.getElementById("hero-tech-stack-grid");
 
   const statConsolidated = document.getElementById("stat-consolidated");
   const statRaw = document.getElementById("stat-raw");
@@ -139,7 +143,7 @@
   const themesGrid = document.getElementById("themes-grid");
   const themesSection = document.getElementById("themes-section");
 
-  const repoFingerprintBar = document.getElementById("repo-fingerprint-bar");
+  const repoFingerprintBar = document.getElementById("hero-tech-stack-section") || document.getElementById("repo-fingerprint-bar");
   const fingerprintGitBranchCommit = document.getElementById("fingerprint-git-branch-commit");
   const fingerprintGitDirty = document.getElementById("fingerprint-git-dirty");
   const fingerprintGitClean = document.getElementById("fingerprint-git-clean");
@@ -189,7 +193,7 @@
   let activeViewMode = "card";
   let resolvedFindings = [];
 
-  const searchInput = document.getElementById("search-input");
+  const searchInput = document.getElementById("search-filter") || document.getElementById("search-input");
   const severityFilter = document.getElementById("severity-filter");
   const priorityFilter = document.getElementById("priority-filter");
   const categoryFilter = document.getElementById("category-filter");
@@ -662,9 +666,20 @@
       const archetype = resolveArchetype(null, manifest);
       const projName = manifest.project_name || "engineering-review-board";
       if (projectNameEl) projectNameEl.textContent = projName;
+      if (heroReviewTitle) heroReviewTitle.textContent = `${projName} \u2014 ${archetype.title}`;
+      if (heroReviewSubtitle) heroReviewSubtitle.textContent = archetype.subtitle || "Evidence-backed architecture, reliability, security, and code craft evaluation across 24 engineering disciplines.";
       if (archetypeBadge) archetypeBadge.textContent = archetype.title;
       if (archetypeBannerTitle) archetypeBannerTitle.textContent = archetype.title;
       if (archetypeBannerSubtitle) archetypeBannerSubtitle.textContent = archetype.subtitle;
+      if (projectTypesContainer && manifest.project_types) {
+        projectTypesContainer.innerHTML = "";
+        manifest.project_types.forEach(t => {
+          const pill = document.createElement("span");
+          pill.className = "badge badge-archetype";
+          pill.textContent = String(t).toUpperCase();
+          projectTypesContainer.appendChild(pill);
+        });
+      }
       if (focusBadgesContainer) {
         focusBadgesContainer.innerHTML = (archetype.focus_categories || [])
           .map(cat => `<span class="px-2.5 py-1 rounded-full text-xs font-semibold archetype-pill">${escapeHtml(cat)}</span>`)
@@ -764,6 +779,12 @@
     if (projectNameEl) {
       projectNameEl.textContent = projName;
     }
+    if (heroReviewTitle) {
+      heroReviewTitle.textContent = `${projName} \u2014 ${archetype.title}`;
+    }
+    if (heroReviewSubtitle) {
+      heroReviewSubtitle.textContent = archetype.subtitle || "Evidence-backed architecture, reliability, security, and code craft evaluation across 24 engineering disciplines.";
+    }
     if (archetypeBadge) {
       archetypeBadge.textContent = archetype.title;
     }
@@ -792,11 +813,11 @@
 
     if (projectTypesContainer) {
       projectTypesContainer.innerHTML = "";
-      const types = data.project_types || data.detected_project_types || (cachedManifest && cachedManifest.project_types) || [];
+      const types = data.project_types || data.detected_project_types || (cachedManifest && cachedManifest.project_types) || ["CLI"];
       types.forEach(t => {
         const pill = document.createElement("span");
-        pill.className = "px-2 py-0.5 rounded-full text-xs font-medium bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300";
-        pill.textContent = t;
+        pill.className = "badge badge-archetype";
+        pill.textContent = String(t).toUpperCase();
         projectTypesContainer.appendChild(pill);
       });
     }
@@ -959,7 +980,8 @@
     // Cross-Cutting Themes
     renderThemes(data.themes || []);
 
-    // System & Git Fingerprint
+    // Tech Stack & Target Codebase Snapshot
+    renderTechStackSection(data);
     renderRepositoryOverview(data.repository_overview);
 
     // Engineering Discipline Coverage Scorecard
@@ -1020,6 +1042,275 @@
     return name
       .replace(/[_-]/g, " ")
       .replace(/\b\w/g, c => c.toUpperCase());
+  }
+
+  const LANG_EXTENSION_MAP = {
+    python: [".py", ".pyi", ".ipynb"],
+    py: [".py", ".pyi", ".ipynb"],
+    typescript: [".ts", ".tsx", ".mts", ".cts"],
+    ts: [".ts", ".tsx", ".mts", ".cts"],
+    javascript: [".js", ".jsx", ".mjs", ".cjs"],
+    js: [".js", ".jsx", ".mjs", ".cjs"],
+    react: [".tsx", ".jsx"],
+    fastapi: [".py"],
+    django: [".py"],
+    flask: [".py"],
+    vite: [".ts", ".tsx", ".js", ".jsx", ".vue", ".svelte"],
+    shell: [".sh", ".bash", ".zsh"],
+    bash: [".sh", ".bash"],
+    sh: [".sh"],
+    vue: [".vue"],
+    svelte: [".svelte"],
+    rust: [".rs"],
+    go: [".go"],
+    golang: [".go"],
+    java: [".java"],
+    kotlin: [".kt", ".kts"],
+    ruby: [".rb"],
+    php: [".php"],
+    csharp: [".cs"],
+    swift: [".swift"],
+    html: [".html", ".htm"],
+    css: [".css", ".scss", ".sass", ".less"],
+    sql: [".sql"],
+    docker: ["dockerfile", ".dockerignore"],
+  };
+
+  function syncStackFilterPills(currentQuery) {
+    const q = (currentQuery || "").trim().toLowerCase();
+    document.querySelectorAll(".stack-filter-pill").forEach(p => {
+      const pillQuery = (p.getAttribute("data-stack-query") || p.textContent || "").trim().toLowerCase();
+      if (q && pillQuery && q === pillQuery) {
+        p.classList.add("active");
+      } else {
+        p.classList.remove("active");
+      }
+    });
+  }
+
+  function handleStackFilterPillClick(pill) {
+    const stackQuery = pill.getAttribute("data-stack-query") || pill.textContent.trim();
+    const currentVal = (searchInput?.value || "").trim();
+
+    if (currentVal.toLowerCase() === stackQuery.toLowerCase()) {
+      if (searchInput) searchInput.value = "";
+      syncStackFilterPills("");
+      applyFindingsFilter();
+    } else {
+      if (searchInput) searchInput.value = stackQuery;
+      syncStackFilterPills(stackQuery);
+      applyFindingsFilter();
+      const findingsSection = document.getElementById("findings-explorer-section");
+      if (findingsSection) {
+        findingsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+  }
+
+  function renderTechStackSection(report) {
+    const container = document.getElementById("hero-tech-stack-grid");
+    if (!container) return;
+
+    const overview = (report && report.repository_overview) || {};
+    const archetype = resolveArchetype(report, cachedManifest);
+
+    // 1. LANGUAGES
+    let languages = overview.languages && overview.languages.length > 0 ? [...overview.languages] : [];
+    // 2. FRAMEWORKS & LIBRARIES
+    const frameworks = overview.frameworks && overview.frameworks.length > 0 ? [...overview.frameworks] : [];
+    // 3. PACKAGE MANAGERS & LOCKFILES
+    const packageManagers = overview.package_managers && overview.package_managers.length > 0 ? [...overview.package_managers] : [];
+    const lockfiles = overview.lockfiles && overview.lockfiles.length > 0 ? [...overview.lockfiles] : [];
+    const hasLockfile = overview.has_lockfile === true || lockfiles.length > 0;
+    // 4. TESTS, CI, SCALE & GIT
+    const testCount = overview.test_files_count || 0;
+    const ciCount = overview.ci_files_count || 0;
+    const infraCount = overview.infrastructure_files_count || 0;
+    const totalFiles = overview.total_files || 0;
+    const totalLines = overview.total_lines || 0;
+    const branch = overview.git_branch || "main";
+    const commit = overview.git_commit ? overview.git_commit.substring(0, 7) : "";
+    const isDirty = overview.git_is_dirty;
+    let gitDirtyTag = "";
+    if (isDirty === true) {
+      gitDirtyTag = " DIRTY";
+    } else if (isDirty === false) {
+      gitDirtyTag = " CLEAN";
+    }
+    const gitLabel = commit ? `${branch} @ ${commit}${gitDirtyTag}` : `${branch}${gitDirtyTag}`;
+
+    // 5. ENGINEERING FOCUS
+    const focusCategories = archetype.focus_categories || [];
+
+    container.innerHTML = "";
+
+    const currentQuery = (searchInput?.value || "").trim().toLowerCase();
+
+    function createStackPill(text, query) {
+      const q = query || text;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "stack-filter-pill";
+      if (currentQuery && currentQuery === q.toLowerCase()) {
+        btn.classList.add("active");
+      }
+      btn.setAttribute("data-stack-query", q);
+      btn.textContent = text;
+      btn.addEventListener("click", () => handleStackFilterPillClick(btn));
+      return btn;
+    }
+
+    // Row 1: LANGUAGES & FRAMEWORKS
+    const row1 = document.createElement("div");
+    row1.className = "tech-stack-row";
+
+    // LANGUAGES Group
+    const langGroup = document.createElement("div");
+    langGroup.className = "tech-stack-group";
+    const langTitle = document.createElement("span");
+    langTitle.className = "tech-stack-group-title";
+    langTitle.textContent = "LANGUAGES";
+    langGroup.appendChild(langTitle);
+
+    const langPills = document.createElement("div");
+    langPills.className = "tech-stack-pills";
+    if (languages.length > 0) {
+      languages.forEach(lang => {
+        langPills.appendChild(createStackPill(lang));
+      });
+    } else {
+      const mutedPill = document.createElement("span");
+      mutedPill.className = "stack-filter-pill muted";
+      mutedPill.textContent = "Polyglot / Generic";
+      langPills.appendChild(mutedPill);
+    }
+    langGroup.appendChild(langPills);
+    row1.appendChild(langGroup);
+
+    // FRAMEWORKS & LIBRARIES Group
+    const fwGroup = document.createElement("div");
+    fwGroup.className = "tech-stack-group";
+    const fwTitle = document.createElement("span");
+    fwTitle.className = "tech-stack-group-title";
+    fwTitle.textContent = "FRAMEWORKS & LIBRARIES";
+    fwGroup.appendChild(fwTitle);
+
+    const fwPills = document.createElement("div");
+    fwPills.className = "tech-stack-pills";
+    if (frameworks.length > 0) {
+      frameworks.forEach(fw => {
+        fwPills.appendChild(createStackPill(fw));
+      });
+    } else {
+      const mutedPill = document.createElement("span");
+      mutedPill.className = "stack-filter-pill muted";
+      mutedPill.textContent = "Standard Library / Native";
+      fwPills.appendChild(mutedPill);
+    }
+    fwGroup.appendChild(fwPills);
+    row1.appendChild(fwGroup);
+
+    container.appendChild(row1);
+
+    // Row 2: PACKAGE MANAGERS & LOCKFILES
+    const row2 = document.createElement("div");
+    row2.className = "tech-stack-row";
+
+    const scGroup = document.createElement("div");
+    scGroup.className = "tech-stack-group";
+    const scTitle = document.createElement("span");
+    scTitle.className = "tech-stack-group-title";
+    scTitle.textContent = "PACKAGE MANAGERS & LOCKFILES";
+    scGroup.appendChild(scTitle);
+
+    const scPills = document.createElement("div");
+    scPills.className = "tech-stack-pills";
+    packageManagers.forEach(pm => {
+      const pill = document.createElement("span");
+      pill.className = "badge badge-meta";
+      pill.textContent = pm;
+      scPills.appendChild(pill);
+    });
+
+    const lockBadge = document.createElement("span");
+    if (hasLockfile) {
+      lockBadge.className = "badge badge-lockfile verified";
+      const lockList = lockfiles.length > 0 ? lockfiles.map(l => l.split("/").pop()).join(", ") : "package-lock.json, uv.lock";
+      lockBadge.textContent = `✓ Lockfile: ${lockList}`;
+    } else {
+      lockBadge.className = "badge badge-lockfile missing";
+      lockBadge.textContent = "! No Lockfile";
+    }
+    scPills.appendChild(lockBadge);
+    scGroup.appendChild(scPills);
+    row2.appendChild(scGroup);
+
+    container.appendChild(row2);
+
+    // Row 3: TESTS, CI, SCALE & GIT
+    const row3 = document.createElement("div");
+    row3.className = "tech-stack-row";
+
+    const verifGroup = document.createElement("div");
+    verifGroup.className = "tech-stack-group";
+    const verifTitle = document.createElement("span");
+    verifTitle.className = "tech-stack-group-title";
+    verifTitle.textContent = "TESTS, CI, SCALE & GIT";
+    verifGroup.appendChild(verifTitle);
+
+    const verifPills = document.createElement("div");
+    verifPills.className = "tech-stack-pills";
+
+    const testBadge = document.createElement("span");
+    testBadge.className = "badge badge-verification";
+    testBadge.textContent = `${testCount.toLocaleString()} Test Files`;
+    verifPills.appendChild(testBadge);
+
+    const ciBadge = document.createElement("span");
+    ciBadge.className = "badge badge-verification";
+    ciBadge.textContent = `${ciCount.toLocaleString()} CI Workflows`;
+    verifPills.appendChild(ciBadge);
+
+    const infraBadge = document.createElement("span");
+    infraBadge.className = "badge badge-verification";
+    infraBadge.textContent = `${infraCount.toLocaleString()} Infra Files`;
+    verifPills.appendChild(infraBadge);
+
+    const scaleBadge = document.createElement("span");
+    scaleBadge.className = "badge badge-verification";
+    scaleBadge.textContent = `${totalFiles.toLocaleString()} files (${totalLines.toLocaleString()} LOC)`;
+    verifPills.appendChild(scaleBadge);
+
+    const gitBadge = document.createElement("span");
+    gitBadge.className = "badge badge-verification font-mono text-[11px]";
+    gitBadge.textContent = `Git: ${gitLabel}`;
+    verifPills.appendChild(gitBadge);
+
+    verifGroup.appendChild(verifPills);
+    row3.appendChild(verifGroup);
+
+    container.appendChild(row3);
+
+    // Row 4: ENGINEERING FOCUS
+    const row4 = document.createElement("div");
+    row4.className = "tech-stack-row";
+
+    const focusGroup = document.createElement("div");
+    focusGroup.className = "tech-stack-group";
+    const focusTitle = document.createElement("span");
+    focusTitle.className = "tech-stack-group-title";
+    focusTitle.textContent = "ENGINEERING FOCUS";
+    focusGroup.appendChild(focusTitle);
+
+    const focusPills = document.createElement("div");
+    focusPills.className = "tech-stack-pills";
+    focusCategories.forEach(focusCat => {
+      focusPills.appendChild(createStackPill(focusCat));
+    });
+    focusGroup.appendChild(focusPills);
+    row4.appendChild(focusGroup);
+
+    container.appendChild(row4);
   }
 
   // 1. Render Repository & Git Fingerprint
@@ -1756,6 +2047,7 @@
   function applyFindingsFilter() {
     if (!findingsContainer) return;
     const query = (searchInput?.value || "").toLowerCase().trim();
+    syncStackFilterPills(query);
     const selectedSev = (severityFilter?.value || "ALL").toUpperCase();
     const selectedPrio = (priorityFilter?.value || "ALL").toUpperCase();
     const selectedCat = categoryFilter?.value || "ALL";
@@ -1829,6 +2121,7 @@
         const searchCorpus = [
           f.id || "",
           f.title || "",
+          f.category || "",
           f.description || "",
           f.summary || "",
           f.impact || "",
@@ -1843,7 +2136,19 @@
           evDetailExcerpts,
         ].join(" ").toLowerCase();
 
-        if (!searchCorpus.includes(query)) {
+        let matchesQuery = searchCorpus.includes(query);
+        if (!matchesQuery && LANG_EXTENSION_MAP[query]) {
+          const exts = LANG_EXTENSION_MAP[query];
+          const allPaths = [
+            ...(f.evidence_details || []).map(ed => (ed.path || "").toLowerCase()),
+            ...(f.evidence || []).map(e => String(e).toLowerCase()),
+          ];
+          matchesQuery = allPaths.some(p => {
+            return exts.some(ext => p.endsWith(ext) || p.includes(ext + ":") || p.includes(ext + "#"));
+          });
+        }
+
+        if (!matchesQuery) {
           return false;
         }
       }

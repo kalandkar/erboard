@@ -5,41 +5,75 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{PROJECT_NAME}} - {{ARCHETYPE_TITLE}}</title>
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css">
 </head>
 
 <body class="min-h-screen flex flex-col font-sans antialiased">
 
-  <!-- Header Bar -->
+  <!-- Top Sticky Header Navigation (2-Tier Layout) -->
   <header
-    class="sticky px-2 top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 transition-colors">
+    class="header-bar sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 transition-colors">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 header-container">
 
-      <!-- 1. Project Title -->
-      <div class="header-item-title flex items-center gap-2 shrink-0">
-        <h1 id="project-name" class="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
-          {{PROJECT_NAME}}
-        </h1>
-        <button type="button" class="section-info-btn shrink-0" data-doc-key="report_controls" aria-label="About this section" title="What is this section?">i</button>
+      <!-- Tier 1: Brand & Unclipped Project Identity -->
+      <div class="header-tier-1">
+        <div class="header-left flex items-center gap-2.5 min-w-0">
+          <span class="brand-badge">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+            </svg>
+            ERB Review
+          </span>
+          <h1 id="project-name" class="project-title text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0" title="{{PROJECT_NAME}}">
+            {{PROJECT_NAME}}
+          </h1>
+          <button type="button" class="section-info-btn shrink-0" data-doc-key="report_controls" aria-label="About this section" title="What is this section?">i</button>
+        </div>
       </div>
 
-      <!-- 2. Actions: Gate Status Badge + Theme Toggle + Export PDF -->
-      <div class="header-item-actions flex items-center gap-1.5 sm:gap-2 justify-end shrink-0">
-        <!-- Quality Gate Status Badge -->
-        <div id="quality-gate-badge"
-          class="px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm shrink-0">
-          Checking gate...
+      <!-- Tier 2: Horizontal Control Strip -->
+      <div class="header-tier-2 flex items-center gap-2 sm:gap-3 flex-wrap">
+        <!-- Run Selector -->
+        <div class="header-select-group" title="Select historical evaluation run to inspect">
+          <label for="report-selector" class="header-select-label">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>Run:</span>
+          </label>
+          <button type="button" class="section-info-btn shrink-0" data-doc-key="header_run_selector" aria-label="About Run Selector" title="What is Run?">i</button>
+          <select id="report-selector" name="report-select"
+            class="filter-select text-xs sm:text-sm h-8 sm:h-9 max-w-[160px] sm:max-w-none"
+            title="Select historical evaluation run">
+            <option value="">Loading reports...</option>
+          </select>
         </div>
 
-        <!-- Theme Toggle Button -->
-        <button id="theme-toggle" type="button"
-          class="p-1.5 sm:p-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors shadow-sm no-print cursor-pointer shrink-0"
-          title="Toggle Dark/Light Mode">
-          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
-          </svg>
-        </button>
+        <!-- Compare Selector -->
+        <div class="header-select-group"
+          title="Select baseline run to compare against active run (inspect delta new vs resolved)">
+          <label for="compare-report-selector" class="header-select-label">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+            </svg>
+            <span>Compare:</span>
+          </label>
+          <button type="button" class="section-info-btn shrink-0" data-doc-key="header_compare_selector" aria-label="About Compare Selector" title="What is Compare?">i</button>
+          <select id="compare-report-selector"
+            class="filter-select text-xs sm:text-sm h-8 sm:h-9 max-w-[170px] sm:max-w-none"
+            title="Select baseline run for delta comparison">
+            <option value="">None (Single Run View)</option>
+            <option value="__PREVIOUS__">Previous Run (Auto)</option>
+          </select>
+        </div>
+
+        <!-- Quality Gate Status Badge -->
+        <div id="quality-gate-badge"
+          class="px-2.5 py-1 sm:px-3 sm:py-1 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm shrink-0">
+          Checking gate...
+        </div>
 
         <!-- Export PDF Dropdown -->
         <div class="pdf-export-dropdown-wrap relative inline-block no-print">
@@ -71,488 +105,400 @@
             </button>
           </div>
         </div>
-      </div>
 
-      <!-- 3. Tags: "Tags:" label followed by project type pills -->
-      <div class="header-item-tags flex items-center gap-1.5 flex-wrap min-w-0">
-        <span
-          class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider shrink-0">Tags:</span>
-        <div id="project-types-container" class="inline-flex items-center gap-1.5 flex-wrap"></div>
-      </div>
-
-      <!-- 4. Historical Report Selector & Compare Baseline Selector -->
-      <div class="header-item-select flex items-center gap-2 sm:gap-3.5 justify-end no-print shrink-0 flex-wrap">
-        <div class="header-select-group" title="Select historical evaluation run to inspect">
-          <label for="report-selector" class="header-select-label">
-            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            <span>Run:</span>
-          </label>
-          <button type="button" class="section-info-btn" data-doc-key="header_run_selector" aria-label="About Run Selector" title="What is Run?">i</button>
-          <select id="report-selector" name="report-select"
-            class="filter-select text-xs sm:text-sm h-8 sm:h-9 max-w-[160px] sm:max-w-none"
-            title="Select historical evaluation run">
-            <option value="">Loading reports...</option>
-          </select>
-        </div>
-
-        <div class="header-select-group"
-          title="Select baseline run to compare against active run (inspect delta new vs resolved)">
-          <label for="compare-report-selector" class="header-select-label">
-            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-            </svg>
-            <span>Compare:</span>
-          </label>
-          <button type="button" class="section-info-btn" data-doc-key="header_compare_selector" aria-label="About Compare Selector" title="What is Compare?">i</button>
-          <select id="compare-report-selector"
-            class="filter-select text-xs sm:text-sm h-8 sm:h-9 max-w-[170px] sm:max-w-none"
-            title="Select baseline run for delta comparison">
-            <option value="">None (Single Run View)</option>
-            <option value="__PREVIOUS__">Previous Run (Auto)</option>
-          </select>
-        </div>
+        <!-- Theme Toggle Button -->
+        <button id="theme-toggle" type="button"
+          class="p-1.5 sm:p-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors shadow-sm no-print cursor-pointer shrink-0"
+          title="Toggle Dark/Light Mode">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+        </button>
       </div>
 
     </div>
   </header>
 
-  <!-- Archetype Focus Banner -->
-  <section class="archetype-banner py-4 px-4 sm:px-6 lg:px-8">
-    <div class="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
-      <div>
-        <h2 id="archetype-banner-title" class="text-sm font-bold text-slate-900 dark:text-slate-100">{{ARCHETYPE_TITLE}}
-        </h2>
-        <p id="archetype-banner-subtitle" class="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-          {{ARCHETYPE_SUBTITLE}}</p>
-      </div>
-      <div class="flex items-center gap-1.5 flex-wrap">
-        <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mr-1">Engineering
-          Focus:</span>
-        <div id="focus-badges-container" class="flex items-center gap-1.5 flex-wrap">
-          {{FOCUS_BADGES}}
-        </div>
-      </div>
-    </div>
-  </section>
-
   <!-- Main Body Content -->
   <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 flex-1 w-full">
 
-    <!-- System & Git Fingerprint Bar -->
-    <section id="repo-fingerprint-bar"
-      class="hidden repo-fingerprint-card p-3 sm:p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 shadow-sm backdrop-blur space-y-2.5">
-      <!-- Section Title & Scope Header -->
-      <div class="flex items-center justify-between pb-2 border-b border-slate-200/80 dark:border-slate-800">
-        <div class="flex items-center gap-2 min-w-0">
-          <svg class="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0" fill="none" viewBox="0 0 24 24"
-            stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-          </svg>
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 truncate">
-            Target Codebase Snapshot
-          </h2>
-          <button type="button" class="section-info-btn" data-doc-key="repository_fingerprint" aria-label="About this section" title="What is this section?">i</button>
-          <span class="text-slate-300 dark:text-slate-700 hidden sm:inline">&bull;</span>
-          <span class="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline truncate">
-            Git state, detected stack &amp; codebase footprint evaluated during review
-          </span>
-        </div>
-        <span
-          class="text-[10px] font-mono font-semibold uppercase px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shrink-0">
-          Audit Scope
-        </span>
-      </div>
+    <!-- Unified Executive Hero Card -->
+    <section id="review-hero-section" class="hero-section">
+      <div id="review-hero-card" class="hero-card card p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm space-y-5">
 
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs sm:text-sm">
-
-        <!-- Left: Git state + Tech stack -->
-        <div class="flex items-center gap-3 flex-wrap">
-          <div
-            class="flex items-center gap-1.5 font-mono text-xs px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200"
-            id="fingerprint-git-state" title="Git branch, commit SHA, and working tree cleanliness">
-            <svg class="w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-            </svg>
-            <span id="fingerprint-git-branch-commit">main @ 0000000</span>
-            <span id="fingerprint-git-dirty"
-              class="hidden ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
-              title="Uncommitted changes in repository during review">dirty</span>
-            <span id="fingerprint-git-clean"
-              class="hidden ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
-              title="Working tree clean at commit">clean</span>
+        <!-- Hero Header Row (Top of Hero Card) -->
+        <div class="hero-header flex items-start justify-between gap-4 flex-wrap">
+          <div class="hero-header-left flex-1 min-w-[280px]">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h2 id="hero-review-title" class="hero-info-title text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
+                <span id="hero-project-name">{{PROJECT_NAME}}</span> &mdash; <span id="archetype-banner-title">{{ARCHETYPE_TITLE}}</span>
+              </h2>
+              <button type="button" class="section-info-btn shrink-0" data-doc-key="repository_fingerprint" aria-label="About this section" title="What is this section?">i</button>
+            </div>
+            <p id="hero-review-subtitle" class="hero-subtitle text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
+              {{ARCHETYPE_SUBTITLE}}
+            </p>
           </div>
-
-          <div class="flex items-center gap-1.5 flex-wrap" id="fingerprint-tech-stack"
-            title="Detected languages and frameworks">
-            <!-- Detected Languages & Frameworks pills rendered dynamically -->
+          <div id="project-type-pills" class="project-type-pills meta-badges flex items-center gap-2 flex-wrap">
+            <!-- Populated dynamically with uppercase archetype pills -->
           </div>
         </div>
 
-        <!-- Right: Supply chain / lockfile + test/ci counts -->
-        <div class="flex items-center gap-3 flex-wrap text-slate-600 dark:text-slate-400">
-          <div id="fingerprint-lockfile-badge" class="fingerprint-lockfile-badge verified"
-            title="Supply chain lockfile verification status">
-            <!-- Lockfile badge rendered dynamically -->
-          </div>
-          <span class="text-slate-300 dark:text-slate-700">&bull;</span>
-          <div class="flex items-center gap-1.5" title="Analyzed source files and total lines of code">
-            <span class="font-semibold text-slate-700 dark:text-slate-300" id="fingerprint-files-stat">0 files</span>
-            <span class="text-slate-400 dark:text-slate-500">(<span id="fingerprint-lines-stat">0</span> LOC)</span>
-          </div>
-          <span class="text-slate-300 dark:text-slate-700">&bull;</span>
-          <div class="flex items-center gap-1.5" title="Detected test files">
-            <span class="font-semibold text-slate-700 dark:text-slate-300" id="fingerprint-tests-stat">0</span> tests
-          </div>
-          <span class="text-slate-300 dark:text-slate-700">&bull;</span>
-          <div class="flex items-center gap-1.5" title="Detected CI/CD workflows and infrastructure configs">
-            <span class="font-semibold text-slate-700 dark:text-slate-300" id="fingerprint-ci-stat">0</span> CI/Infra
-          </div>
-        </div>
-
-      </div>
-    </section>
-
-    <!-- Run Comparison Delta Banner -->
-    <section id="run-comparison-banner"
-      class="hidden run-comparison-card p-4 sm:p-5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-gradient-to-r from-indigo-50/80 via-white to-purple-50/80 dark:from-indigo-950/40 dark:via-slate-900 dark:to-purple-950/30 shadow-sm backdrop-blur space-y-3">
-      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <div class="flex items-center gap-2">
-            <span
-              class="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider bg-indigo-600 text-white shadow-xs">Run
-              Comparison</span>
-            <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-              Run-over-Run Delta Analysis
-            </h2>
-            <button type="button" class="section-info-btn" data-doc-key="delta_comparator" aria-label="About this section" title="What is this section?">i</button>
-          </div>
-          <div class="text-xs text-slate-600 dark:text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
-            <span>Comparing:</span>
-            <span id="delta-baseline-label" class="font-semibold text-slate-800 dark:text-slate-200">Baseline</span>
-            <span class="text-slate-400 dark:text-slate-500">&rarr;</span>
-            <span id="delta-active-label" class="font-semibold text-slate-800 dark:text-slate-200">Active Run</span>
-            <span id="delta-git-info" class="text-slate-500 font-mono text-[11px]"></span>
-          </div>
-        </div>
-
-        <!-- Delta KPI Badges -->
-        <div class="flex items-center gap-2 flex-wrap" id="delta-kpis">
-          <div
-            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
-            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Findings</span>
-            <span id="delta-kpi-total" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
-          </div>
-          <div
-            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
-            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Crit / High</span>
-            <span id="delta-kpi-crithigh" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
-          </div>
-          <div
-            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
-            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Duration</span>
-            <span id="delta-kpi-duration" class="font-mono font-bold text-slate-800 dark:text-slate-200">0.0s</span>
-          </div>
-          <div
-            class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
-            <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Tokens</span>
-            <span id="delta-kpi-tokens" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Delta Filter Pills -->
-      <div class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-200 dark:border-slate-800 text-xs"
-        id="delta-filter-pills">
-        <span class="font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px]">Filter
-          Delta:</span>
-        <button type="button" data-delta-filter="ALL_ACTIVE"
-          class="delta-pill active px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
-          All Active (<span id="delta-count-active">0</span>)
-        </button>
-        <button type="button" data-delta-filter="NEW"
-          class="delta-pill delta-pill-new px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
-          + New Issues (<span id="delta-count-new">0</span>)
-        </button>
-        <button type="button" data-delta-filter="UNCHANGED"
-          class="delta-pill delta-pill-unchanged px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
-          = Unchanged (<span id="delta-count-unchanged">0</span>)
-        </button>
-        <button type="button" data-delta-filter="RESOLVED"
-          class="delta-pill delta-pill-resolved px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
-          &check; Resolved Since Baseline (<span id="delta-count-resolved">0</span>)
-        </button>
-      </div>
-    </section>
-
-    <!-- KPI & Telemetry Strip -->
-    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-
-      <!-- Card 1: Findings Overview -->
-      <div class="kpi-block card py-4 px-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
-        <div class="kpi-title text-slate-500 dark:text-slate-400 flex items-center justify-between">
-          <span>Findings Ratio</span>
-          <button type="button" class="section-info-btn" data-doc-key="kpi_findings_ratio" aria-label="About this card" title="What is this card?">i</button>
-        </div>
-
-        <!-- Summary Row: Consolidated Findings -->
-        <div class="flex items-baseline gap-2 pt-0.5">
-          <span id="stat-consolidated" class="text-3xl font-extrabold text-slate-900 dark:text-slate-100">0</span>
-          <span class="text-sm font-medium text-slate-500 dark:text-slate-400">consolidated findings</span>
-        </div>
-
-        <!-- Findings Mini-Cards: Raw Findings & Noise Filtered -->
-        <div class="grid grid-cols-2 gap-1.5 text-center"
-          style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem;">
-          <div class="p-1.5 rounded-lg prio-card" style="border-color: #6366f1;"
-            title="Initial observations from review agents">
-            <div class="text-xs font-bold text-indigo-600 dark:text-indigo-400">Raw Findings</div>
-            <div id="stat-raw" class="text-base font-extrabold text-indigo-700 dark:text-indigo-300">0</div>
-          </div>
-          <div class="p-1.5 rounded-lg prio-card" style="border-color: #10b981;"
-            title="Noise filtered out through AI consolidation">
-            <div class="text-xs font-bold text-emerald-600 dark:text-emerald-400">Noise Filtered</div>
-            <div id="stat-noise-filtered" class="text-base font-extrabold text-emerald-700 dark:text-emerald-300">0%
+        <!-- Embedded Tech Stack & Target Codebase Snapshot Sub-Card -->
+        <div id="hero-tech-stack-section" class="hero-tech-stack-strip rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3.5 sm:p-4 space-y-3">
+          <div class="tech-stack-header-row flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-slate-200/80 dark:border-slate-800">
+            <div class="tech-stack-header-left flex items-center gap-2 min-w-0">
+              <span class="tech-stack-title-label text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">TECH STACK &amp; TARGET CODEBASE SNAPSHOT</span>
+              <button type="button" class="section-info-btn shrink-0" data-doc-key="repository_fingerprint" aria-label="About Tech Stack &amp; Target Codebase Snapshot" title="What is Tech Stack &amp; Target Codebase Snapshot?">i</button>
+            </div>
+            <div class="tech-stack-header-right flex items-center gap-2 shrink-0">
+              <span class="tech-stack-hint text-xs text-slate-500 dark:text-slate-400 no-print">Click any language, framework, or focus pill to filter findings &darr;</span>
+              <span class="badge-audit-scope text-[10px] font-mono font-semibold uppercase px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700">AUDIT SCOPE</span>
             </div>
           </div>
+          <div id="hero-tech-stack-grid" class="tech-stack-grid space-y-2.5">
+            <!-- Populated dynamically by renderTechStackSection() -->
+          </div>
         </div>
 
-        <!-- Compact Micro-List: Confidence, Domains, Themes, Actionable -->
-        <div
-          class="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-slate-600 dark:text-slate-400">
-          <div class="sev-guide-row">
-            <span class="sev-badge-mini ratio-badge" style="color: #a855f7;">CONFIDENCE</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc"><span id="stat-confidence"
-                class="font-semibold text-slate-700 dark:text-slate-200">0%</span> mean certainty</span>
+        <!-- Run Comparison Delta Banner (Shown only when Compare != None) -->
+        <div id="run-comparison-banner"
+          class="hidden run-comparison-card p-4 sm:p-5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-gradient-to-r from-indigo-50/80 via-white to-purple-50/80 dark:from-indigo-950/40 dark:via-slate-900 dark:to-purple-950/30 shadow-sm backdrop-blur space-y-3">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <span
+                  class="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider bg-indigo-600 text-white shadow-xs">Run
+                  Comparison</span>
+                <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                  Run-over-Run Delta Analysis
+                </h2>
+                <button type="button" class="section-info-btn" data-doc-key="delta_comparator" aria-label="About this section" title="What is this section?">i</button>
+              </div>
+              <div class="text-xs text-slate-600 dark:text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
+                <span>Comparing:</span>
+                <span id="delta-baseline-label" class="font-semibold text-slate-800 dark:text-slate-200">Baseline</span>
+                <span class="text-slate-400 dark:text-slate-500">&rarr;</span>
+                <span id="delta-active-label" class="font-semibold text-slate-800 dark:text-slate-200">Active Run</span>
+                <span id="delta-git-info" class="text-slate-500 font-mono text-[11px]"></span>
+              </div>
+            </div>
+
+            <!-- Delta KPI Badges -->
+            <div class="flex items-center gap-2 flex-wrap" id="delta-kpis">
+              <div
+                class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+                <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Findings</span>
+                <span id="delta-kpi-total" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
+              </div>
+              <div
+                class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+                <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Crit / High</span>
+                <span id="delta-kpi-crithigh" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
+              </div>
+              <div
+                class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+                <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Duration</span>
+                <span id="delta-kpi-duration" class="font-mono font-bold text-slate-800 dark:text-slate-200">0.0s</span>
+              </div>
+              <div
+                class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center text-xs">
+                <span class="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">Tokens</span>
+                <span id="delta-kpi-tokens" class="font-mono font-bold text-slate-800 dark:text-slate-200">0</span>
+              </div>
+            </div>
           </div>
-          <div class="sev-guide-row">
-            <span class="sev-badge-mini ratio-badge" style="color: #06b6d4;">DOMAINS</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc"><span id="stat-domains"
-                class="font-semibold text-slate-700 dark:text-slate-200">0</span> areas impacted</span>
-          </div>
-          <div class="sev-guide-row">
-            <span class="sev-badge-mini ratio-badge" style="color: #f59e0b;">THEMES</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc"><span id="stat-themes"
-                class="font-semibold text-slate-700 dark:text-slate-200">0</span> cross-cutting clusters</span>
-          </div>
-          <div class="sev-guide-row">
-            <span class="sev-badge-mini ratio-badge" style="color: #10b981;">ACTIONABLE</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc"><span id="stat-actionable"
-                class="font-semibold text-slate-700 dark:text-slate-200">0</span> items to remediate</span>
+
+          <!-- Delta Filter Pills -->
+          <div class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-200 dark:border-slate-800 text-xs"
+            id="delta-filter-pills">
+            <span class="font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px]">Filter
+              Delta:</span>
+            <button type="button" data-delta-filter="ALL_ACTIVE"
+              class="delta-pill active px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+              All Active (<span id="delta-count-active">0</span>)
+            </button>
+            <button type="button" data-delta-filter="NEW"
+              class="delta-pill delta-pill-new px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+              + New Issues (<span id="delta-count-new">0</span>)
+            </button>
+            <button type="button" data-delta-filter="UNCHANGED"
+              class="delta-pill delta-pill-unchanged px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+              = Unchanged (<span id="delta-count-unchanged">0</span>)
+            </button>
+            <button type="button" data-delta-filter="RESOLVED"
+              class="delta-pill delta-pill-resolved px-3 py-1 rounded-full font-semibold border transition cursor-pointer">
+              &check; Resolved Since Baseline (<span id="delta-count-resolved">0</span>)
+            </button>
           </div>
         </div>
+
+        <!-- 4 KPI Cards Grid Inside Bottom of Unified Hero Card -->
+        <div class="kpi-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+
+          <!-- Card 1: Findings Overview -->
+          <div class="kpi-block card py-4 px-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
+            <div class="kpi-title text-slate-500 dark:text-slate-400 flex items-center justify-between">
+              <span>Findings Ratio</span>
+              <button type="button" class="section-info-btn" data-doc-key="kpi_findings_ratio" aria-label="About this card" title="What is this card?">i</button>
+            </div>
+
+            <!-- Summary Row: Consolidated Findings -->
+            <div class="flex items-baseline gap-2 pt-0.5">
+              <span id="stat-consolidated" class="text-3xl font-extrabold text-slate-900 dark:text-slate-100">0</span>
+              <span class="text-sm font-medium text-slate-500 dark:text-slate-400">consolidated findings</span>
+            </div>
+
+            <!-- Findings Mini-Cards: Raw Findings & Noise Filtered -->
+            <div class="grid grid-cols-2 gap-1.5 text-center"
+              style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem;">
+              <div class="p-1.5 rounded-lg prio-card" style="border-color: #6366f1;"
+                title="Initial observations from review agents">
+                <div class="text-xs font-bold text-indigo-600 dark:text-indigo-400">Raw Findings</div>
+                <div id="stat-raw" class="text-base font-extrabold text-indigo-700 dark:text-indigo-300">0</div>
+              </div>
+              <div class="p-1.5 rounded-lg prio-card" style="border-color: #10b981;"
+                title="Noise filtered out through AI consolidation">
+                <div class="text-xs font-bold text-emerald-600 dark:text-emerald-400">Noise Filtered</div>
+                <div id="stat-noise-filtered" class="text-base font-extrabold text-emerald-700 dark:text-emerald-300">0%
+                </div>
+              </div>
+            </div>
+
+            <!-- Compact Micro-List: Confidence, Domains, Themes, Actionable -->
+            <div
+              class="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-slate-600 dark:text-slate-400">
+              <div class="sev-guide-row">
+                <span class="sev-badge-mini ratio-badge" style="color: #a855f7;">CONFIDENCE</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc"><span id="stat-confidence"
+                    class="font-semibold text-slate-700 dark:text-slate-200">0%</span> mean certainty</span>
+              </div>
+              <div class="sev-guide-row">
+                <span class="sev-badge-mini ratio-badge" style="color: #06b6d4;">DOMAINS</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc"><span id="stat-domains"
+                    class="font-semibold text-slate-700 dark:text-slate-200">0</span> areas impacted</span>
+              </div>
+              <div class="sev-guide-row">
+                <span class="sev-badge-mini ratio-badge" style="color: #f59e0b;">THEMES</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc"><span id="stat-themes"
+                    class="font-semibold text-slate-700 dark:text-slate-200">0</span> cross-cutting clusters</span>
+              </div>
+              <div class="sev-guide-row">
+                <span class="sev-badge-mini ratio-badge" style="color: #10b981;">ACTIONABLE</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc"><span id="stat-actionable"
+                    class="font-semibold text-slate-700 dark:text-slate-200">0</span> items to remediate</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Visual Severity Distribution -->
+          <div class="kpi-block card py-4 px-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
+            <div class="kpi-title text-slate-500 dark:text-slate-400 flex items-center justify-between">
+              <span>Severity Breakdown</span>
+              <button type="button" class="section-info-btn" data-doc-key="kpi_severity_breakdown" aria-label="About this card" title="What is this card?">i</button>
+            </div>
+            <!-- Stacked visual progress bar -->
+            <div class="w-full h-2.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden flex">
+              <div id="sev-bar-critical" class="h-full bg-red-500 transition-all duration-300" style="width: 0%"></div>
+              <div id="sev-bar-high" class="h-full bg-orange-500 transition-all duration-300" style="width: 0%"></div>
+              <div id="sev-bar-medium" class="h-full bg-amber-500 transition-all duration-300" style="width: 0%"></div>
+              <div id="sev-bar-low" class="h-full bg-blue-500 transition-all duration-300" style="width: 0%"></div>
+              <div id="sev-bar-info" class="h-full bg-slate-400 transition-all duration-300" style="width: 0%"></div>
+            </div>
+
+            <!-- Severity Mini-Cards (5 inline horizontal columns matching Priority Distribution card size and structure) -->
+            <div class="grid grid-cols-5 gap-1.5 text-center"
+              style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.375rem;">
+              <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card sev-card sev-card-crit"
+                data-severity="CRITICAL" title="Critical Severity" style="border-color: #ef4444;">
+                <div class="text-xs font-bold text-red-600 dark:text-red-400">Crit</div>
+                <div id="count-critical" class="text-base font-extrabold text-red-700 dark:text-red-400">0</div>
+              </div>
+              <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card sev-card sev-card-high" data-severity="HIGH"
+                title="High Severity" style="border-color: #f97316;">
+                <div class="text-xs font-bold text-orange-600 dark:text-orange-400">High</div>
+                <div id="count-high" class="text-base font-extrabold text-orange-700 dark:text-orange-400">0</div>
+              </div>
+              <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card sev-card sev-card-med"
+                data-severity="MEDIUM" title="Medium Severity" style="border-color: #f59e0b;">
+                <div class="text-xs font-bold text-amber-600 dark:text-amber-400">Med</div>
+                <div id="count-medium" class="text-base font-extrabold text-amber-700 dark:text-amber-400">0</div>
+              </div>
+              <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card sev-card sev-card-low" data-severity="LOW"
+                title="Low Severity" style="border-color: #3b82f6;">
+                <div class="text-xs font-bold text-blue-600 dark:text-blue-400">Low</div>
+                <div id="count-low" class="text-base font-extrabold text-blue-700 dark:text-blue-400">0</div>
+              </div>
+              <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card sev-card sev-card-info" data-severity="INFO"
+                title="Info Severity" style="border-color: #64748b;">
+                <div class="text-xs font-bold text-slate-500 dark:text-slate-400">Info</div>
+                <div id="count-info" class="text-base font-extrabold text-slate-700 dark:text-slate-300">0</div>
+              </div>
+            </div>
+
+            <!-- Compact Micro-List: Severity Definitions with Dots & Em-Dash -->
+            <div
+              class="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-slate-600 dark:text-slate-400">
+              <div class="sev-guide-row">
+                <span class="sev-badge-mini sev-crit">CRIT</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc">Outage, security flaw, or data loss</span>
+              </div>
+              <div class="sev-guide-row">
+                <span class="sev-badge-mini sev-high">HIGH</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc">Architectural risk or failure mode</span>
+              </div>
+              <div class="sev-guide-row">
+                <span class="sev-badge-mini sev-med">MED</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc">Technical debt | test coverage gap</span>
+              </div>
+              <div class="sev-guide-row">
+                <span class="sev-badge-mini sev-low">LOW</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc">Minor code smell or typing polish</span>
+              </div>
+              <div class="sev-guide-row">
+                <span class="sev-badge-mini sev-info">INFO</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc">Best-practice suggestions</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: Priority Distribution -->
+          <div class="kpi-block card py-4 px-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
+            <div class="kpi-title text-slate-500 dark:text-slate-400 flex items-center justify-between">
+              <span>Priority Distribution</span>
+              <button type="button" class="section-info-btn" data-doc-key="kpi_priority_distribution" aria-label="About this card" title="What is this card?">i</button>
+            </div>
+            <div class="grid grid-cols-4 gap-1.5 text-center"
+              style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.375rem;">
+              <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card prio-card-p0 cursor-pointer"
+                data-priority="P0" title="P0 (Blocker)">
+                <div class="text-xs font-bold text-red-600 dark:text-red-400">P0</div>
+                <div id="count-p0" class="text-base font-extrabold text-red-700 dark:text-red-400">0</div>
+              </div>
+              <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card prio-card-p1 cursor-pointer"
+                data-priority="P1" title="P1 (Urgent)">
+                <div class="text-xs font-bold text-orange-600 dark:text-orange-400">P1</div>
+                <div id="count-p1" class="text-base font-extrabold text-orange-700 dark:text-orange-400">0</div>
+              </div>
+              <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card prio-card-p2 cursor-pointer"
+                data-priority="P2" title="P2 (Normal)">
+                <div class="text-xs font-bold text-amber-600 dark:text-amber-400">P2</div>
+                <div id="count-p2" class="text-base font-extrabold text-amber-700 dark:text-amber-400">0</div>
+              </div>
+              <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card prio-card-p3 cursor-pointer"
+                data-priority="P3" title="P3 (Backlog)">
+                <div class="text-xs font-bold text-slate-600 dark:text-slate-400">P3</div>
+                <div id="count-p3" class="text-base font-extrabold text-slate-700 dark:text-slate-300">0</div>
+              </div>
+            </div>
+
+            <!-- Compact Micro-List: Priority Definitions with Dots & Em-Dash -->
+            <div class="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1 text-slate-600 dark:text-slate-400">
+              <div class="sev-guide-row prio-guide-row cursor-pointer" data-priority="P0" title="Filter by P0">
+                <span class="sev-badge-mini prio-p0" style="color: #dc2626;">P0</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc">Blocker | immediate fix required</span>
+              </div>
+              <div class="sev-guide-row prio-guide-row cursor-pointer" data-priority="P1" title="Filter by P1">
+                <span class="sev-badge-mini prio-p1" style="color: #ea580c;">P1</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc">Urgent | address in current sprint</span>
+              </div>
+              <div class="sev-guide-row prio-guide-row cursor-pointer" data-priority="P2" title="Filter by P2">
+                <span class="sev-badge-mini prio-p2" style="color: #d97706;">P2</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc">Normal | standard remediation</span>
+              </div>
+              <div class="sev-guide-row prio-guide-row cursor-pointer" data-priority="P3" title="Filter by P3">
+                <span class="sev-badge-mini prio-p3" style="color: #94a3b8;">P3</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc">Backlog | low urgency or polish </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 4: Execution Metrics & Review Telemetry -->
+          <div class="kpi-block card py-4 px-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
+            <div class="kpi-title text-slate-500 dark:text-slate-400 flex items-center justify-between">
+              <span>Review Telemetry</span>
+              <button type="button" class="section-info-btn" data-doc-key="kpi_review_telemetry" aria-label="About this card" title="What is this card?">i</button>
+            </div>
+
+            <!-- Summary Row: Agents & Duration -->
+            <div class="flex items-center justify-between text-sm pt-0.5">
+              <span class="text-slate-500 dark:text-slate-400">Agents: <span id="stat-agents"
+                  class="font-bold text-slate-900 dark:text-slate-100">0</span></span>
+              <span class="text-slate-500 dark:text-slate-400">Duration: <span id="stat-duration"
+                  class="font-bold text-slate-900 dark:text-slate-100">0.00s</span></span>
+            </div>
+
+            <!-- Token Mini-Cards (Input & Output Tokens matching Card 2/3 style) -->
+            <div class="grid grid-cols-2 gap-1.5 text-center"
+              style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem;">
+              <div class="p-1.5 rounded-lg prio-card telemetry-card-in" style="border-color: #06b6d4;"
+                title="Prompt Context (Input Tokens)">
+                <div class="text-xs font-bold text-cyan-600 dark:text-cyan-400">Input Tokens</div>
+                <div id="stat-tokens-in" class="text-base font-extrabold text-cyan-700 dark:text-cyan-300">0</div>
+              </div>
+              <div class="p-1.5 rounded-lg prio-card telemetry-card-out" style="border-color: #10b981;"
+                title="Model Completion (Output Tokens)">
+                <div class="text-xs font-bold text-emerald-600 dark:text-emerald-400">Output Tokens</div>
+                <div id="stat-tokens-out" class="text-base font-extrabold text-emerald-700 dark:text-emerald-300">0</div>
+              </div>
+            </div>
+
+            <!-- Compact Micro-List: Total Tokens, Engine Model, Review Mode & Speed -->
+            <div
+              class="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-slate-600 dark:text-slate-400">
+              <div class="sev-guide-row">
+                <svg width="6" height="6" viewBox="0 0 6 6" class="shrink-0">
+                  <circle cx="3" cy="3" r="3" fill="#8b5cf6" />
+                </svg>
+                <span class="sev-badge-mini telemetry-badge" style="color: #a855f7;">TOTAL</span>
+                <span class="sev-dash">&mdash;</span>
+                <span class="sev-desc"><span id="stat-tokens"
+                    class="font-semibold text-slate-700 dark:text-slate-200">0</span> tokens</span>
+              </div>
+              <div class="sev-guide-row">
+                <svg width="6" height="6" viewBox="0 0 6 6" class="shrink-0">
+                  <circle cx="3" cy="3" r="3" fill="#6366f1" />
+                </svg>
+                <span class="sev-badge-mini telemetry-badge" style="color: #6366f1;">ENGINE</span>
+                <span class="sev-dash">&mdash;</span>
+                <span id="stat-engine" class="sev-desc font-mono">gemini</span>
+              </div>
+              <div class="sev-guide-row">
+                <svg width="6" height="6" viewBox="0 0 6 6" class="shrink-0">
+                  <circle cx="3" cy="3" r="3" fill="#10b981" />
+                </svg>
+                <span class="sev-badge-mini telemetry-badge" style="color: #10b981;">PROFILE</span>
+                <span class="sev-dash">&mdash;</span>
+                <span id="stat-profile" class="sev-desc">auto</span>
+              </div>
+              <div class="sev-guide-row">
+                <svg width="6" height="6" viewBox="0 0 6 6" class="shrink-0">
+                  <circle cx="3" cy="3" r="3" fill="#f59e0b" />
+                </svg>
+                <span class="sev-badge-mini telemetry-badge" style="color: #f59e0b;">SPEED</span>
+                <span class="sev-dash">&mdash;</span>
+                <span id="stat-speed" class="sev-desc">&mdash;</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
       </div>
-
-      <!-- Card 2: Visual Severity Distribution -->
-      <div class="kpi-block card py-4 px-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
-        <div class="kpi-title text-slate-500 dark:text-slate-400 flex items-center justify-between">
-          <span>Severity Breakdown</span>
-          <button type="button" class="section-info-btn" data-doc-key="kpi_severity_breakdown" aria-label="About this card" title="What is this card?">i</button>
-        </div>
-        <!-- Stacked visual progress bar -->
-        <div class="w-full h-2.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden flex">
-          <div id="sev-bar-critical" class="h-full bg-red-500 transition-all duration-300" style="width: 0%"></div>
-          <div id="sev-bar-high" class="h-full bg-orange-500 transition-all duration-300" style="width: 0%"></div>
-          <div id="sev-bar-medium" class="h-full bg-amber-500 transition-all duration-300" style="width: 0%"></div>
-          <div id="sev-bar-low" class="h-full bg-blue-500 transition-all duration-300" style="width: 0%"></div>
-          <div id="sev-bar-info" class="h-full bg-slate-400 transition-all duration-300" style="width: 0%"></div>
-        </div>
-
-        <!-- Severity Mini-Cards (5 inline horizontal columns matching Priority Distribution card size and structure) -->
-        <div class="grid grid-cols-5 gap-1.5 text-center"
-          style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.375rem;">
-          <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card sev-card sev-card-crit"
-            data-severity="CRITICAL" title="Critical Severity" style="border-color: #ef4444;">
-            <div class="text-xs font-bold text-red-600 dark:text-red-400">Crit</div>
-            <div id="count-critical" class="text-base font-extrabold text-red-700 dark:text-red-400">0</div>
-          </div>
-          <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card sev-card sev-card-high" data-severity="HIGH"
-            title="High Severity" style="border-color: #f97316;">
-            <div class="text-xs font-bold text-orange-600 dark:text-orange-400">High</div>
-            <div id="count-high" class="text-base font-extrabold text-orange-700 dark:text-orange-400">0</div>
-          </div>
-          <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card sev-card sev-card-med"
-            data-severity="MEDIUM" title="Medium Severity" style="border-color: #f59e0b;">
-            <div class="text-xs font-bold text-amber-600 dark:text-amber-400">Med</div>
-            <div id="count-medium" class="text-base font-extrabold text-amber-700 dark:text-amber-400">0</div>
-          </div>
-          <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card sev-card sev-card-low" data-severity="LOW"
-            title="Low Severity" style="border-color: #3b82f6;">
-            <div class="text-xs font-bold text-blue-600 dark:text-blue-400">Low</div>
-            <div id="count-low" class="text-base font-extrabold text-blue-700 dark:text-blue-400">0</div>
-          </div>
-          <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card sev-card sev-card-info" data-severity="INFO"
-            title="Info Severity" style="border-color: #64748b;">
-            <div class="text-xs font-bold text-slate-500 dark:text-slate-400">Info</div>
-            <div id="count-info" class="text-base font-extrabold text-slate-700 dark:text-slate-300">0</div>
-          </div>
-        </div>
-
-        <!-- Compact Micro-List: Severity Definitions with Dots & Em-Dash -->
-        <div
-          class="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-slate-600 dark:text-slate-400">
-          <div class="sev-guide-row">
-            <span class="sev-badge-mini sev-crit">CRIT</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc">Outage, security flaw, or data loss</span>
-          </div>
-          <div class="sev-guide-row">
-            <span class="sev-badge-mini sev-high">HIGH</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc">Architectural risk or failure mode</span>
-          </div>
-          <div class="sev-guide-row">
-            <span class="sev-badge-mini sev-med">MED</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc">Technical debt | test coverage gap</span>
-          </div>
-          <div class="sev-guide-row">
-            <span class="sev-badge-mini sev-low">LOW</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc">Minor code smell or typing polish</span>
-          </div>
-          <div class="sev-guide-row">
-            <span class="sev-badge-mini sev-info">INFO</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc">Best-practice suggestions</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Card 3: Priority Distribution -->
-      <div class="kpi-block card py-4 px-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
-        <div class="kpi-title text-slate-500 dark:text-slate-400 flex items-center justify-between">
-          <span>Priority Distribution</span>
-          <button type="button" class="section-info-btn" data-doc-key="kpi_priority_distribution" aria-label="About this card" title="What is this card?">i</button>
-        </div>
-        <div class="grid grid-cols-4 gap-1.5 text-center"
-          style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.375rem;">
-          <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card prio-card-p0 cursor-pointer"
-            data-priority="P0" title="P0 (Blocker)">
-            <div class="text-xs font-bold text-red-600 dark:text-red-400">P0</div>
-            <div id="count-p0" class="text-base font-extrabold text-red-700 dark:text-red-400">0</div>
-          </div>
-          <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card prio-card-p1 cursor-pointer"
-            data-priority="P1" title="P1 (Urgent)">
-            <div class="text-xs font-bold text-orange-600 dark:text-orange-400">P1</div>
-            <div id="count-p1" class="text-base font-extrabold text-orange-700 dark:text-orange-400">0</div>
-          </div>
-          <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card prio-card-p2 cursor-pointer"
-            data-priority="P2" title="P2 (Normal)">
-            <div class="text-xs font-bold text-amber-600 dark:text-amber-400">P2</div>
-            <div id="count-p2" class="text-base font-extrabold text-amber-700 dark:text-amber-400">0</div>
-          </div>
-          <div role="button" tabindex="0" class="p-1.5 rounded-lg prio-card prio-card-p3 cursor-pointer"
-            data-priority="P3" title="P3 (Backlog)">
-            <div class="text-xs font-bold text-slate-600 dark:text-slate-400">P3</div>
-            <div id="count-p3" class="text-base font-extrabold text-slate-700 dark:text-slate-300">0</div>
-          </div>
-        </div>
-
-        <!-- Compact Micro-List: Priority Definitions with Dots & Em-Dash -->
-        <div class="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1 text-slate-600 dark:text-slate-400">
-          <div class="sev-guide-row prio-guide-row cursor-pointer" data-priority="P0" title="Filter by P0">
-            <span class="sev-badge-mini prio-p0" style="color: #dc2626;">P0</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc">Blocker | immediate fix required</span>
-          </div>
-          <div class="sev-guide-row prio-guide-row cursor-pointer" data-priority="P1" title="Filter by P1">
-            <span class="sev-badge-mini prio-p1" style="color: #ea580c;">P1</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc">Urgent | address in current sprint</span>
-          </div>
-          <div class="sev-guide-row prio-guide-row cursor-pointer" data-priority="P2" title="Filter by P2">
-            <span class="sev-badge-mini prio-p2" style="color: #d97706;">P2</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc">Normal | standard remediation</span>
-          </div>
-          <div class="sev-guide-row prio-guide-row cursor-pointer" data-priority="P3" title="Filter by P3">
-            <span class="sev-badge-mini prio-p3" style="color: #94a3b8;">P3</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc">Backlog | low urgency or polish </span>
-          </div>
-        </div>
-      </div>
-
-
-      <!-- Card 4: Execution Metrics & Review Telemetry -->
-      <div class="kpi-block card py-4 px-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
-        <div class="kpi-title text-slate-500 dark:text-slate-400 flex items-center justify-between">
-          <span>Review Telemetry</span>
-          <button type="button" class="section-info-btn" data-doc-key="kpi_review_telemetry" aria-label="About this card" title="What is this card?">i</button>
-        </div>
-
-        <!-- Summary Row: Agents & Duration -->
-        <div class="flex items-center justify-between text-sm pt-0.5">
-          <span class="text-slate-500 dark:text-slate-400">Agents: <span id="stat-agents"
-              class="font-bold text-slate-900 dark:text-slate-100">0</span></span>
-          <span class="text-slate-500 dark:text-slate-400">Duration: <span id="stat-duration"
-              class="font-bold text-slate-900 dark:text-slate-100">0.00s</span></span>
-        </div>
-
-        <!-- Token Mini-Cards (Input & Output Tokens matching Card 2/3 style) -->
-        <div class="grid grid-cols-2 gap-1.5 text-center"
-          style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem;">
-          <div class="p-1.5 rounded-lg prio-card telemetry-card-in" style="border-color: #06b6d4;"
-            title="Prompt Context (Input Tokens)">
-            <div class="text-xs font-bold text-cyan-600 dark:text-cyan-400">Input Tokens</div>
-            <div id="stat-tokens-in" class="text-base font-extrabold text-cyan-700 dark:text-cyan-300">0</div>
-          </div>
-          <div class="p-1.5 rounded-lg prio-card telemetry-card-out" style="border-color: #10b981;"
-            title="Model Completion (Output Tokens)">
-            <div class="text-xs font-bold text-emerald-600 dark:text-emerald-400">Output Tokens</div>
-            <div id="stat-tokens-out" class="text-base font-extrabold text-emerald-700 dark:text-emerald-300">0</div>
-          </div>
-        </div>
-
-        <!-- Compact Micro-List: Total Tokens, Engine Model, Review Mode & Speed -->
-        <div
-          class="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-slate-600 dark:text-slate-400">
-          <div class="sev-guide-row">
-            <svg width="6" height="6" viewBox="0 0 6 6" class="shrink-0">
-              <circle cx="3" cy="3" r="3" fill="#8b5cf6" />
-            </svg>
-            <span class="sev-badge-mini telemetry-badge" style="color: #a855f7;">TOTAL</span>
-            <span class="sev-dash">&mdash;</span>
-            <span class="sev-desc"><span id="stat-tokens"
-                class="font-semibold text-slate-700 dark:text-slate-200">0</span> tokens</span>
-          </div>
-          <div class="sev-guide-row">
-            <svg width="6" height="6" viewBox="0 0 6 6" class="shrink-0">
-              <circle cx="3" cy="3" r="3" fill="#6366f1" />
-            </svg>
-            <span class="sev-badge-mini telemetry-badge" style="color: #6366f1;">ENGINE</span>
-            <span class="sev-dash">&mdash;</span>
-            <span id="stat-engine" class="sev-desc font-mono">gemini</span>
-          </div>
-          <div class="sev-guide-row">
-            <svg width="6" height="6" viewBox="0 0 6 6" class="shrink-0">
-              <circle cx="3" cy="3" r="3" fill="#10b981" />
-            </svg>
-            <span class="sev-badge-mini telemetry-badge" style="color: #10b981;">PROFILE</span>
-            <span class="sev-dash">&mdash;</span>
-            <span id="stat-profile" class="sev-desc">auto</span>
-          </div>
-          <div class="sev-guide-row">
-            <svg width="6" height="6" viewBox="0 0 6 6" class="shrink-0">
-              <circle cx="3" cy="3" r="3" fill="#f59e0b" />
-            </svg>
-            <span class="sev-badge-mini telemetry-badge" style="color: #f59e0b;">SPEED</span>
-            <span class="sev-dash">&mdash;</span>
-            <span id="stat-speed" class="sev-desc">&mdash;</span>
-          </div>
-        </div>
-      </div>
-
     </section>
 
     <!-- Executive Summary Card -->
@@ -641,7 +587,7 @@
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
               d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
-          <input id="search-input" type="text" placeholder="Filter findings..." class="filter-input w-full">
+          <input id="search-filter" name="search-filter" type="text" placeholder="Filter findings..." class="filter-input w-full">
         </div>
 
         <div class="view-switcher-wrapper inline-flex items-center gap-2.5 shrink-0">

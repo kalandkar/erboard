@@ -256,6 +256,12 @@ html.dark .header-select-label {
   border-color: var(--border-app);
 }
 
+.btn.btn-copied {
+  background-color: #10b981 !important;
+  color: #ffffff !important;
+  border-color: #059669 !important;
+}
+
 .btn-primary {
   background-color: var(--indigo-primary);
   color: #ffffff;

@@ -805,9 +805,11 @@ def test_html_dashboard_templates_contain_phase3_telemetry_and_scorecard(
     css_content = (target_dir / "style.css").read_text(encoding="utf-8")
 
     # 1. report.html controls
-    assert 'id="repo-fingerprint-bar"' in html_content
-    assert 'id="fingerprint-git-branch-commit"' in html_content
-    assert 'id="fingerprint-lockfile-badge"' in html_content
+    assert 'id="review-hero-card"' in html_content
+    assert 'id="hero-review-title"' in html_content
+    assert 'id="project-type-pills"' in html_content
+    assert 'id="hero-tech-stack-section"' in html_content
+    assert 'id="hero-tech-stack-grid"' in html_content
     assert 'id="discipline-scorecard-section"' in html_content
     assert 'id="scorecard-counter-pills"' in html_content
     assert 'id="discipline-grid"' in html_content
@@ -819,23 +821,28 @@ def test_html_dashboard_templates_contain_phase3_telemetry_and_scorecard(
     assert 'id="telemetry-table-body"' in html_content
 
     # 2. main.js helpers and logic
+    assert "renderTechStackSection" in js_content
     assert "renderRepositoryOverview" in js_content
     assert "renderDisciplineScorecard" in js_content
     assert "filterFindingsByAgent" in js_content
     assert "renderTelemetryTable" in js_content
+    assert "stack-filter-pill" in js_content
     assert "discipline-card-clean" in js_content
     assert "discipline-card-findings" in js_content
     assert "duration-bar-outlier" in js_content
     assert "scorecard-tab" in js_content
 
     # 3. style.css rules
-    assert ".repo-fingerprint-card" in css_content
+    assert ".hero-card" in css_content
+    assert ".hero-tech-stack-strip" in css_content
+    assert ".stack-filter-pill" in css_content
+    assert ".badge-archetype" in css_content
     assert ".discipline-card" in css_content
     assert ".discipline-card-clean" in css_content
     assert ".discipline-card-findings" in css_content
     assert ".discipline-card-skipped" in css_content
     assert ".duration-bar-outlier" in css_content
-    assert "#repo-fingerprint-bar" in css_content
+    assert "#hero-tech-stack-section" in css_content or "#repo-fingerprint-bar" in css_content
     assert "#discipline-scorecard-section" in css_content
     assert "#telemetry-panel-section" in css_content
 
@@ -1758,7 +1765,8 @@ def test_report_html_section_ordering() -> None:
     """Verify optimal executive & developer section ordering in report.html."""
     html = (TEMPLATES_DIR / "report.html").read_text(encoding="utf-8")
 
-    pos_fingerprint = html.find('id="repo-fingerprint-bar"')
+    pos_hero = html.find('id="review-hero-card"')
+    pos_tech_stack = html.find('id="hero-tech-stack-section"')
     pos_delta = html.find('id="run-comparison-banner"')
     pos_exec = html.find('id="executive-summary-section"')
     pos_themes = html.find('id="themes-section"')
@@ -1766,7 +1774,8 @@ def test_report_html_section_ordering() -> None:
     pos_findings = html.find('id="findings-explorer-section"')
     pos_telemetry = html.find('id="execution-telemetry-section"')
 
-    assert pos_fingerprint != -1
+    assert pos_hero != -1
+    assert pos_tech_stack != -1
     assert pos_delta != -1
     assert pos_exec != -1
     assert pos_themes != -1
@@ -1775,14 +1784,67 @@ def test_report_html_section_ordering() -> None:
     assert pos_telemetry != -1
 
     # Strict progression ordering:
-    assert pos_fingerprint < pos_delta, "Fingerprint bar must precede delta comparison"
-    assert pos_delta < pos_exec, "Delta comparison banner must appear before Executive Summary"
+    assert pos_hero < pos_tech_stack, "Hero header must precede tech stack sub-card"
+    assert pos_tech_stack < pos_delta, "Tech stack sub-card must precede delta comparison"
+    assert pos_delta < pos_exec, "Hero card must appear before Executive Summary"
     assert pos_exec < pos_themes, "Themes must appear immediately after Executive Summary"
     assert pos_themes < pos_scorecard, "Discipline Scorecard must appear after Themes"
     assert (
         pos_scorecard < pos_findings
     ), "Discipline Scorecard must appear directly above Findings Explorer"
     assert pos_findings < pos_telemetry, "Telemetry section must be at the very bottom"
+
+
+def test_unified_hero_card_and_stack_filtering() -> None:
+    """Verify unified executive Hero Card structure and interactive stack filtering logic."""
+    html = (TEMPLATES_DIR / "report.html").read_text(encoding="utf-8")
+    js = (TEMPLATES_DIR / "main.js").read_text(encoding="utf-8")
+    css = (TEMPLATES_DIR / "style.css").read_text(encoding="utf-8")
+
+    # 1. Header is 2-tier and does not contain project-type-pills in navbar
+    pos_header_end = html.find("</header>")
+    assert pos_header_end != -1
+    header_html = html[:pos_header_end]
+    assert 'id="project-type-pills"' not in header_html
+    assert 'id="project-types-container"' not in header_html
+    assert "brand-badge" in header_html
+    assert 'id="project-name"' in header_html
+    assert 'id="report-selector"' in header_html
+    assert 'id="compare-report-selector"' in header_html
+    assert 'id="quality-gate-badge"' in header_html
+
+    # 2. Unified Hero Card contains Hero Header, pills, Tech Stack sub-card, and 4 KPI cards
+    pos_hero = html.find('id="review-hero-card"')
+    pos_hero_end = html.find('id="executive-summary-section"')
+    assert pos_hero != -1
+    assert pos_hero_end != -1
+    hero_html = html[pos_hero:pos_hero_end]
+
+    assert 'id="hero-review-title"' in hero_html
+    assert 'id="hero-review-subtitle"' in hero_html
+    assert 'id="project-type-pills"' in hero_html
+    assert 'id="hero-tech-stack-section"' in hero_html
+    assert 'id="hero-tech-stack-grid"' in hero_html
+    assert 'id="run-comparison-banner"' in hero_html
+    assert "Findings Ratio" in hero_html
+    assert "Severity Breakdown" in hero_html
+    assert "Priority Distribution" in hero_html
+    assert "Review Telemetry" in hero_html
+
+    # 3. main.js contains stack filter pill click handling and language extension matching
+    assert "renderTechStackSection" in js
+    assert "handleStackFilterPillClick" in js
+    assert "syncStackFilterPills" in js
+    assert "LANG_EXTENSION_MAP" in js
+    assert "stack-filter-pill" in js
+    assert "data-stack-query" in js
+
+    # 4. style.css contains styling for hero card, stack pills, and print rules
+    assert ".hero-card" in css
+    assert ".hero-tech-stack-strip" in css
+    assert ".stack-filter-pill" in css
+    assert ".badge-archetype" in css
+    assert ".tech-stack-hint" in css
 
 
 def test_docs_json_schema_and_keys() -> None:
@@ -2013,6 +2075,24 @@ def test_ui_ux_tech_stack_header_labels_and_unclipped_title() -> None:
     assert "renderTechStackSection" in portfolio_js
     assert "inferLanguagesFromSignals" in portfolio_js
     assert "stack-filter-pill" in portfolio_js
+
+    # 6. KPI per-card info buttons in report.html
+    assert 'data-doc-key="kpi_findings_ratio"' in report_html
+    assert 'data-doc-key="kpi_severity_breakdown"' in report_html
+    assert 'data-doc-key="kpi_priority_distribution"' in report_html
+    assert 'data-doc-key="kpi_review_telemetry"' in report_html
+
+    # 7. PDF and Markdown export button labels in hiring-signals-report.html
+    assert "Copy Markdown (MD)" in hiring_html
+    assert "Full Technical PDF" in hiring_html
+
+    # 8. Telemetry collapse toggle and 2-row toolbar
+    assert 'id="toggle-telemetry-btn"' in report_html
+    assert "toggleTelemetryBtn" in main_js
+    assert 'class="findings-toolbar-row1' in report_html
+    assert 'class="findings-toolbar-row2' in report_html
+    assert 'id="search-filter"' in report_html
+    assert 'id="view-mode-switcher"' in report_html
 
 
 def test_launch_browser_gracefully_isolates_zygote_noise(

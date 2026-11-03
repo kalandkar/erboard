@@ -62,24 +62,27 @@
       "how_to_use_tip": "Select 'Previous Run (Auto)' to immediately inspect regressions or fixes introduced by recent commits or pull requests."
     },
     "repository_fingerprint": {
-      "title": "System & Git Fingerprint (Target Codebase Snapshot)",
+      "title": "Tech Stack & Target Codebase Snapshot (System & Git Fingerprint)",
       "dashboard": "Engineering Review Dashboard",
       "what_it_is": "A static intelligence snapshot of the repository's architecture, technology stack, dependency governance, and testing posture captured by the RepositoryAnalyzer during the initial indexing pass.",
       "what_it_represents": [
         "Git State: Branch name, short commit SHA, and working tree cleanliness badge (Clean vs. Dirty with uncommitted edits).",
         "Tech Stack: Detected primary programming languages and frameworks (e.g., Python, TypeScript, FastAPI, React, Docker).",
         "Supply Chain Verification: Lockfile status (Verified with lockfile name vs. Missing Lockfile warning indicating non-reproducible dependency builds).",
-        "Codebase Footprint: Total analyzed source files, total physical lines of code (LOC), detected test file count, and detected CI/CD / Infrastructure configuration files."
+        "Codebase Footprint: Total analyzed source files, total physical lines of code (LOC), detected test file count, and detected CI/CD / Infrastructure configuration files.",
+        "Interactive Filtering: Clickable Language, Framework, and Engineering Focus pills that instantly filter findings in the Interactive Findings Explorer."
       ],
       "formula_or_logic": [
         "Lockfile Integrity: Verified IF any detected manifest (package.json, pyproject.toml, Cargo.toml, go.mod) has a matching lockfile (package-lock.json, poetry.lock, Cargo.lock, go.sum).",
-        "Dynamic Agent Activation: ContextAgentSelector uses these stack signals to activate conditional specialists (e.g., has_database activates data-architecture and caching)."
+        "Dynamic Agent Activation: ContextAgentSelector uses these stack signals to activate conditional specialists (e.g., has_database activates data-architecture and caching).",
+        "Interactive Filter Sync: Clicking any Language, Framework, or Engineering Focus pill sets the Interactive Findings Explorer search query and highlights matching findings."
       ],
       "what_it_does": [
         "Establishes ground truth on repository size, language mix, and supply-chain hygiene.",
-        "Provides audit transparency on why specific specialist agents were chosen during --profile auto runs."
+        "Provides audit transparency on why specific specialist agents were chosen during --profile auto runs.",
+        "Enables instant click-to-filter exploration: clicking any Language, Framework, or Engineering Focus pill inside the Hero Card filters the Interactive Findings Explorer below."
       ],
-      "how_to_use_tip": "If the lockfile badge shows 'No Lockfile', generate and commit lockfiles immediately to avoid supply-chain poisoning and non-deterministic production builds."
+      "how_to_use_tip": "Click any Language, Framework, or Engineering Focus pill (e.g., Python, FastAPI, Reliability) inside the Hero Card to instantly filter findings in the Interactive Findings Explorer below. If the lockfile badge shows 'No Lockfile', generate and commit lockfiles immediately to avoid supply-chain poisoning and non-deterministic production builds."
     },
     "kpi_telemetry_strip": {
       "title": "KPI Summary & Priority Distribution Strip",
