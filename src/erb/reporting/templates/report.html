@@ -16,11 +16,11 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 header-container">
 
       <!-- 1. Project Title -->
-      <div class="header-item-title min-w-0 flex items-center gap-2">
-        <h1 id="project-name" class="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
+      <div class="header-item-title flex items-center gap-2 shrink-0">
+        <h1 id="project-name" class="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
           {{PROJECT_NAME}}
         </h1>
-        <button type="button" class="section-info-btn" data-doc-key="report_controls" aria-label="About this section" title="What is this section?">i</button>
+        <button type="button" class="section-info-btn shrink-0" data-doc-key="report_controls" aria-label="About this section" title="What is this section?">i</button>
       </div>
 
       <!-- 2. Actions: Gate Status Badge + Theme Toggle + Export PDF -->
@@ -90,6 +90,7 @@
             </svg>
             <span>Run:</span>
           </label>
+          <button type="button" class="section-info-btn" data-doc-key="header_run_selector" aria-label="About Run Selector" title="What is Run?">i</button>
           <select id="report-selector" name="report-select"
             class="filter-select text-xs sm:text-sm h-8 sm:h-9 max-w-[160px] sm:max-w-none"
             title="Select historical evaluation run">
@@ -106,6 +107,7 @@
             </svg>
             <span>Compare:</span>
           </label>
+          <button type="button" class="section-info-btn" data-doc-key="header_compare_selector" aria-label="About Compare Selector" title="What is Compare?">i</button>
           <select id="compare-report-selector"
             class="filter-select text-xs sm:text-sm h-8 sm:h-9 max-w-[170px] sm:max-w-none"
             title="Select baseline run for delta comparison">

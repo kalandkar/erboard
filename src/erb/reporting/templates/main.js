@@ -356,7 +356,35 @@
     } catch (_) { }
   }
 
-  async function updateFindingTriageStatus(finding, status) {
+  function showTriageSaveConfirmation(selectEl) {
+    if (!selectEl) return;
+    selectEl.classList.add("triage-saved-flash");
+
+    const parent = selectEl.parentElement;
+    if (parent) {
+      let badge = parent.querySelector(".triage-save-badge");
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "triage-save-badge";
+        selectEl.insertAdjacentElement("afterend", badge);
+      }
+      badge.innerHTML = `<span style="color: #10b981; font-weight: bold;">✓</span> <span>Saved to report.json</span>`;
+      badge.style.display = "inline-flex";
+      badge.style.opacity = "1";
+      setTimeout(() => {
+        badge.style.opacity = "0";
+        setTimeout(() => {
+          if (badge && badge.parentElement) badge.remove();
+        }, 300);
+      }, 2000);
+    }
+
+    setTimeout(() => {
+      selectEl.classList.remove("triage-saved-flash");
+    }, 2000);
+  }
+
+  async function persistTriageStatus(finding, status, selectEl) {
     const normStatus = (status || "open").toLowerCase();
     const fp = typeof finding === "string" ? finding : computeFindingFingerprint(finding);
     if (typeof finding === "object" && finding !== null) {
@@ -386,7 +414,13 @@
           })
         });
         if (res.ok) {
-          showToast("✓ Triage status saved to report.json");
+          const respData = await res.json().catch(() => ({}));
+          if (respData.updated || respData.saved || res.status === 200) {
+            showTriageSaveConfirmation(selectEl);
+            showToast("✓ Saved to report.json");
+          } else {
+            showToast("✓ Triage status saved (local storage)");
+          }
         } else {
           showToast("✓ Triage status saved (local storage)");
         }
@@ -397,8 +431,13 @@
       showToast("✓ Triage status saved (local storage)");
     }
 
-    applyFindingsFilter();
+    const selectedTriage = (triageFilter?.value || "ALL").toUpperCase();
+    if (selectedTriage !== "ALL") {
+      applyFindingsFilter();
+    }
   }
+
+  const updateFindingTriageStatus = persistTriageStatus;
 
   // Populate "Compare With" Baseline Selector (Phase 4)
   function populateCompareSelector() {
@@ -2006,7 +2045,7 @@
 
     // Local Developer Triage Selector Pill
     const triageSelect = document.createElement("select");
-    triageSelect.className = "triage-status-select filter-select text-xs py-0.5 px-2 h-7 rounded-md font-semibold cursor-pointer shadow-xs";
+    triageSelect.className = "triage-status-select triage-select filter-select text-xs py-0.5 px-2 h-7 rounded-md font-semibold cursor-pointer shadow-xs";
     triageSelect.title = "Update local triage status for this finding";
     const currTriage = getFindingTriageStatus(finding);
     [
@@ -2023,7 +2062,7 @@
     });
     triageSelect.addEventListener("change", async (e) => {
       e.stopPropagation();
-      await updateFindingTriageStatus(finding, e.target.value);
+      await persistTriageStatus(finding, e.target.value, triageSelect);
     });
     actionsRight.appendChild(triageSelect);
 
@@ -2580,7 +2619,7 @@
 
       const triageCell = tr.lastElementChild;
       const triageSelect = document.createElement("select");
-      triageSelect.className = "triage-status-select filter-select text-[11px] py-0.5 px-2 h-7 rounded-md font-semibold";
+      triageSelect.className = "triage-status-select triage-select filter-select text-[11px] py-0.5 px-2 h-7 rounded-md font-semibold";
       const currTriage = getFindingTriageStatus(finding);
       [
         { val: "OPEN", label: "Open" },
@@ -2596,7 +2635,7 @@
       });
       triageSelect.addEventListener("change", async (e) => {
         e.stopPropagation();
-        await updateFindingTriageStatus(finding, e.target.value);
+        await persistTriageStatus(finding, e.target.value, triageSelect);
       });
       triageCell.appendChild(triageSelect);
 

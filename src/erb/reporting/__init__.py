@@ -34,10 +34,15 @@ from erb.reporting.models import (
     ReviewReport,
     ReviewStatistics,
 )
-from erb.reporting.server import run_dashboard_server, serve_project_dashboard
+from erb.reporting.server import (
+    _launch_browser_gracefully,
+    run_dashboard_server,
+    serve_project_dashboard,
+)
 
 __all__ = [
     "DASHBOARD_UI_VERSION",
+    "_launch_browser_gracefully",
     "AgentExecutionReport",
     "ArchetypeProfile",
     "DIVIDER",

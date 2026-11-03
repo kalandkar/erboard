@@ -11,6 +11,8 @@
   // Application State
   let currentMode = "individual"; // "individual" | "consolidated"
   let activeReportData = null;
+  let consolidatedReportData = null;
+  let activeStackFilterQuery = null;
   let manifestData = null;
   let allReportsCache = new Map(); // filename -> parsed report JSON
 
@@ -70,7 +72,7 @@
   const dimResetBtn = document.getElementById("dim-reset-btn");
   const dimensionFilterSelect = document.getElementById("dimension-filter");
 
-  const searchInput = document.getElementById("signal-search");
+  const searchInput = document.getElementById("signal-search-input") || document.getElementById("signal-search");
   const activeLensIndicator = document.getElementById("active-lens-indicator");
   const activeLensName = document.getElementById("active-lens-name");
   const clearLensBtn = document.getElementById("clear-lens-btn");
@@ -243,7 +245,9 @@
   async function loadAllReportsForConsolidatedView() {
     if (!manifestData || !manifestData.reports || manifestData.reports.length === 0) {
       if (activeReportData) {
-        renderReport(synthesizeConsolidatedReport([activeReportData]), true);
+        const consolidated = synthesizeConsolidatedReport([activeReportData]);
+        consolidatedReportData = consolidated;
+        renderReport(consolidated, true);
       }
       return;
     }
@@ -271,6 +275,7 @@
     }
 
     const consolidated = synthesizeConsolidatedReport(loaded);
+    consolidatedReportData = consolidated;
     renderReport(consolidated, true);
   }
 
@@ -627,6 +632,34 @@
       signals: consolidatedSignals,
     };
 
+    // Tech Stack & Verification Overview Union across historical runs
+    const latestRep = reportList[0] || {};
+    const latestOverview = latestRep.repository_overview || {};
+
+    const allLanguages = new Set();
+    const allFrameworks = new Set();
+    const allPackageManagers = new Set();
+    const allLockfiles = new Set();
+    let hasLockfileAny = false;
+
+    reportList.forEach((rep) => {
+      const ro = rep.repository_overview || {};
+      (ro.languages || []).forEach((l) => allLanguages.add(l));
+      (ro.frameworks || []).forEach((f) => allFrameworks.add(f));
+      (ro.package_managers || []).forEach((p) => allPackageManagers.add(p));
+      (ro.lockfiles || []).forEach((lk) => allLockfiles.add(lk));
+      if (ro.has_lockfile) hasLockfileAny = true;
+    });
+
+    const consolidatedOverview = {
+      ...latestOverview,
+      languages: Array.from(allLanguages),
+      frameworks: Array.from(allFrameworks),
+      package_managers: Array.from(allPackageManagers),
+      lockfiles: Array.from(allLockfiles),
+      has_lockfile: hasLockfileAny || latestOverview.has_lockfile || false,
+    };
+
     return {
       repository: base.repository,
       project_types: base.project_types || base.detected_project_types || [],
@@ -635,6 +668,7 @@
       total_reports_count: totalReportsCount,
       statistics: base.statistics,
       hiring_signals: hiringSignalsPayload,
+      repository_overview: consolidatedOverview,
     };
   }
 
@@ -700,6 +734,248 @@
     }
   }
 
+  // Tech Stack & Heuristic Extraction Helpers
+  const EXT_TO_LANGUAGE = {
+    ".py": "Python",
+    ".ts": "TypeScript",
+    ".tsx": "TypeScript",
+    ".js": "JavaScript",
+    ".jsx": "JavaScript",
+    ".go": "Go",
+    ".rs": "Rust",
+    ".java": "Java",
+    ".css": "CSS",
+    ".scss": "CSS",
+    ".html": "HTML",
+    ".sh": "Shell",
+    ".bash": "Shell",
+    ".rb": "Ruby",
+    ".php": "PHP",
+    ".c": "C",
+    ".cpp": "C++",
+    ".h": "C/C++",
+    ".cs": "C#",
+  };
+
+  function inferLanguagesFromSignals(report) {
+    if (!report) return [];
+    const langs = new Set();
+    const ph = report.hiring_signals || {};
+    const signals = ph.signals || [];
+    signals.forEach((s) => {
+      const items = [];
+      if (Array.isArray(s.evidence)) items.push(...s.evidence);
+      if (Array.isArray(s.evidence_details)) {
+        s.evidence_details.forEach((ed) => {
+          if (typeof ed === "string") items.push(ed);
+          else if (ed && ed.file) items.push(ed.file);
+          else if (ed && ed.path) items.push(ed.path);
+        });
+      }
+      items.forEach((item) => {
+        if (typeof item !== "string") return;
+        const filePath = item.split(":")[0].trim().toLowerCase();
+        for (const [ext, lang] of Object.entries(EXT_TO_LANGUAGE)) {
+          if (filePath.endsWith(ext)) {
+            langs.add(lang);
+            break;
+          }
+        }
+      });
+    });
+    return Array.from(langs);
+  }
+
+  function handleStackPillClick(pill) {
+    const query = pill.getAttribute("data-stack-query");
+    const inputEl = document.getElementById("signal-search-input") || document.getElementById("signal-search");
+    const signalsExplorer = document.getElementById("hiring-signals-explorer") || document.querySelector(".filter-bar") || signalsContainer;
+
+    if (activeStackFilterQuery && activeStackFilterQuery.toLowerCase() === (query || "").toLowerCase()) {
+      // Toggle off / clear filter
+      activeStackFilterQuery = null;
+      document.querySelectorAll(".stack-filter-pill").forEach((p) => p.classList.remove("active"));
+      if (inputEl) inputEl.value = "";
+      searchQuery = "";
+      renderActiveView();
+    } else {
+      // Activate filter
+      activeStackFilterQuery = query;
+      document.querySelectorAll(".stack-filter-pill").forEach((p) => {
+        if (p.getAttribute("data-stack-query") === query) {
+          p.classList.add("active");
+        } else {
+          p.classList.remove("active");
+        }
+      });
+      if (inputEl) inputEl.value = query;
+      searchQuery = query;
+      renderActiveView();
+      if (signalsExplorer) {
+        signalsExplorer.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+  }
+
+  function renderTechStackSection(report) {
+    const container = document.getElementById("hiring-tech-stack-grid");
+    if (!container) return;
+
+    let overview = (report && report.repository_overview) || {};
+
+    // 1. LANGUAGES
+    let languages = overview.languages && overview.languages.length > 0 ? [...overview.languages] : [];
+    if (languages.length === 0) {
+      languages = inferLanguagesFromSignals(report);
+    }
+
+    // 2. FRAMEWORKS & LIBRARIES
+    const frameworks = overview.frameworks && overview.frameworks.length > 0 ? [...overview.frameworks] : [];
+
+    // 3. PACKAGE MANAGERS & LOCKFILES
+    const packageManagers = overview.package_managers && overview.package_managers.length > 0 ? [...overview.package_managers] : [];
+    const lockfiles = overview.lockfiles && overview.lockfiles.length > 0 ? [...overview.lockfiles] : [];
+    const hasLockfile = overview.has_lockfile === true || lockfiles.length > 0;
+
+    // 4. TESTS, CI & GIT
+    const testCount = overview.test_files_count || 0;
+    const ciCount = overview.ci_files_count || 0;
+    const infraCount = overview.infrastructure_files_count || 0;
+    const branch = overview.git_branch || "main";
+    const commit = overview.git_commit ? overview.git_commit.substring(0, 7) : "";
+    const gitLabel = commit ? `${branch} @ ${commit}` : branch;
+
+    container.innerHTML = "";
+
+    // 1. LANGUAGES Group
+    const langGroup = document.createElement("div");
+    langGroup.className = "tech-stack-group";
+    const langTitle = document.createElement("span");
+    langTitle.className = "tech-stack-group-title";
+    langTitle.textContent = "LANGUAGES";
+    langGroup.appendChild(langTitle);
+
+    const langPills = document.createElement("div");
+    langPills.className = "tech-stack-pills";
+    if (languages.length > 0) {
+      languages.forEach((lang) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "stack-filter-pill";
+        if (activeStackFilterQuery && activeStackFilterQuery.toLowerCase() === lang.toLowerCase()) {
+          btn.classList.add("active");
+        }
+        btn.setAttribute("data-stack-query", lang);
+        btn.textContent = lang;
+        btn.addEventListener("click", () => handleStackPillClick(btn));
+        langPills.appendChild(btn);
+      });
+    } else {
+      const mutedPill = document.createElement("span");
+      mutedPill.className = "stack-filter-pill muted";
+      mutedPill.textContent = "Polyglot / Generic";
+      langPills.appendChild(mutedPill);
+    }
+    langGroup.appendChild(langPills);
+    container.appendChild(langGroup);
+
+    // 2. FRAMEWORKS & LIBRARIES Group
+    const fwGroup = document.createElement("div");
+    fwGroup.className = "tech-stack-group";
+    const fwTitle = document.createElement("span");
+    fwTitle.className = "tech-stack-group-title";
+    fwTitle.textContent = "FRAMEWORKS & LIBRARIES";
+    fwGroup.appendChild(fwTitle);
+
+    const fwPills = document.createElement("div");
+    fwPills.className = "tech-stack-pills";
+    if (frameworks.length > 0) {
+      frameworks.forEach((fw) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "stack-filter-pill";
+        if (activeStackFilterQuery && activeStackFilterQuery.toLowerCase() === fw.toLowerCase()) {
+          btn.classList.add("active");
+        }
+        btn.setAttribute("data-stack-query", fw);
+        btn.textContent = fw;
+        btn.addEventListener("click", () => handleStackPillClick(btn));
+        fwPills.appendChild(btn);
+      });
+    } else {
+      const mutedPill = document.createElement("span");
+      mutedPill.className = "stack-filter-pill muted";
+      mutedPill.textContent = "Standard Library / Native";
+      fwPills.appendChild(mutedPill);
+    }
+    fwGroup.appendChild(fwPills);
+    container.appendChild(fwGroup);
+
+    // 3. PACKAGE MANAGERS & LOCKFILES Group
+    const scGroup = document.createElement("div");
+    scGroup.className = "tech-stack-group";
+    const scTitle = document.createElement("span");
+    scTitle.className = "tech-stack-group-title";
+    scTitle.textContent = "PACKAGE MANAGERS & LOCKFILES";
+    scGroup.appendChild(scTitle);
+
+    const scPills = document.createElement("div");
+    scPills.className = "tech-stack-pills";
+    packageManagers.forEach((pm) => {
+      const pill = document.createElement("span");
+      pill.className = "badge badge-meta";
+      pill.textContent = pm;
+      scPills.appendChild(pill);
+    });
+
+    const lockBadge = document.createElement("span");
+    if (hasLockfile) {
+      lockBadge.className = "badge badge-lockfile verified";
+      const lockList = lockfiles.length > 0 ? lockfiles.map((l) => l.split("/").pop()).join(", ") : "Verified";
+      lockBadge.textContent = `✓ Lockfile: ${lockList}`;
+    } else {
+      lockBadge.className = "badge badge-lockfile missing";
+      lockBadge.textContent = "! No Lockfile";
+    }
+    scPills.appendChild(lockBadge);
+    scGroup.appendChild(scPills);
+    container.appendChild(scGroup);
+
+    // 4. TESTS, CI & GIT Group
+    const verifGroup = document.createElement("div");
+    verifGroup.className = "tech-stack-group";
+    const verifTitle = document.createElement("span");
+    verifTitle.className = "tech-stack-group-title";
+    verifTitle.textContent = "TESTS, CI & GIT";
+    verifGroup.appendChild(verifTitle);
+
+    const verifPills = document.createElement("div");
+    verifPills.className = "tech-stack-pills";
+
+    const testBadge = document.createElement("span");
+    testBadge.className = "badge badge-verification";
+    testBadge.textContent = `${testCount} Test Files`;
+    verifPills.appendChild(testBadge);
+
+    const ciBadge = document.createElement("span");
+    ciBadge.className = "badge badge-verification";
+    ciBadge.textContent = `${ciCount} CI Workflows`;
+    verifPills.appendChild(ciBadge);
+
+    const infraBadge = document.createElement("span");
+    infraBadge.className = "badge badge-verification";
+    infraBadge.textContent = `${infraCount} Infra Files`;
+    verifPills.appendChild(infraBadge);
+
+    const gitBadge = document.createElement("span");
+    gitBadge.className = "badge badge-verification";
+    gitBadge.textContent = `Git: ${gitLabel}`;
+    verifPills.appendChild(gitBadge);
+
+    verifGroup.appendChild(verifPills);
+    container.appendChild(verifGroup);
+  }
+
   function renderReport(report, isConsolidated) {
     if (!report) return;
 
@@ -723,6 +999,9 @@
     projectTypesContainer.innerHTML = ptypes
       .map((t) => `<span class="badge badge-archetype">${escapeHtml(t.toUpperCase())}</span>`)
       .join("");
+
+    // 2.5 Tech Stack & System Fingerprint Strip
+    renderTechStackSection(report);
 
     // 3. Fingerprint bar
     const overview = report.repository_overview || {};
@@ -1209,6 +1488,10 @@
     if (searchInput) {
       searchInput.addEventListener("input", (e) => {
         searchQuery = e.target.value;
+        if (!activeStackFilterQuery || activeStackFilterQuery.toLowerCase() !== searchQuery.toLowerCase()) {
+          activeStackFilterQuery = null;
+          document.querySelectorAll(".stack-filter-pill").forEach((p) => p.classList.remove("active"));
+        }
         renderActiveView();
       });
     }
@@ -1352,7 +1635,7 @@
 
   // Markdown Report Generator
   function copyMarkdownReport() {
-    const report = activeReportData;
+    const report = currentMode === "consolidated" && consolidatedReportData ? consolidatedReportData : activeReportData;
     if (!report) {
       showToast("No report data available to copy.");
       return;
@@ -1373,6 +1656,29 @@
     lines.push(`- **◈ Potential Signals:** ${ph.potential_count || countStatus(signals, "potential")}`);
     lines.push(`- **! Actionable Polish Gaps:** ${ph.gap_count || countStatus(signals, "gap")}`);
     lines.push(`- **? Unverified Dimensions:** ${ph.unknown_count || countStatus(signals, "unknown")}`);
+    lines.push("");
+
+    // Tech Stack & Verification Footprint
+    lines.push("## Tech Stack & Verification Footprint");
+    const ov = report.repository_overview || {};
+    let langs = ov.languages && ov.languages.length > 0 ? ov.languages : inferLanguagesFromSignals(report);
+    if (langs.length === 0) langs = ["Polyglot / Generic"];
+    lines.push(`- **Languages:** ${langs.join(", ")}`);
+    const fws = ov.frameworks && ov.frameworks.length > 0 ? ov.frameworks : ["Standard Library / Native"];
+    lines.push(`- **Frameworks & Libraries:** ${fws.join(", ")}`);
+    const pkgs = ov.package_managers && ov.package_managers.length > 0 ? ov.package_managers.join(", ") : "None detected";
+    const lockfiles = ov.lockfiles || [];
+    const lockDesc = (ov.has_lockfile || lockfiles.length > 0)
+      ? `✓ Verified (${lockfiles.length > 0 ? lockfiles.map((l) => l.split("/").pop()).join(", ") : "present"})`
+      : "! No Lockfile";
+    lines.push(`- **Supply Chain:** ${pkgs} · ${lockDesc}`);
+    const branch = ov.git_branch || "main";
+    const commit = ov.git_commit ? ov.git_commit.substring(0, 7) : "";
+    const gitInfo = commit ? `Git: ${branch} @ ${commit}` : `Git: ${branch}`;
+    const testFiles = `${ov.test_files_count || 0} Test Files`;
+    const ciFiles = `${ov.ci_files_count || 0} CI Workflows`;
+    const infraFiles = `${ov.infrastructure_files_count || 0} Infra Files`;
+    lines.push(`- **Verification:** ${[testFiles, ciFiles, infraFiles, gitInfo].join(" · ")}`);
     lines.push("");
 
     lines.push("## Stakeholder Perspective Lenses");

@@ -22,7 +22,7 @@
           </svg>
           ERB Signals
         </span>
-        <h1 id="project-name" class="project-title truncate" title="{{PROJECT_NAME}}">
+        <h1 id="project-name" class="project-title whitespace-nowrap shrink-0" title="{{PROJECT_NAME}}">
           {{PROJECT_NAME}}
         </h1>
         <button type="button" class="section-info-btn" data-doc-key="hiring_view_controls" aria-label="About this section" title="What is this section?">i</button>
@@ -31,16 +31,34 @@
       <!-- Controls: View Mode, Report Run, Copy Markdown, PDF, Theme -->
       <div class="header-right">
         <!-- View Mode Selector -->
-        <select id="portfolio-view-mode" class="select-control"
-          title="Switch between Individual Report and Consolidated Markdown view">
-          <option value="individual">Individual Report</option>
-          <option value="consolidated">Consolidated (All Reports)</option>
-        </select>
+        <div class="header-select-group" title="Switch between Individual Report and Consolidated Markdown view">
+          <label for="portfolio-view-mode" class="header-select-label">
+            <svg class="w-3.5 h-3.5" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h7" />
+            </svg>
+            <span>Mode:</span>
+          </label>
+          <button type="button" class="section-info-btn" data-doc-key="hiring_mode_selector" aria-label="About Mode Selector" title="What is Mode?">i</button>
+          <select id="portfolio-view-mode" class="select-control"
+            title="Switch between Individual Report and Consolidated Markdown view">
+            <option value="individual">Individual Report</option>
+            <option value="consolidated">Consolidated (All Reports)</option>
+          </select>
+        </div>
 
         <!-- Historical Report Selector (Individual Mode) -->
-        <select id="portfolio-report-selector" class="select-control" title="Select a historical evaluation run">
-          <option value="">Loading historical runs...</option>
-        </select>
+        <div class="header-select-group" title="Select a historical evaluation run">
+          <label for="portfolio-report-selector" class="header-select-label">
+            <svg class="w-3.5 h-3.5" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>Run:</span>
+          </label>
+          <button type="button" class="section-info-btn" data-doc-key="hiring_run_selector" aria-label="About Run Selector" title="What is Run?">i</button>
+          <select id="portfolio-report-selector" class="select-control" title="Select a historical evaluation run">
+            <option value="">Loading historical runs...</option>
+          </select>
+        </div>
 
         <!-- Copy Hiring Signals Report (Markdown) -->
         <button id="copy-markdown-btn" type="button" class="btn"
@@ -93,7 +111,7 @@
   <main class="container">
 
     <!-- Hero Section: Repository Fingerprint & Overview -->
-    <section class="hero-section">
+    <section id="hero-scorecard" class="hero-section">
       <div class="hero-card">
         <div class="hero-header">
           <div>
@@ -108,6 +126,20 @@
           <div id="project-types-container" class="meta-badges">
             <span class="badge badge-archetype">CLI</span>
             <span class="badge badge-archetype">TOOLING</span>
+          </div>
+        </div>
+
+        <!-- Tech Stack & System Fingerprint Strip -->
+        <div id="hiring-tech-stack-section" class="hero-tech-stack-strip">
+          <div class="tech-stack-header-row">
+            <div class="tech-stack-header-left">
+              <span class="tech-stack-title-label">TECH STACK &amp; VERIFICATION FOOTPRINT</span>
+              <button type="button" class="section-info-btn" data-doc-key="hiring_tech_stack" aria-label="About Tech Stack &amp; Verification Footprint" title="What is Tech Stack &amp; Verification Footprint?">i</button>
+            </div>
+            <span class="tech-stack-hint no-print">Click any language or framework pill to filter signals ↓</span>
+          </div>
+          <div id="hiring-tech-stack-grid" class="tech-stack-grid">
+            <!-- Populated dynamically by renderTechStackSection() -->
           </div>
         </div>
 
@@ -281,8 +313,8 @@
     </section>
 
     <!-- Filter & Search Bar -->
-    <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;">
-      <h3 style="font-size: 1rem; font-weight: 700; color: var(--text-primary);">Hiring Signals Explorer</h3>
+    <div id="hiring-signals-explorer" style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;">
+      <h3 class="signals-title" style="font-size: 1rem; font-weight: 700; color: var(--text-primary);">Hiring Signals Explorer</h3>
       <button type="button" class="section-info-btn" data-doc-key="hiring_signals_explorer" aria-label="About this section" title="What is this section?">i</button>
     </div>
     <section class="filter-bar">
@@ -292,7 +324,7 @@
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
             d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
         </svg>
-        <input id="signal-search" type="text" class="search-input"
+        <input id="signal-search" name="signal-search-input" type="text" class="search-input"
           placeholder="Search signals, dimensions, file paths, or code excerpts...">
       </div>
 

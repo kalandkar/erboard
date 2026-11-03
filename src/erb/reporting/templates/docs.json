@@ -22,6 +22,45 @@
       ],
       "how_to_use_tip": "In CI/CD environments, inspect the Quality Gate badge to verify build blocker status. In local development, use Compare With to verify bug fixes before submitting pull requests."
     },
+    "header_run_selector": {
+      "title": "Historical Run Selector",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "Dropdown control to select and inspect specific historical evaluation runs stored on disk for this repository.",
+      "what_it_represents": [
+        "Chronological Run History: All past review reports indexed from manifest.json in descending order of execution timestamp.",
+        "Active Evaluation Context: The specific review run whose findings, telemetry, quality gate status, and discipline scorecard are currently rendered."
+      ],
+      "formula_or_logic": [
+        "Manifest Indexing: Populated from manifest.json containing reports matching pattern <project>_report_<timestamp>.json.",
+        "Active State Synchronization: Switching the selector fetches the chosen JSON run and re-renders all dashboard cards and URL hash without a full page reload."
+      ],
+      "what_it_does": [
+        "Loads any historical engineering review run instantly.",
+        "Updates delta comparison baselines and quality gate status to reflect the selected run.",
+        "Preserves current filter states (severity, priority, category) across report switches."
+      ],
+      "how_to_use_tip": "Use this selector to audit historical progress, review regressions across sprints, or verify how the repository evolved over time."
+    },
+    "header_compare_selector": {
+      "title": "Delta Comparison Baseline Selector",
+      "dashboard": "Engineering Review Dashboard",
+      "what_it_is": "Control to pick a baseline run against which the active run is compared for finding-level delta diffing.",
+      "what_it_represents": [
+        "Baseline Benchmark: Prior evaluation run used as the comparison reference.",
+        "Auto-Previous Option: Automatically selects the immediate predecessor run in history (__PREVIOUS__).",
+        "Delta Diff State: Identifies NEW findings introduced in the active run, RESOLVED findings fixed since baseline, and UNCHANGED recurring issues."
+      ],
+      "formula_or_logic": [
+        "Fingerprint Matching: Findings are diffed using semantic fingerprints (category + normalized title + primary source file).",
+        "Delta Categories: NEW (present in active, absent in baseline), RESOLVED (present in baseline, absent in active), UNCHANGED (present in both)."
+      ],
+      "what_it_does": [
+        "Reveals the Run-over-Run Delta Analysis banner showing new, unchanged, and resolved counts.",
+        "Adds delta status badges to finding cards and enables delta filtering (New in this run vs Resolved).",
+        "Allows single-run view when set to 'None (Single Run View)'."
+      ],
+      "how_to_use_tip": "Select 'Previous Run (Auto)' to immediately inspect regressions or fixes introduced by recent commits or pull requests."
+    },
     "repository_fingerprint": {
       "title": "System & Git Fingerprint (Target Codebase Snapshot)",
       "dashboard": "Engineering Review Dashboard",
@@ -294,6 +333,43 @@
       ],
       "how_to_use_tip": "Use Consolidated Mode when conducting interview debriefs to evaluate candidate consistency and assess whether engineering gaps identified early were addressed over time."
     },
+    "hiring_mode_selector": {
+      "title": "Evaluation Mode Selector (Individual vs. Consolidated)",
+      "dashboard": "Hiring Signals Dashboard",
+      "what_it_is": "Header control to toggle between a single evaluation run view and a cross-run consolidated portfolio synthesis.",
+      "what_it_represents": [
+        "Individual Report Mode: Renders hiring signals, metrics, and perspective lenses from a single specific evaluation run.",
+        "Consolidated (All Reports) Mode: Synthesizes, deduplicates, and validates signals across all historical evaluation runs stored in manifest."
+      ],
+      "formula_or_logic": [
+        "Cross-Run Deduplication: In consolidated mode, signals with matching semantic fingerprints across multiple runs are grouped, tracking multi-run verification counts.",
+        "Union of Tech Footprint: In consolidated mode, detected languages, frameworks, and supply chain tools are unioned across runs."
+      ],
+      "what_it_does": [
+        "Switches between examining a single snapshot vs comprehensive multi-evaluation portfolio dossier.",
+        "Shows multi-run verification badges on signals in consolidated mode.",
+        "Updates the Markdown dossier export to reflect either individual or consolidated assessment."
+      ],
+      "how_to_use_tip": "Use 'Consolidated (All Reports)' when sharing portfolios with hiring managers to showcase consistent strengths demonstrated across multiple evaluations."
+    },
+    "hiring_run_selector": {
+      "title": "Hiring Signals Evaluation Run Selector",
+      "dashboard": "Hiring Signals Dashboard",
+      "what_it_is": "Dropdown control to select and inspect specific historical hiring signals evaluation reports.",
+      "what_it_represents": [
+        "Historical Hiring Runs: Timestamped hiring signal assessments stored in project directory.",
+        "Evaluation Timestamp: Date and time when the repository was evaluated for portfolio and candidate signals."
+      ],
+      "formula_or_logic": [
+        "Manifest Indexing: Populated from hiring-signals_manifest.json or project manifest.json.",
+        "Dynamic Re-rendering: Fetches selected report and updates hero fingerprint, KPI cards, stakeholder lenses, and signals explorer."
+      ],
+      "what_it_does": [
+        "Loads any previous evaluation run for individual examination.",
+        "Automatically dims when Consolidated Mode is active, since consolidated mode analyzes all runs together."
+      ],
+      "how_to_use_tip": "Switch between runs to observe how a candidate's portfolio strengths and code quality signals progressed as new features were developed."
+    },
     "hiring_hero_scorecard": {
       "title": "Repository Fingerprint & 4-State Signal Scorecard",
       "dashboard": "Hiring Signals Dashboard",
@@ -316,6 +392,27 @@
         "Provides hiring committees with an objective, evidence-based calibration summary."
       ],
       "how_to_use_tip": "Review Actionable Polish Gaps first when mentoring candidates or evaluating take-home assignments—these represent high-ROI feedback opportunities."
+    },
+    "hiring_tech_stack": {
+      "title": "Tech Stack & Verification Footprint",
+      "dashboard": "Hiring Signals Dashboard",
+      "what_it_is": "Hero-embedded technology stack, dependency governance, and automated verification footprint summarizing the repository's foundational engineering profile.",
+      "what_it_represents": [
+        "Languages: Detected primary and secondary programming languages analyzed across repository source code.",
+        "Frameworks & Libraries: Application frameworks, UI libraries, or standard library runtime profiles.",
+        "Package Managers & Supply Chain: Package managers (e.g., uv, npm, cargo) and cryptographic lockfile integrity verification status.",
+        "Verification Posture: Concrete counts of automated test suites, CI/CD workflow automation pipelines, infrastructure-as-code manifests, and active Git branch/commit snapshot."
+      ],
+      "formula_or_logic": [
+        "Tech Stack Aggregation: Extracted from repository_overview metadata, with fallback heuristic language detection across verified signal file extensions for historical runs.",
+        "Interactive Filtering: Clicking any language or framework pill filters the signals explorer to only show signals matching that technology."
+      ],
+      "what_it_does": [
+        "Provides hiring committees and recruiters with an immediate high-level summary of the candidate's technical environment.",
+        "Enables 1-click filtering of technical hiring signals by clicking any technology pill.",
+        "Exports technology stack and verification details in the Markdown Dossier."
+      ],
+      "how_to_use_tip": "Click any language or framework pill (e.g., Python, React) to instantly filter the signals explorer and review how the candidate applied that specific technology."
     },
     "stakeholder_lenses": {
       "title": "Stakeholder Perspective Lenses & Role Presets",

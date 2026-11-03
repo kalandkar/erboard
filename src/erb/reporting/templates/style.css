@@ -1374,6 +1374,15 @@ html.dark .dark\:hover\:text-white:hover {
 .header-item-title {
   grid-column: 1;
   grid-row: 1;
+  flex-shrink: 0;
+  min-width: fit-content;
+}
+
+#project-name {
+  white-space: nowrap;
+  flex-shrink: 0;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .header-item-actions {
@@ -1404,6 +1413,8 @@ html.dark .dark\:hover\:text-white:hover {
 
   .header-item-title {
     order: 1;
+    flex-shrink: 0;
+    min-width: fit-content;
   }
 
   .header-item-tags {
@@ -2874,16 +2885,52 @@ html.dark .view-mode-btn:hover {
   transition: background-color 0.15s ease-in-out;
 }
 
-.triage-status-select {
+.triage-status-select,
+.triage-select {
   border-color: var(--border-color);
   background-color: var(--bg-card);
   color: var(--text-main);
   transition: all 0.15s ease-in-out;
 }
 
-.triage-status-select:focus {
+.triage-status-select:focus,
+.triage-select:focus {
   outline: none;
   border-color: var(--archetype-primary);
+}
+
+.triage-saved-flash {
+  outline: 2px solid #10b981 !important;
+  border-color: #10b981 !important;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25) !important;
+  transition: all 0.2s ease-in-out;
+}
+
+.triage-save-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #059669;
+  background-color: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  animation: fadeInTriage 0.2s ease-in-out;
+}
+
+@keyframes fadeInTriage {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+html.dark .triage-save-badge {
+  color: #34d399;
+  background-color: rgba(6, 78, 59, 0.4);
+  border-color: #065f46;
 }
 
 .findings-compact-table th,

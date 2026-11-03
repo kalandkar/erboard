@@ -1507,6 +1507,8 @@ def test_all_doc_keys_in_html_dashboards_match_docs_json() -> None:
     # Check that expected per-card and section keys are found
     expected_report_keys = {
         "report_controls",
+        "header_run_selector",
+        "header_compare_selector",
         "repository_fingerprint",
         "kpi_findings_ratio",
         "kpi_severity_breakdown",
@@ -1521,7 +1523,10 @@ def test_all_doc_keys_in_html_dashboards_match_docs_json() -> None:
     }
     expected_hiring_keys = {
         "hiring_view_controls",
+        "hiring_mode_selector",
+        "hiring_run_selector",
         "hiring_hero_scorecard",
+        "hiring_tech_stack",
         "stakeholder_lenses",
         "lens_executive_brief",
         "lens_recruiter_manager",
@@ -1950,6 +1955,232 @@ def test_server_api_triage_endpoint(tmp_path: Path) -> None:
     bad_status_handler = TestHandler(json.dumps(bad_status_req).encode("utf-8"))
     bad_status_handler.do_POST()
     assert bad_status_handler._code == 400
+
+
+def test_ui_ux_tech_stack_header_labels_and_unclipped_title() -> None:
+    """Verify UI/UX upgrades:
+
+    - report.html contains header_run_selector and header_compare_selector
+    - hiring-signals-report.html contains hiring_mode_selector, hiring_run_selector,
+      #hiring-tech-stack-section, and hiring_tech_stack
+    - style.css ensures project title is not clipped with text-overflow: ellipsis
+    """
+    import re
+
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+
+    report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
+    hiring_html = (templates_dir / "hiring-signals-report.html").read_text(encoding="utf-8")
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+    main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
+    portfolio_js = (templates_dir / "portfolio.js").read_text(encoding="utf-8")
+
+    # 1. report.html controls
+    assert 'data-doc-key="header_run_selector"' in report_html
+    assert 'data-doc-key="header_compare_selector"' in report_html
+
+    # 2. hiring-signals-report.html controls & hero tech stack
+    assert 'data-doc-key="hiring_mode_selector"' in hiring_html
+    assert 'data-doc-key="hiring_run_selector"' in hiring_html
+    assert 'id="hiring-tech-stack-section"' in hiring_html
+    assert 'data-doc-key="hiring_tech_stack"' in hiring_html
+
+    # Ensure hero tech stack is placed inside hero section
+    hero_start = hiring_html.find('class="hero-card"')
+    assert hero_start != -1
+    tech_stack_pos = hiring_html.find('id="hiring-tech-stack-section"')
+    assert tech_stack_pos > hero_start
+
+    # 3. Project title non-clipping in style.css and report.html
+    project_name_match = re.search(r'<h1[^>]*id="project-name"[^>]*>', report_html)
+    assert project_name_match is not None
+    assert "truncate" not in project_name_match.group(0)
+
+    # In style.css, #project-name must not clip with text-overflow: ellipsis
+    assert "#project-name" in style_css
+    project_name_css = re.search(r"#project-name\s*\{([^}]+)\}", style_css)
+    assert project_name_css is not None
+    assert "text-overflow: ellipsis" not in project_name_css.group(1)
+
+    # 4. Triage persistence & visual confirmation in main.js
+    assert "persistTriageStatus" in main_js
+    assert "triage-saved-flash" in main_js
+    assert "triage-save-badge" in main_js
+    assert "triage-select" in main_js
+
+    # 5. Dynamic tech stack rendering in portfolio.js
+    assert "renderTechStackSection" in portfolio_js
+    assert "inferLanguagesFromSignals" in portfolio_js
+    assert "stack-filter-pill" in portfolio_js
+
+
+def test_launch_browser_gracefully_isolates_zygote_noise(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify _launch_browser_gracefully isolates OS fds and suppresses zygote noise."""
+    import os
+    from unittest.mock import patch
+
+    from erb.reporting.server import _launch_browser_gracefully
+
+    def fake_open(url: str) -> bool:
+        os.write(1, b"Opening in existing browser session.\n")
+        os.write(2, b"ERROR:content/zygote/zygote_linux.cc:662] write: Broken pipe (32)\n")
+        return True
+
+    with patch("webbrowser.open", side_effect=fake_open):
+        _launch_browser_gracefully(
+            "http://127.0.0.1:8765/report.html", force_isolate=True, sleep_time=0.01
+        )
+
+    captured = capsys.readouterr()
+    assert "zygote_linux.cc" not in captured.err
+    assert "Broken pipe" not in captured.err
+    assert "Browser handoff complete (opened tab in existing browser session)" in captured.err
+
+
+def test_launch_browser_gracefully_new_window(capsys: pytest.CaptureFixture[str]) -> None:
+    """Verify _launch_browser_gracefully emits clean new-window launch message."""
+    from unittest.mock import patch
+
+    from erb.reporting.server import _launch_browser_gracefully
+
+    with patch("webbrowser.open", return_value=True):
+        _launch_browser_gracefully(
+            "http://127.0.0.1:8765/report.html", force_isolate=True, sleep_time=0.01
+        )
+
+    captured = capsys.readouterr()
+    assert "Browser launched successfully" in captured.err
+
+
+def test_launch_browser_gracefully_failure(capsys: pytest.CaptureFixture[str]) -> None:
+    """Verify _launch_browser_gracefully emits warning when browser launch fails."""
+    from unittest.mock import patch
+
+    from erb.reporting.server import _launch_browser_gracefully
+
+    with patch("webbrowser.open", return_value=False):
+        _launch_browser_gracefully(
+            "http://127.0.0.1:8765/report.html", force_isolate=True, sleep_time=0.01
+        )
+
+    captured = capsys.readouterr()
+    assert "! Could not auto-launch browser. Open the URL above manually." in captured.err
+
+
+def test_launch_browser_gracefully_preserves_monkeypatch(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify monkeypatched webbrowser.open is invoked directly for test compatibility."""
+    from unittest.mock import MagicMock, patch
+
+    from erb.reporting.server import _launch_browser_gracefully
+
+    mock_open = MagicMock(return_value=True)
+    with patch("webbrowser.open", mock_open):
+        _launch_browser_gracefully("http://127.0.0.1:8765/report.html")
+        mock_open.assert_called_once_with("http://127.0.0.1:8765/report.html")
+
+    captured = capsys.readouterr()
+    assert "Browser launched successfully" in captured.err
+
+
+def test_dashboard_request_handler_initial_page_connected_report_html(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify DashboardRequestHandler sets initial_page_connected = True on /report.html."""
+    (tmp_path / "report.html").write_text("<!DOCTYPE html><html>Report</html>", encoding="utf-8")
+
+    server, port = run_dashboard_server(tmp_path, port=0, open_browser=False, block=False)
+    server.quiet = False
+    try:
+        assert getattr(server, "initial_page_connected", False) is False
+        base_url = f"http://127.0.0.1:{port}"
+
+        # First request to /report.html
+        with urllib.request.urlopen(f"{base_url}/report.html") as resp:
+            assert resp.status == 200
+
+        assert server.initial_page_connected is True
+        err = capsys.readouterr().err
+        assert "Browser tab connected — report.html loaded" in err
+
+        # Subsequent request should not re-log
+        with urllib.request.urlopen(f"{base_url}/report.html") as resp:
+            assert resp.status == 200
+
+        err_second = capsys.readouterr().err
+        assert "Browser tab connected" not in err_second
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_dashboard_request_handler_initial_page_connected_hiring_signals(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify DashboardRequestHandler sets initial_page_connected = True on root redirect."""
+    (tmp_path / "hiring-signals-report.html").write_text(
+        "<!DOCTYPE html><html>Hiring Signals</html>", encoding="utf-8"
+    )
+
+    server, port = run_dashboard_server(
+        tmp_path,
+        port=0,
+        open_browser=False,
+        block=False,
+        entry_page="hiring-signals-report.html",
+    )
+    server.quiet = False
+    try:
+        assert getattr(server, "initial_page_connected", False) is False
+        base_url = f"http://127.0.0.1:{port}"
+
+        # Root request maps to hiring-signals-report.html
+        with urllib.request.urlopen(f"{base_url}/") as resp:
+            assert resp.status == 200
+
+        assert server.initial_page_connected is True
+        err = capsys.readouterr().err
+        assert "Browser tab connected — hiring-signals-report.html loaded" in err
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_serve_project_dashboard_with_monkeypatched_browser(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify serve_project_dashboard alias works with monkeypatched webbrowser and emits Step 1."""
+    from unittest.mock import MagicMock, patch
+
+    from erb.reporting.server import serve_project_dashboard
+
+    (tmp_path / "report.html").write_text("<!DOCTYPE html><html>Report</html>", encoding="utf-8")
+    mock_open = MagicMock(return_value=True)
+
+    with patch("webbrowser.open", mock_open):
+        server, port = serve_project_dashboard(
+            tmp_path,
+            port=0,
+            host="0.0.0.0",
+            open_browser=True,
+            block=False,
+        )
+        try:
+            assert mock_open.called
+            called_url = mock_open.call_args[0][0]
+            assert called_url == f"http://127.0.0.1:{port}/report.html"
+
+            err = capsys.readouterr().err
+            assert f"Local dashboard server ready at http://127.0.0.1:{port}/report.html" in err
+            assert "Browser launched successfully" in err
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 
 

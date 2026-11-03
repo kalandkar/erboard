@@ -5,7 +5,9 @@ import http.server
 import json
 import os
 import sys
+import tempfile
 import threading
+import time
 import urllib.parse
 import webbrowser
 from pathlib import Path
@@ -147,6 +149,7 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         resp_payload = json.dumps({
             "status": "ok",
             "saved": True,
+            "updated": True,
             "triage_status": triage_status,
         }).encode("utf-8")
         self.send_response(200)
@@ -217,6 +220,31 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.path = "/hiring-signals-report.html"
             else:
                 self.path = "/report.html"
+
+        # Check for initial browser tab connection confirmation
+        target_pages = {"/", "/report.html", "/hiring-signals-report.html"}
+        entry_page_attr = getattr(self, "entry_page", None)
+        if entry_page_attr:
+            target_pages.add(f"/{entry_page_attr.lstrip('/')}")
+
+        if path in target_pages:
+            server = getattr(self, "server", None)
+            if server is not None and not getattr(server, "initial_page_connected", False):
+                server.initial_page_connected = True
+                page_name = self.path.lstrip("/")
+                if page_name not in ("report.html", "hiring-signals-report.html"):
+                    page_name = entry_page_attr.lstrip("/") if entry_page_attr else "report.html"
+
+                is_pytest = "PYTEST_CURRENT_TEST" in os.environ
+                quiet = getattr(server, "quiet", None)
+                should_log = (quiet is False) or (not is_pytest and not quiet)
+
+                if should_log:
+                    sys.stderr.write(
+                        f"  ✓ Browser tab connected — {page_name} loaded\n"
+                    )
+                    sys.stderr.flush()
+                    _print_stop_prompt(server)
 
         super().do_GET()
 
@@ -306,6 +334,121 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+def _print_stop_prompt(server: Any) -> None:
+    """Print Ctrl+C prompt if server is running in blocking mode and prompt hasn't been emitted."""
+    if server is not None and getattr(server, "block", False):
+        if not getattr(server, "stop_prompt_printed", False):
+            server.stop_prompt_printed = True
+            sys.stderr.write("Press Ctrl+C to stop.\n")
+            sys.stderr.flush()
+
+
+def _launch_browser_gracefully(
+    url: str,
+    force_isolate: bool = False,
+    sleep_time: float = 0.25,
+) -> None:
+    """Launch url in the user's default browser with OS file-descriptor isolation.
+
+    Captures file descriptors 1 (stdout) and 2 (stderr) during browser launch
+    to prevent Chromium zygote IPC teardown broken-pipe warnings from polluting
+    the terminal. Emits a clean Step 2 status line indicating handoff or launch success.
+    """
+    is_monkeypatched = getattr(webbrowser.open, "__module__", "") != "webbrowser"
+    in_test_env = "PYTEST_CURRENT_TEST" in os.environ
+
+    if (is_monkeypatched or in_test_env) and not force_isolate:
+        success = False
+        try:
+            res = webbrowser.open(url)
+            success = res is not False
+        except Exception:
+            success = False
+
+        if success:
+            sys.stderr.write("  ✓ Browser launched successfully\n")
+        else:
+            sys.stderr.write("  ! Could not auto-launch browser. Open the URL above manually.\n")
+        sys.stderr.flush()
+        return
+
+    captured_output = ""
+    success = False
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+
+    saved_stdout = -1
+    saved_stderr = -1
+    has_saved_fds = False
+
+    try:
+        saved_stdout = os.dup(1)
+        saved_stderr = os.dup(2)
+        has_saved_fds = True
+    except Exception:
+        has_saved_fds = False
+
+    if has_saved_fds:
+        temp_file = None
+        try:
+            temp_file = tempfile.TemporaryFile(mode="w+b")
+            os.dup2(temp_file.fileno(), 1)
+            os.dup2(temp_file.fileno(), 2)
+            try:
+                res = webbrowser.open(url)
+                success = res is not False
+            except Exception:
+                success = False
+
+            if sleep_time > 0:
+                time.sleep(sleep_time)
+        finally:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            try:
+                os.dup2(saved_stdout, 1)
+                os.dup2(saved_stderr, 2)
+                os.close(saved_stdout)
+                os.close(saved_stderr)
+            except Exception:
+                pass
+
+            if temp_file is not None:
+                try:
+                    temp_file.seek(0)
+                    captured_output = temp_file.read().decode("utf-8", errors="replace")
+                    temp_file.close()
+                except Exception:
+                    pass
+    else:
+        try:
+            res = webbrowser.open(url)
+            success = res is not False
+        except Exception:
+            success = False
+        if sleep_time > 0:
+            time.sleep(sleep_time)
+
+    # Filter out Chromium internal zygote broken-pipe lines
+    filtered_lines = [
+        line
+        for line in captured_output.splitlines()
+        if "zygote_linux.cc" not in line
+        and "zygote_main_linux.cc" not in line
+        and not ("broken pipe" in line.lower() and "zygote" in line.lower())
+    ]
+    _ = "\n".join(filtered_lines)
+
+    if "opening in existing browser session" in captured_output.lower():
+        sys.stderr.write("  ✓ Browser handoff complete (opened tab in existing browser session)\n")
+    elif success:
+        sys.stderr.write("  ✓ Browser launched successfully\n")
+    else:
+        sys.stderr.write("  ! Could not auto-launch browser. Open the URL above manually.\n")
+    sys.stderr.flush()
+
+
 def create_dashboard_server(
     directory: Path,
     preferred_port: int = 8765,
@@ -323,9 +466,13 @@ def create_dashboard_server(
     )
     try:
         server = http.server.ThreadingHTTPServer((host, preferred_port), handler_factory)
+        server.initial_page_connected = False
+        server.stop_prompt_printed = False
         return server, server.server_address[1]
     except OSError:
         server = http.server.ThreadingHTTPServer((host, 0), handler_factory)
+        server.initial_page_connected = False
+        server.stop_prompt_printed = False
         return server, server.server_address[1]
 
 
@@ -344,25 +491,42 @@ def run_dashboard_server(
         host=host,
         entry_page=entry_page,
     )
-    url = f"http://{host}:{actual_port}/{entry_page}"
+    server.block = block
+    clean_entry = entry_page.lstrip("/")
+    display_host = "127.0.0.1" if host in ("0.0.0.0", "127.0.0.1") else host
+    browser_url = (
+        f"http://{display_host}:{actual_port}/{clean_entry}"
+        if clean_entry
+        else f"http://{display_host}:{actual_port}/"
+    )
 
-    sys.stderr.write(f"\nServing HTML dashboard at {url}\nPress Ctrl+C to stop.\n\n")
+    sys.stderr.write(f"  ✓ Local dashboard server ready at {browser_url}\n")
     sys.stderr.flush()
 
     if open_browser:
-        browser_url = f"http://127.0.0.1:{actual_port}/{entry_page}" if host == "0.0.0.0" else url
-        try:
-            webbrowser.open(browser_url)
-        except Exception:
-            pass
+        _launch_browser_gracefully(browser_url)
+    elif block:
+        _print_stop_prompt(server)
 
     if block:
+        fallback_timer: threading.Timer | None = None
+        if open_browser:
+
+            def _fallback_prompt() -> None:
+                _print_stop_prompt(server)
+
+            fallback_timer = threading.Timer(3.0, _fallback_prompt)
+            fallback_timer.daemon = True
+            fallback_timer.start()
+
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             sys.stderr.write("\nDashboard server stopped.\n")
             sys.stderr.flush()
         finally:
+            if fallback_timer is not None:
+                fallback_timer.cancel()
             server.server_close()
     else:
         server_thread = threading.Thread(target=server.serve_forever, daemon=True)
