@@ -4,11 +4,15 @@ import functools
 import http.server
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import urllib.parse
+import uuid
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -18,6 +22,113 @@ from erb.reporting.html_dashboard import (
     scan_hiring_signals_reports_dir,
     scan_reports_dir,
 )
+
+
+def find_headless_browser_binary() -> str | None:
+    """Discover the first available browser binary for headless PDF conversion."""
+    custom_bin = os.environ.get("ERB_CHROME_BINARY")
+    if custom_bin and shutil.which(custom_bin):
+        return shutil.which(custom_bin)
+
+    candidates = (
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+        "microsoft-edge",
+        "microsoft-edge-stable",
+        "brave-browser",
+    )
+    for name in candidates:
+        bin_path = shutil.which(name)
+        if bin_path:
+            return bin_path
+    return None
+
+
+def render_html_to_pdf_bytes(html_content: str, base_dir: Path) -> bytes | None:
+    """Convert HTML content into PDF bytes using an automatic local engine cascade.
+
+    Writes html_content to a temporary .html file inside base_dir so all relative
+    assets (CSS, fonts, images) resolve naturally, and cleans up temporary files
+    in a finally block.
+    """
+    tmp_id = f"{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    tmp_html_path = base_dir / f".tmp_export_{tmp_id}.html"
+    tmp_pdf_path = base_dir / f".tmp_export_{tmp_id}.pdf"
+
+    try:
+        tmp_html_path.write_text(html_content, encoding="utf-8")
+
+        # 1. Primary: Headless Chromium / Chrome CLI
+        browser_bin = find_headless_browser_binary()
+        if browser_bin:
+            cmd = [
+                browser_bin,
+                "--headless",
+                "--disable-gpu",
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
+                "--no-pdf-header-footer",
+                "--print-to-pdf-no-header",
+                f"--print-to-pdf={tmp_pdf_path}",
+                tmp_html_path.resolve().as_uri(),
+            ]
+            try:
+                subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                if tmp_pdf_path.is_file() and tmp_pdf_path.stat().st_size > 0:
+                    return tmp_pdf_path.read_bytes()
+            except Exception:
+                pass
+
+        # 2. Secondary fallback: WeasyPrint (if available)
+        try:
+            import importlib
+
+            wp = importlib.import_module("weasyprint")
+            return wp.HTML(  # type: ignore[no-any-return]
+                string=html_content,
+                base_url=str(base_dir.resolve()),
+            ).write_pdf()
+        except Exception:
+            pass
+
+        # 3. Secondary fallback: Playwright (if available)
+        try:
+            import importlib
+
+            pw_sync = importlib.import_module("playwright.sync_api")
+            sync_playwright = pw_sync.sync_playwright
+
+            with sync_playwright() as p:
+                browser = p.chromium.launch(headless=True)
+                page = browser.new_page()
+                page.goto(tmp_html_path.resolve().as_uri(), wait_until="networkidle")
+                pdf_bytes = page.pdf(
+                    print_background=True,
+                    display_header_footer=False,
+                    prefer_css_page_size=True,
+                )
+                browser.close()
+                if pdf_bytes:
+                    return bytes(pdf_bytes)
+        except Exception:
+            pass
+
+        return None
+    finally:
+        for p in (tmp_html_path, tmp_pdf_path):
+            if p.exists():
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
 
 
 class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
@@ -45,7 +156,62 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_api_triage()
             return
 
+        if path in ("/api/export-pdf", "/api/export-pdf/"):
+            self.handle_api_export_pdf()
+            return
+
         self.send_error(404, "Endpoint not found")
+
+    def handle_api_export_pdf(self) -> None:
+        try:
+            content_length = int(self.headers.get("Content-Length", 0))
+            body_bytes = self.rfile.read(content_length)
+            data = json.loads(body_bytes.decode("utf-8"))
+        except Exception:
+            self.send_error(400, "Invalid JSON body")
+            return
+
+        html_content = data.get("html", "")
+        if not html_content or not isinstance(html_content, str):
+            self.send_error(400, "Missing or invalid 'html' in request body")
+            return
+
+        raw_filename = data.get("filename", "erb_report.pdf")
+        if not isinstance(raw_filename, str) or not raw_filename.strip():
+            raw_filename = "erb_report.pdf"
+
+        # Sanitize filename: strip directory traversal, ensure .pdf extension
+        safe_filename = re.sub(r'[/\\?%*:|"<>]+', "_", Path(raw_filename).name).strip()
+        if not safe_filename.lower().endswith(".pdf"):
+            safe_filename = f"{safe_filename}.pdf"
+        if safe_filename in ("", ".pdf"):
+            safe_filename = "erb_report.pdf"
+
+        project_dir = self.project_dir.resolve()
+        pdf_bytes = render_html_to_pdf_bytes(html_content, project_dir)
+
+        if pdf_bytes is None:
+            resp_payload = json.dumps({
+                "status": "fallback",
+                "message": "No headless PDF engine found; falling back to print",
+            }).encode("utf-8")
+            self.send_response(501)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(resp_payload)))
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.end_headers()
+            self.wfile.write(resp_payload)
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", "application/pdf")
+        self.send_header(
+            "Content-Disposition", f'attachment; filename="{safe_filename}"'
+        )
+        self.send_header("Content-Length", str(len(pdf_bytes)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(pdf_bytes)
 
     def handle_api_triage(self) -> None:
         try:

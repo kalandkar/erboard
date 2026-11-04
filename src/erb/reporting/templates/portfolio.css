@@ -1694,56 +1694,203 @@ html.dark .consolidated-banner {
 }
 
 /* Print Styles & 2-Mode PDF Export */
+@page {
+  size: A4 portrait;
+  margin: 0mm !important;
+}
+
 @media print {
-  body {
-    background-color: #ffffff !important;
-    color: #000000 !important;
-    font-size: 10pt;
+  @page {
+    size: A4 portrait;
+    margin: 0mm !important;
   }
 
+  html {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    background: #ffffff !important;
+  }
+
+  body {
+    margin: 0 !important;
+    padding: 6mm 7mm !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    font-size: 10pt !important;
+    line-height: 1.4 !important;
+  }
+
+  main,
+  .dashboard-container,
+  .portfolio-container,
+  .container,
+  .main-content,
+  .content-wrapper,
+  #dashboard-root,
+  #portfolio-root {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  header,
   .header-bar,
-  .filter-bar,
-  .select-control,
-  .btn,
-  .status-pills,
-  .search-input-wrap,
-  .pdf-dropdown-menu,
+  .top-header,
+  .portfolio-header,
+  #portfolio-controls-bar,
+  .header-controls,
+  .header-right,
   .section-info-btn,
   .doc-modal-backdrop,
   #section-doc-modal,
+  .export-dropdown,
+  .pdf-export-dropdown-wrap,
+  .pdf-dropdown-menu,
+  #export-pdf-btn,
+  #copy-markdown-btn,
+  #copy-md-btn,
+  .theme-toggle-btn,
+  #theme-toggle,
+  .lens-filter-cta,
+  .lens-action-hint,
+  .lens-card-footer,
+  .lens-hint,
+  .lens-active-badge,
+  #reset-dimensions-btn,
+  #dim-reset-btn,
+  #dimension-matrix-section,
+  .dimension-matrix-section,
+  .signals-toolbar,
+  .signals-filter-bar,
+  .filter-bar,
+  .explorer-controls,
+  .search-input-wrap,
+  .status-pills,
+  .select-control,
+  .view-controls,
+  .copy-path-btn,
+  .stack-filter-hint,
+  .tech-stack-hint,
+  .btn,
+  #empty-state,
   .toast-notice {
     display: none !important;
     visibility: hidden !important;
   }
 
-  /* Dimension Matrix is explicitly visible in print */
-  .dimension-matrix-section {
-    display: block !important;
+  /* Compact Hero Card, Tech Stack, and KPIs */
+  section,
+  .hero-section,
+  .hero-card,
+  #hero-scorecard .hero-card {
+    margin-top: 0 !important;
+    margin-bottom: 10px !important;
+    padding: 12px 14px !important;
     box-shadow: none !important;
     border: 1px solid #d1d5db !important;
-    margin-bottom: 1rem !important;
-    padding: 0.75rem !important;
-    break-inside: avoid;
+    break-before: auto !important;
+    page-break-before: auto !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
   }
 
-  .dim-chip {
+  #hiring-tech-stack-section,
+  .hero-tech-stack-strip {
+    padding: 8px 12px !important;
+    margin: 8px 0 !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
+
+  .fingerprint-grid {
+    padding: 6px 10px !important;
+    margin-bottom: 8px !important;
+    gap: 8px !important;
+  }
+
+  .kpi-grid {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    margin-top: 8px !important;
+    margin-bottom: 8px !important;
+  }
+
+  .kpi-card {
+    padding: 8px 10px !important;
+    margin-bottom: 0 !important;
+    box-shadow: none !important;
     border: 1px solid #d1d5db !important;
-    background: #f9fafb !important;
-    color: #111827 !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
-  .container {
-    max-width: 100% !important;
-    padding: 0 !important;
+  /* 3 Stakeholder Lens Cards */
+  .perspectives-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    margin-top: 0 !important;
+    margin-bottom: 10px !important;
   }
 
-  .hero-card,
-  .perspective-card,
+  .perspective-card {
+    padding: 10px 12px !important;
+    margin-bottom: 0 !important;
+    box-shadow: none !important;
+    border: 1px solid #d1d5db !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Prevent orphaned section titles */
+  .section-header,
+  .section-title-row,
+  .matrix-header,
+  .signals-header,
+  .stakeholder-lenses-wrapper,
+  #hiring-signals-explorer,
+  #signals-explorer-section,
+  h1, h2, h3 {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+    margin-top: 8px !important;
+    margin-bottom: 6px !important;
+  }
+
+  /* Signal Cards and Evidence Flow */
   .signal-card {
     box-shadow: none !important;
     border: 1px solid #d1d5db !important;
-    break-inside: avoid;
-    margin-bottom: 1rem !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+    margin-top: 0 !important;
+    margin-bottom: 10px !important;
+    padding: 10px 12px !important;
+    background: #ffffff !important;
+  }
+
+  .signal-card-header,
+  .signal-content-grid,
+  .signal-section-block {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .evidence-section-header,
+  .evidence-header,
+  .evidence-file-header {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
   }
 
   /* Fix horizontal clipping and scrollbars on code blocks */
@@ -1753,14 +1900,19 @@ html.dark .consolidated-banner {
     overflow-wrap: anywhere !important;
     overflow-x: visible !important;
     max-width: 100% !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+    font-size: 7.5pt !important;
+    line-height: 1.35 !important;
+    max-height: none !important;
+    margin-top: 0 !important;
   }
 
   .evidence-snippet {
-    max-height: 420px !important;
-    overflow: hidden !important;
     background: #f8fafc !important;
     color: #0f172a !important;
     border: 1px solid #e2e8f0 !important;
+    padding: 8px 10px !important;
   }
 
   /* Compact Mode: Hide code accordions entirely while keeping badges */

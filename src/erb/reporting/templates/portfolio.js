@@ -1346,8 +1346,8 @@
         .map((d) => {
           const locStr = d.location || d.path || "Repository Code";
           return `
-            <div style="margin-bottom: 0.5rem;">
-              <div style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); margin-bottom: 0.25rem;">
+            <div class="evidence-code-item" style="margin-bottom: 0.5rem;">
+              <div class="evidence-file-header" style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); margin-bottom: 0.25rem;">
                 ${escapeHtml(locStr)}
               </div>
               <pre class="evidence-snippet">${escapeHtml(d.excerpt)}</pre>
@@ -1411,7 +1411,7 @@
         <!-- Evidence List & Code Excerpts -->
         ${evidenceList.length > 0 ? `
           <div class="evidence-section">
-            <span class="evidence-header">Verified Evidence in Repository</span>
+            <span class="evidence-header evidence-section-header">Verified Evidence in Repository</span>
             <div class="evidence-badges">${evidenceBadgesHtml}</div>
             ${detailsHtml}
           </div>
@@ -1592,30 +1592,128 @@
       }
     });
 
-    if (exportCompactPdfBtn) {
-      exportCompactPdfBtn.addEventListener("click", () => {
-        closeDocModal();
-        if (pdfExportMenu) pdfExportMenu.classList.add("hidden");
+    async function exportPortfolioPdf({ mode = "compact" } = {}) {
+      closeDocModal();
+      if (pdfExportMenu) pdfExportMenu.classList.add("hidden");
+      if (exportPdfBtn) exportPdfBtn.setAttribute("aria-expanded", "false");
+
+      const projectName = (manifestData && manifestData.project_name) || "portfolio-hiring-signals";
+      const currentRunName = (activeReportData && activeReportData.filename)
+        ? activeReportData.filename.replace(/\.json$/i, "")
+        : `${projectName}_hiring_signals`;
+      const exportTitle = currentMode === "consolidated"
+        ? `${projectName}_consolidated_hiring_signals`
+        : currentRunName;
+
+      const originalBtnHtml = exportPdfBtn ? exportPdfBtn.innerHTML : "";
+      if (exportPdfBtn) {
+        exportPdfBtn.innerHTML = `
+          <svg class="w-4 h-4 animate-spin shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+          </svg>
+          <span>Generating PDF...</span>
+        `;
+        exportPdfBtn.disabled = true;
+      }
+
+      if (mode === "compact") {
         document.body.classList.add("print-compact-mode");
-        // Ensure code accordions stay collapsed in compact print
         document
           .querySelectorAll("details.evidence-accordion")
           .forEach((d) => d.removeAttribute("open"));
-        window.print();
-      });
-    }
-
-    if (exportFullPdfBtn) {
-      exportFullPdfBtn.addEventListener("click", () => {
-        closeDocModal();
-        if (pdfExportMenu) pdfExportMenu.classList.add("hidden");
+      } else {
         document.body.classList.remove("print-compact-mode");
-        // Expand all accordions for full technical Report print
         document
           .querySelectorAll("details.evidence-accordion")
           .forEach((d) => d.setAttribute("open", "true"));
+      }
+
+      let downloadSuccess = false;
+
+      // Try direct headless PDF download via local backend
+      try {
+        const clone = document.documentElement.cloneNode(true);
+        clone.querySelectorAll("script").forEach(s => s.remove());
+        clone.querySelectorAll("header, .header-bar, .top-header, .portfolio-header, #portfolio-controls-bar, .header-controls, #section-doc-modal, .doc-modal-backdrop, #dimension-matrix-section, .dimension-matrix-section, .toast-notice").forEach(el => el.remove());
+
+        const htmlSnapshot = "<!DOCTYPE html>\n" + clone.outerHTML;
+
+        const response = await fetch("/api/export-pdf", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            html: htmlSnapshot,
+            filename: `${exportTitle}.pdf`,
+          }),
+        });
+
+        if (response.ok && response.status === 200) {
+          const blob = await response.blob();
+          const blobUrl = URL.createObjectURL(blob);
+          const downloadLink = document.createElement("a");
+          downloadLink.href = blobUrl;
+          downloadLink.download = `${exportTitle}.pdf`;
+          document.body.appendChild(downloadLink);
+          downloadLink.click();
+          downloadLink.remove();
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+          downloadSuccess = true;
+        }
+      } catch (err) {
+        console.warn("Headless PDF export unavailable, falling back to window.print():", err);
+      }
+
+      const cleanup = () => {
+        document.body.classList.remove("print-compact-mode");
+        if (!allExcerptsExpanded) {
+          document
+            .querySelectorAll("details.evidence-accordion")
+            .forEach((d) => d.removeAttribute("open"));
+        }
+        if (exportPdfBtn) {
+          exportPdfBtn.innerHTML = originalBtnHtml;
+          exportPdfBtn.disabled = false;
+        }
+      };
+
+      if (downloadSuccess) {
+        if (exportPdfBtn) {
+          exportPdfBtn.innerHTML = `
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="text-emerald-500">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+            <span>PDF Downloaded</span>
+          `;
+          setTimeout(cleanup, 2000);
+        } else {
+          cleanup();
+        }
+        showToast(`Exported ${exportTitle}.pdf successfully`);
+      } else {
+        if (exportPdfBtn) {
+          exportPdfBtn.innerHTML = originalBtnHtml;
+          exportPdfBtn.disabled = false;
+        }
+        const previousTitle = document.title;
+        document.title = exportTitle;
         window.print();
-      });
+        const printCleanup = () => {
+          document.title = previousTitle;
+          cleanup();
+          window.removeEventListener("afterprint", printCleanup);
+        };
+        window.addEventListener("afterprint", printCleanup);
+        setTimeout(printCleanup, 1500);
+      }
+    }
+
+    if (exportCompactPdfBtn) {
+      exportCompactPdfBtn.addEventListener("click", () => exportPortfolioPdf({ mode: "compact" }));
+    }
+
+    if (exportFullPdfBtn) {
+      exportFullPdfBtn.addEventListener("click", () => exportPortfolioPdf({ mode: "full" }));
     }
 
     window.addEventListener("afterprint", () => {

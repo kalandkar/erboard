@@ -256,8 +256,8 @@
     }, 2500);
   }
 
-  // PDF Export Flow (with Optional Telemetry)
-  function exportAsPdf({ includeTelemetry = false } = {}) {
+  // PDF Export Flow (Direct Headless Download with Print Fallback)
+  async function exportAsPdf({ includeTelemetry = false } = {}) {
     closeDocModal();
     closeStatusModal();
     if (exportPdfDropdown) {
@@ -265,12 +265,25 @@
       if (exportPdfMenuBtn) exportPdfMenuBtn.setAttribute("aria-expanded", "false");
     }
 
-    const previousTitle = document.title;
-    const baseName = currentReportFilename
+    const exportTitle = currentReportFilename
       ? currentReportFilename.replace(/\.json$/i, "")
       : `${currentReportData?.repository || "engineering-review-board"}_report`;
-    document.title = baseName;
 
+    const originalBtnHtml = exportPdfMenuBtn ? exportPdfMenuBtn.innerHTML : "";
+    if (exportPdfMenuBtn) {
+      exportPdfMenuBtn.innerHTML = `
+        <span class="inline-flex items-center gap-1.5">
+          <svg class="w-4 h-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+          </svg>
+          <span>Generating PDF...</span>
+        </span>
+      `;
+      exportPdfMenuBtn.disabled = true;
+    }
+
+    // Apply exact print preparation state to the live DOM
     if (includeTelemetry) {
       document.body.classList.add("print-include-telemetry");
       if (telemetryTableWrapper) {
@@ -288,15 +301,85 @@
       el.setAttribute("open", "");
     });
 
-    window.print();
+    let downloadSuccess = false;
+
+    // Try direct headless PDF download via local backend
+    try {
+      const clone = document.documentElement.cloneNode(true);
+
+      // Strip all script tags so static snapshot does not re-initialize JS
+      clone.querySelectorAll("script").forEach(s => s.remove());
+
+      // Strip interactive elements that must never appear in PDF
+      clone.querySelectorAll("header, .header-bar, .top-header, #report-controls-bar, .header-controls, #section-doc-modal, .doc-modal-backdrop, #status-message-modal, .status-modal-backdrop, #discipline-scorecard-section, .discipline-scorecard-section, .toast-notice").forEach(el => el.remove());
+
+      const htmlSnapshot = "<!DOCTYPE html>\n" + clone.outerHTML;
+
+      const response = await fetch("/api/export-pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          html: htmlSnapshot,
+          filename: `${exportTitle}.pdf`,
+        }),
+      });
+
+      if (response.ok && response.status === 200) {
+        const blob = await response.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const downloadLink = document.createElement("a");
+        downloadLink.href = blobUrl;
+        downloadLink.download = `${exportTitle}.pdf`;
+        document.body.appendChild(downloadLink);
+        downloadLink.click();
+        downloadLink.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+        downloadSuccess = true;
+      }
+    } catch (err) {
+      console.warn("Headless PDF export unavailable, falling back to window.print():", err);
+    }
 
     const cleanup = () => {
-      document.title = previousTitle;
       document.body.classList.remove("print-include-telemetry");
-      window.removeEventListener("afterprint", cleanup);
+      if (exportPdfMenuBtn) {
+        exportPdfMenuBtn.innerHTML = originalBtnHtml;
+        exportPdfMenuBtn.disabled = false;
+      }
     };
-    window.addEventListener("afterprint", cleanup);
-    setTimeout(cleanup, 1500);
+
+    if (downloadSuccess) {
+      if (exportPdfMenuBtn) {
+        exportPdfMenuBtn.innerHTML = `
+          <span class="inline-flex items-center gap-1.5 text-emerald-400">
+            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+            <span>PDF Downloaded</span>
+          </span>
+        `;
+        setTimeout(cleanup, 2000);
+      } else {
+        cleanup();
+      }
+      showToast(`Exported ${exportTitle}.pdf successfully`);
+    } else {
+      // Fallback to browser print dialog
+      if (exportPdfMenuBtn) {
+        exportPdfMenuBtn.innerHTML = originalBtnHtml;
+        exportPdfMenuBtn.disabled = false;
+      }
+      const previousTitle = document.title;
+      document.title = exportTitle;
+      window.print();
+      const printCleanup = () => {
+        document.title = previousTitle;
+        cleanup();
+        window.removeEventListener("afterprint", printCleanup);
+      };
+      window.addEventListener("afterprint", printCleanup);
+      setTimeout(printCleanup, 1500);
+    }
   }
 
   // Deterministic Client-Side Finding Fingerprinting (Phase 4)
@@ -2433,7 +2516,7 @@
 
     // Title
     const title = document.createElement("h3");
-    title.className = "text-base font-bold text-slate-900 dark:text-slate-100";
+    title.className = "finding-title text-base font-bold text-slate-900 dark:text-slate-100";
     title.textContent = finding.title || "Untitled Finding";
     card.appendChild(title);
 
@@ -2472,7 +2555,7 @@
     const descText = finding.description || finding.summary || "";
     if (descText) {
       const desc = document.createElement("p");
-      desc.className = "text-slate-600 dark:text-slate-300 leading-relaxed";
+      desc.className = "finding-body-summary text-slate-600 dark:text-slate-300 leading-relaxed";
       desc.textContent = descText;
       details.appendChild(desc);
     }
@@ -2480,7 +2563,7 @@
     // Impact Block
     if (finding.impact) {
       const impactBox = document.createElement("div");
-      impactBox.className = "p-3 rounded-lg impact-box text-xs leading-relaxed space-y-1";
+      impactBox.className = "finding-impact-rec impact-box p-3 rounded-lg text-xs leading-relaxed space-y-1";
       impactBox.innerHTML = `<span class="font-bold impact-header uppercase tracking-wider block">Impact:</span><span class="impact-text">${escapeHtml(finding.impact)}</span>`;
       details.appendChild(impactBox);
     }
@@ -2488,7 +2571,7 @@
     // Recommendation Block
     if (finding.recommendation) {
       const recBox = document.createElement("div");
-      recBox.className = "p-3 rounded-lg recommendation-box text-xs leading-relaxed space-y-1";
+      recBox.className = "finding-impact-rec recommendation-box p-3 rounded-lg text-xs leading-relaxed space-y-1";
       recBox.innerHTML = `<span class="font-bold recommendation-header uppercase tracking-wider block">Actionable Recommendation:</span><span class="recommendation-text">${escapeHtml(finding.recommendation)}</span>`;
       details.appendChild(recBox);
     }
@@ -2582,7 +2665,7 @@
 
           // Excerpt Header Bar
           const headerBar = document.createElement("div");
-          headerBar.className = "px-3 py-1.5 border-t border-b border-slate-800 bg-slate-900 text-[11px] font-mono text-slate-400 flex items-center justify-between flex-wrap gap-2";
+          headerBar.className = "evidence-code-header px-3 py-1.5 border-t border-b border-slate-800 bg-slate-900 text-[11px] font-mono text-slate-400 flex items-center justify-between flex-wrap gap-2";
           headerBar.innerHTML = `
             <span class="text-slate-200 font-semibold">${escapeHtml(ed.location || ed.path || "")}</span>
             <span>${escapeHtml(ed.evidence_id)}</span>

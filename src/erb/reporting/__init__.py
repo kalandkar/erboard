@@ -36,6 +36,8 @@ from erb.reporting.models import (
 )
 from erb.reporting.server import (
     _launch_browser_gracefully,
+    find_headless_browser_binary,
+    render_html_to_pdf_bytes,
     run_dashboard_server,
     serve_project_dashboard,
 )
@@ -43,6 +45,8 @@ from erb.reporting.server import (
 __all__ = [
     "DASHBOARD_UI_VERSION",
     "_launch_browser_gracefully",
+    "find_headless_browser_binary",
+    "render_html_to_pdf_bytes",
     "AgentExecutionReport",
     "ArchetypeProfile",
     "DIVIDER",

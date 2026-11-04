@@ -12,7 +12,7 @@
 
   <!-- Top Sticky Header Navigation (2-Tier Layout) -->
   <header
-    class="header-bar sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 transition-colors">
+    class="header-bar top-header sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 transition-colors">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 header-container">
 
       <!-- Tier 1: Brand & Unclipped Project Identity -->
@@ -35,7 +35,7 @@
       </div>
 
       <!-- Tier 2: Horizontal Control Strip -->
-      <div class="header-tier-2 flex items-center gap-2 sm:gap-3 flex-wrap">
+      <div id="report-controls-bar" class="header-tier-2 header-controls flex items-center gap-2 sm:gap-3 flex-wrap">
         <!-- Run Selector -->
         <div class="header-select-group" title="Select historical evaluation run to inspect">
           <label for="report-selector" class="header-select-label">
@@ -98,8 +98,7 @@
                 <span>📄</span> Standard Engineering PDF (Recommended)
               </div>
               <div class="pdf-item-sub text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Includes Fingerprint, KPIs, Executive Summary, Themes, Discipline Scorecard &amp; Findings (Excludes
-                Agent Token Telemetry).
+                Includes Hero Snapshot, KPIs, Executive Summary, Architectural Themes, and Consolidated Findings (Excludes Agent Telemetry &amp; Discipline Filter Scorecard).
               </div>
             </button>
             <button type="button" id="export-pdf-with-telemetry-btn" class="pdf-menu-item">
@@ -108,7 +107,7 @@
                 <span>📊</span> Full Report + Agent Telemetry PDF
               </div>
               <div class="pdf-item-sub text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Includes all sections plus the Agent Execution &amp; Token Telemetry table.
+                Includes Hero Snapshot, KPIs, Executive Summary, Themes, Findings, plus Agent Execution &amp; Token Telemetry (Excludes Discipline Filter Scorecard).
               </div>
             </button>
           </div>
@@ -560,7 +559,7 @@
     </section>
 
     <!-- Engineering Discipline Coverage & Health Scorecard -->
-    <section id="discipline-scorecard-section" class="space-y-4">
+    <section id="discipline-scorecard-section" class="discipline-scorecard-section space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div class="flex items-center gap-2">

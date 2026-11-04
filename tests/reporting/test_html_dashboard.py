@@ -1573,6 +1573,224 @@ def test_media_print_hides_section_info_btn_and_doc_modal() -> None:
         assert "display: none !important" in print_section
 
 
+def test_exported_pdf_layout_exclusions_and_pagination() -> None:
+    """Verify print styles exclude headers, view scorecards, and enforce pagination flow."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+    port_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
+
+    # 1. style.css assertions: headers, scorecards hidden, break flow enforced
+    style_print = style_css[style_css.index("@media print") :]
+    assert ".top-header" in style_print
+    assert "#report-controls-bar" in style_print
+    assert "#discipline-scorecard-section" in style_print
+    assert ".discipline-scorecard-section" in style_print
+    has_style_break_after = (
+        "break-after: avoid !important" in style_print
+        or "page-break-after: avoid !important" in style_print
+    )
+    assert has_style_break_after
+    assert ".evidence-header" in style_print
+    assert ".evidence-code-header" in style_print
+    assert ".finding-card" in style_print
+    assert "break-inside: auto !important" in style_print
+
+    # 2. portfolio.css assertions: top header and interactive filters hidden, flow enforced
+    port_print = port_css[port_css.rindex("@media print") :]
+    assert ".top-header" in port_print
+    assert ".portfolio-header" in port_print
+    assert "#portfolio-controls-bar" in port_print
+    assert "#dimension-matrix-section" in port_print
+    assert ".filter-bar" in port_print
+    assert ".lens-card-footer" in port_print or ".lens-hint" in port_print
+    has_port_break_after = (
+        "break-after: avoid !important" in port_print
+        or "page-break-after: avoid !important" in port_print
+    )
+    assert has_port_break_after
+    assert ".signal-card" in port_print
+    assert "break-inside: auto !important" in port_print
+    assert ".evidence-file-header" in port_print
+
+
+def test_exported_pdf_kpi_grid_2x2_and_text_wrapping() -> None:
+    """Verify print styles render KPI blocks in 2x2 grid without text clipping."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+
+    style_print = style_css[style_css.index("@media print") :]
+    # KPI 2x2 grid
+    assert "grid-template-columns: repeat(2, minmax(0, 1fr)) !important" in style_print
+    # Text truncation disabled
+    assert "white-space: normal !important" in style_print
+    assert "overflow-wrap: anywhere !important" in style_print
+    assert "overflow: visible !important" in style_print
+    assert ".sev-desc" in style_print
+    assert ".findings-compact-table" in style_print
+
+
+def test_server_api_export_pdf_endpoint(tmp_path: Path) -> None:
+    """Verify DashboardRequestHandler POST /api/export-pdf returns 200 and PDF stream."""
+    import io
+    from unittest.mock import patch
+
+    from erb.reporting.server import DashboardRequestHandler
+
+    proj_dir = tmp_path / "test-proj"
+    proj_dir.mkdir(parents=True, exist_ok=True)
+
+    fake_pdf = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF"
+
+    class TestHandler(DashboardRequestHandler):
+        def __init__(self, req_body: bytes, path: str = "/api/export-pdf"):
+            self.rfile = io.BytesIO(req_body)
+            self.wfile = io.BytesIO()
+            self.headers = {"Content-Length": str(len(req_body))}
+            self.path = path
+            self.directory = str(proj_dir)
+            self.entry_page = "report.html"
+            self._code = 0
+            self._headers: dict[str, str] = {}
+
+        def send_response(self, code: int, message: str | None = None) -> None:
+            self._code = code
+
+        def send_header(self, keyword: str, value: str) -> None:
+            self._headers[keyword] = value
+
+        def end_headers(self) -> None:
+            pass
+
+        def send_error(
+            self, code: int, message: str | None = None, explain: str | None = None
+        ) -> None:
+            self._code = code
+
+    payload = {
+        "html": "<!DOCTYPE html><html><body>Report Content</body></html>",
+        "filename": "my_test_report.pdf",
+    }
+    req_bytes = json.dumps(payload).encode("utf-8")
+    handler = TestHandler(req_bytes)
+
+    with patch(
+        "erb.reporting.server.render_html_to_pdf_bytes", return_value=fake_pdf
+    ) as mock_render:
+        handler.do_POST()
+        assert handler._code == 200
+        assert handler._headers.get("Content-Type") == "application/pdf"
+        assert 'attachment; filename="my_test_report.pdf"' in handler._headers.get(
+            "Content-Disposition", ""
+        )
+        assert handler.wfile.getvalue() == fake_pdf
+        mock_render.assert_called_once()
+
+
+def test_server_api_export_pdf_fallback(tmp_path: Path) -> None:
+    """Verify DashboardRequestHandler POST /api/export-pdf returns 501 when engine unavailable."""
+    import io
+    from unittest.mock import patch
+
+    from erb.reporting.server import DashboardRequestHandler
+
+    proj_dir = tmp_path / "test-proj"
+    proj_dir.mkdir(parents=True, exist_ok=True)
+
+    class TestHandler(DashboardRequestHandler):
+        def __init__(self, req_body: bytes, path: str = "/api/export-pdf"):
+            self.rfile = io.BytesIO(req_body)
+            self.wfile = io.BytesIO()
+            self.headers = {"Content-Length": str(len(req_body))}
+            self.path = path
+            self.directory = str(proj_dir)
+            self.entry_page = "report.html"
+            self._code = 0
+            self._headers: dict[str, str] = {}
+
+        def send_response(self, code: int, message: str | None = None) -> None:
+            self._code = code
+
+        def send_header(self, keyword: str, value: str) -> None:
+            self._headers[keyword] = value
+
+        def end_headers(self) -> None:
+            pass
+
+        def send_error(
+            self, code: int, message: str | None = None, explain: str | None = None
+        ) -> None:
+            self._code = code
+
+    payload = {
+        "html": "<!DOCTYPE html><html><body>Report Content</body></html>",
+        "filename": "my_report.pdf",
+    }
+    handler = TestHandler(json.dumps(payload).encode("utf-8"))
+
+    with patch("erb.reporting.server.render_html_to_pdf_bytes", return_value=None):
+        handler.do_POST()
+        assert handler._code == 501
+        res_json = json.loads(handler.wfile.getvalue().decode("utf-8"))
+        assert res_json.get("status") == "fallback"
+
+
+def test_render_html_to_pdf_bytes_cli_invocation(tmp_path: Path) -> None:
+    """Verify render_html_to_pdf_bytes runs headless browser with no-header flags and cleans up."""
+    import subprocess
+    from unittest.mock import patch
+
+    from erb.reporting.server import render_html_to_pdf_bytes
+
+    fake_pdf = b"%PDF-1.4 CLI generated pdf bytes"
+    captured_cmd: list[str] = []
+
+    def fake_subprocess_run(cmd, **kwargs):
+        nonlocal captured_cmd
+        captured_cmd = list(cmd)
+        for arg in cmd:
+            if arg.startswith("--print-to-pdf="):
+                pdf_dest = Path(arg.split("=", 1)[1])
+                pdf_dest.write_bytes(fake_pdf)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    with (
+        patch(
+            "erb.reporting.server.find_headless_browser_binary",
+            return_value="/usr/bin/google-chrome",
+        ),
+        patch("subprocess.run", side_effect=fake_subprocess_run) as mock_run,
+    ):
+        result = render_html_to_pdf_bytes("<html><body>Audit Document</body></html>", tmp_path)
+        assert result == fake_pdf
+        assert mock_run.called
+        assert "--no-pdf-header-footer" in captured_cmd
+        assert "--print-to-pdf-no-header" in captured_cmd
+
+        # Check temporary files cleaned up
+        remaining_tmp = list(tmp_path.glob(".tmp_export_*"))
+        assert len(remaining_tmp) == 0
+
+
+def test_frontend_js_and_css_pdf_integration() -> None:
+    """Verify main.js, portfolio.js, and CSS files include export-pdf and zero margins."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
+    port_js = (templates_dir / "portfolio.js").read_text(encoding="utf-8")
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+    port_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
+
+    assert 'fetch("/api/export-pdf"' in main_js
+    assert 'fetch("/api/export-pdf"' in port_js
+    assert "margin: 0mm" in style_css
+    assert "margin: 0mm" in port_css
+    assert "padding: 6mm 7mm" in style_css
+    assert "padding: 6mm 7mm" in port_css
+    assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in style_css
+
+
 def test_dashboard_server_serves_docs_json(tmp_path: Path) -> None:
     """Verify DashboardRequestHandler serves GET /docs.json with HTTP 200 and application/json."""
     root = Path(__file__).resolve().parent.parent.parent
