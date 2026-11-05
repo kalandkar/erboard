@@ -14,22 +14,24 @@
   <header class="header-bar top-header portfolio-header">
     <div class="container header-content">
 
-      <!-- Brand & Project Title -->
-      <div class="header-left">
-        <span class="brand-badge">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
-          </svg>
-          ERB Signals
-        </span>
-        <h1 id="project-name" class="project-title whitespace-nowrap shrink-0" title="{{PROJECT_NAME}}">
-          {{PROJECT_NAME}}
-        </h1>
-        <button type="button" class="section-info-btn" data-doc-key="hiring_view_controls" aria-label="About this section" title="What is this section?">i</button>
+      <!-- Line 1: Brand & Unclipped Project Identity -->
+      <div class="header-tier-1">
+        <div class="header-left">
+          <span class="brand-badge">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+            </svg>
+            ERB Signals
+          </span>
+          <h1 id="project-name" class="project-title whitespace-nowrap shrink-0" title="{{PROJECT_NAME}}">
+            {{PROJECT_NAME}}
+          </h1>
+          <button type="button" class="section-info-btn shrink-0" data-doc-key="hiring_view_controls" aria-label="About this section" title="What is this section?">i</button>
+        </div>
       </div>
 
-      <!-- Controls: View Mode, Report Run, Copy Markdown, PDF, Theme -->
-      <div id="portfolio-controls-bar" class="header-right header-controls">
+      <!-- Line 2: Horizontal Control Strip -->
+      <div id="portfolio-controls-bar" class="header-tier-2 header-right header-controls">
         <!-- View Mode Selector -->
         <div class="header-select-group" title="Switch between Individual Report and Consolidated Markdown view">
           <label for="portfolio-view-mode" class="header-select-label">
@@ -70,30 +72,15 @@
           <span>Copy Markdown (MD)</span>
         </button>
 
-        <!-- Export as PDF Dropdown -->
-        <div class="pdf-export-dropdown-wrap">
-          <button id="export-pdf-btn" type="button" class="btn" aria-haspopup="true" aria-expanded="false"
-            title="Print or export as PDF">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M6 9V2h12v7"></path>
-              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-              <rect x="6" y="14" width="12" height="8"></rect>
-            </svg>
-            <span>Export PDF ▾</span>
-          </button>
-          <div id="pdf-export-menu" class="pdf-dropdown-menu hidden">
-            <button type="button" id="export-compact-pdf-btn" class="pdf-menu-item">
-              <div class="pdf-item-title">📄 Compact Executive PDF (~8–15 pages)</div>
-              <div class="pdf-item-sub">Recommended for recruiters &amp; managers. Omits raw code blocks while keeping
-                file badges.</div>
-            </button>
-            <button type="button" id="export-full-pdf-btn" class="pdf-menu-item">
-              <div class="pdf-item-title">📚 Full Technical PDF</div>
-              <div class="pdf-item-sub">Complete report with all verified repository code excerpts (with auto-wrap).
-              </div>
-            </button>
-          </div>
-        </div>
+        <!-- Export as PDF Button -->
+        <button id="export-pdf-btn" type="button" class="btn" title="Export current view as PDF">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M6 9V2h12v7"></path>
+            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+            <rect x="6" y="14" width="12" height="8"></rect>
+          </svg>
+          <span>Export PDF</span>
+        </button>
 
         <!-- Dark/Light Theme Toggle -->
         <button id="theme-toggle" type="button" class="btn btn-icon" title="Toggle Light/Dark Theme">
@@ -186,6 +173,10 @@
             <span class="fingerprint-label">Evaluation Duration</span>
             <span id="fp-duration" class="fingerprint-val">—</span>
           </div>
+          <div class="fingerprint-item fingerprint-item-engine">
+            <span class="fingerprint-label">Engine / Model</span>
+            <span id="fp-engine" class="fingerprint-val">—</span>
+          </div>
         </div>
 
         <!-- 4 Signal KPI Cards -->
@@ -231,11 +222,11 @@
     </section>
 
     <!-- Stakeholder Perspective Lenses (3 Executive Briefs) -->
-    <div id="stakeholder-lenses-section" class="stakeholder-lenses-wrapper" style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;">
+    <div id="stakeholder-lenses-section" class="stakeholder-lenses-wrapper stakeholder-lenses-section lenses-section" style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;">
       <h3 style="font-size: 0.9375rem; font-weight: 700; color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.05em;">Stakeholder Perspective Lenses</h3>
       <button type="button" class="section-info-btn" data-doc-key="stakeholder_lenses" aria-label="About this section" title="What is this section?">i</button>
     </div>
-    <section class="perspectives-grid">
+    <section class="perspectives-grid lenses-section stakeholder-lenses-section">
       <!-- 1. Executive Brief -->
       <div id="lens-card-executive" class="perspective-card" role="button" tabindex="0" data-lens="executive"
         title="Click to filter signals for Executive Hiring Brief">
@@ -396,6 +387,14 @@
       <h3 class="empty-title">No matching signals found</h3>
       <p class="empty-desc">Try clearing your search query or adjusting your status and dimension filters.</p>
     </div>
+
+    <!-- Dashboard Footer -->
+    <footer id="portfolio-footer" class="dashboard-footer">
+      <div class="footer-brand">Engineering Review Board Dashboard • Offline Report</div>
+      <div class="footer-meta" id="portfolio-footer-meta">
+        File: <span id="footer-file-name">—</span> | Generated: <span id="footer-generated-at">—</span> | Engine: <span id="footer-engine-name">—</span>
+      </div>
+    </footer>
 
   </main>
 

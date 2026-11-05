@@ -23,6 +23,7 @@
   let activeLens = null; // null | "executive" | "recruiter" | "architect"
   let isCompactView = false;
   let allExcerptsExpanded = false;
+  let activeReportFilename = "";
 
   // DOM Elements
   const viewModeSelector = document.getElementById("portfolio-view-mode");
@@ -45,6 +46,13 @@
   const fpTokens = document.getElementById("fp-tokens");
   const fpLockfile = document.getElementById("fp-lockfile");
   const fpDuration = document.getElementById("fp-duration");
+  const fpEngine = document.getElementById("fp-engine");
+
+  const portfolioFooter = document.getElementById("portfolio-footer");
+  const footerFileName = document.getElementById("footer-file-name");
+  const footerGeneratedAt = document.getElementById("footer-generated-at");
+  const footerEngineName = document.getElementById("footer-engine-name");
+  const footerMeta = document.getElementById("portfolio-footer-meta");
 
   const kpiDemonstrated = document.getElementById("kpi-demonstrated-count");
   const kpiPotential = document.getElementById("kpi-potential-count");
@@ -113,8 +121,10 @@
     // 3. Render initial view
     if (initialData) {
       activeReportData = initialData;
+      activeReportFilename = (manifestData && manifestData.latest) || (initialData && (initialData.filename || initialData.report_filename)) || "hiring-signals_report.json";
       renderActiveView();
     } else if (manifestData && manifestData.latest) {
+      activeReportFilename = manifestData.latest;
       await loadIndividualReport(manifestData.latest);
     }
   }
@@ -223,6 +233,7 @@
   }
 
   async function loadIndividualReport(filename) {
+    activeReportFilename = filename;
     if (allReportsCache.has(filename)) {
       activeReportData = allReportsCache.get(filename);
       renderActiveView();
@@ -976,6 +987,18 @@
     container.appendChild(verifGroup);
   }
 
+  function formatEngineDisplay(report) {
+    if (!report) return "—";
+    const provider = report.provider || report.engine || (report.data && (report.data.provider || report.data.engine)) || "";
+    const model = report.model || (report.data && report.data.model) || "";
+    if (provider && model) {
+      return `${provider} (${model})`;
+    }
+    if (model) return `${model}`;
+    if (provider) return `${provider}`;
+    return "—";
+  }
+
   function renderReport(report, isConsolidated) {
     if (!report) return;
 
@@ -1041,6 +1064,11 @@
       ? `${report.duration_seconds.toFixed(1)}s`
       : "—";
 
+    if (fpEngine) {
+      const engDisplay = formatEngineDisplay(report);
+      fpEngine.textContent = engDisplay !== "—" ? `Engine: ${engDisplay}` : "—";
+    }
+
     // 4. KPI Counts (Computed from consolidated signals)
     const demCount = countStatus(signals, "demonstrated");
     const potCount = countStatus(signals, "potential");
@@ -1082,6 +1110,23 @@
 
     // 7. Render Signal Cards
     renderSignalsList(signals, isConsolidated);
+
+    // 8. UI Dashboard Footer
+    if (portfolioFooter) {
+      const filename = isConsolidated
+        ? `Consolidated (${report.total_reports_count || 1} runs)`
+        : (activeReportFilename || (reportSelector && reportSelector.value) || report.filename || report.report_filename || "hiring-signals_report.json");
+      const genAt = report.generated_at ? new Date(report.generated_at).toLocaleString() : "Unknown";
+      const model = report.model || (report.data && report.data.model) || "default";
+      const provider = report.provider || report.engine || (report.data && (report.data.provider || report.data.engine)) || "gemini";
+
+      if (footerFileName) footerFileName.textContent = filename;
+      if (footerGeneratedAt) footerGeneratedAt.textContent = genAt;
+      if (footerEngineName) footerEngineName.textContent = `${provider} (${model})`;
+      if (footerMeta) {
+        footerMeta.textContent = `File: ${filename} | Generated: ${genAt} | Engine: ${provider} (${model})`;
+      }
+    }
   }
 
   function countStatus(signals, statusName) {
@@ -1567,7 +1612,7 @@
       });
     }
 
-    // 14. PDF Export Dropdown Menu & 2-Mode Print Handlers
+    // 14. PDF Export Button & Handlers
     if (exportPdfBtn) {
       exportPdfBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -1577,7 +1622,21 @@
             "aria-expanded",
             !pdfExportMenu.classList.contains("hidden")
           );
+        } else {
+          exportPortfolioPdf();
         }
+      });
+    }
+
+    if (exportCompactPdfBtn) {
+      exportCompactPdfBtn.addEventListener("click", () => {
+        exportPortfolioPdf({ mode: "compact" });
+      });
+    }
+
+    if (exportFullPdfBtn) {
+      exportFullPdfBtn.addEventListener("click", () => {
+        exportPortfolioPdf({ mode: "full" });
       });
     }
 
@@ -1592,7 +1651,7 @@
       }
     });
 
-    async function exportPortfolioPdf({ mode = "compact" } = {}) {
+    async function exportPortfolioPdf({ mode = null } = {}) {
       closeDocModal();
       if (pdfExportMenu) pdfExportMenu.classList.add("hidden");
       if (exportPdfBtn) exportPdfBtn.setAttribute("aria-expanded", "false");
@@ -1617,25 +1676,59 @@
         exportPdfBtn.disabled = true;
       }
 
-      if (mode === "compact") {
-        document.body.classList.add("print-compact-mode");
-        document
-          .querySelectorAll("details.evidence-accordion")
-          .forEach((d) => d.removeAttribute("open"));
-      } else {
-        document.body.classList.remove("print-compact-mode");
-        document
-          .querySelectorAll("details.evidence-accordion")
-          .forEach((d) => d.setAttribute("open", "true"));
-      }
-
       let downloadSuccess = false;
 
       // Try direct headless PDF download via local backend
       try {
         const clone = document.documentElement.cloneNode(true);
+        clone.setAttribute("data-theme", "light");
+        clone.classList.remove("dark");
+        clone.classList.add("light-print-mode");
+        const cloneBody = clone.querySelector("body");
+        if (cloneBody) {
+          cloneBody.setAttribute("data-theme", "light");
+          cloneBody.classList.remove("dark");
+          cloneBody.classList.add("light-print-mode");
+        }
+
+        // Sync live details open/closed state to clone
+        const liveDetails = document.querySelectorAll("details");
+        const cloneDetails = clone.querySelectorAll("details");
+        liveDetails.forEach((ld, idx) => {
+          if (cloneDetails[idx]) {
+            if (ld.open) {
+              cloneDetails[idx].setAttribute("open", "");
+            } else {
+              cloneDetails[idx].removeAttribute("open");
+            }
+          }
+        });
+
+        // If explicit mode requested, override on clone only
+        if (mode === "compact") {
+          clone.classList.add("print-compact-mode");
+          const cloneSignals = clone.querySelector("#signals-container");
+          if (cloneSignals) cloneSignals.classList.add("compact-card-view");
+          cloneDetails.forEach((d) => d.removeAttribute("open"));
+        } else if (mode === "full") {
+          clone.classList.remove("print-compact-mode");
+          const cloneSignals = clone.querySelector("#signals-container");
+          if (cloneSignals) cloneSignals.classList.remove("compact-card-view");
+          cloneDetails.forEach((d) => d.setAttribute("open", ""));
+        }
+
         clone.querySelectorAll("script").forEach(s => s.remove());
-        clone.querySelectorAll("header, .header-bar, .top-header, .portfolio-header, #portfolio-controls-bar, .header-controls, #section-doc-modal, .doc-modal-backdrop, #dimension-matrix-section, .dimension-matrix-section, .toast-notice").forEach(el => el.remove());
+        clone.querySelectorAll(`
+          header, .header-bar, .top-header, .portfolio-header,
+          #portfolio-controls-bar, .header-controls,
+          #section-doc-modal, .doc-modal-backdrop,
+          #dimension-matrix-section, .dimension-matrix-section,
+          .toast-notice,
+          #stakeholder-lenses-section, .stakeholder-lenses-section,
+          .stakeholder-lenses-wrapper, .perspectives-grid,
+          .lenses-section, .perspective-card, .lens-card,
+          footer, .dashboard-footer, .portfolio-footer, #portfolio-footer
+        `).forEach(el => el.remove());
 
         const htmlSnapshot = "<!DOCTYPE html>\n" + clone.outerHTML;
 
@@ -1645,6 +1738,7 @@
           body: JSON.stringify({
             html: htmlSnapshot,
             filename: `${exportTitle}.pdf`,
+            footer_label: "Hiring Signals • Generated by ERB",
           }),
         });
 
@@ -1665,12 +1759,6 @@
       }
 
       const cleanup = () => {
-        document.body.classList.remove("print-compact-mode");
-        if (!allExcerptsExpanded) {
-          document
-            .querySelectorAll("details.evidence-accordion")
-            .forEach((d) => d.removeAttribute("open"));
-        }
         if (exportPdfBtn) {
           exportPdfBtn.innerHTML = originalBtnHtml;
           exportPdfBtn.disabled = false;
@@ -1695,11 +1783,39 @@
           exportPdfBtn.innerHTML = originalBtnHtml;
           exportPdfBtn.disabled = false;
         }
+        const wasDark = document.documentElement.classList.contains("dark");
+        const prevTheme = document.documentElement.getAttribute("data-theme");
+        document.documentElement.classList.remove("dark");
+        document.documentElement.setAttribute("data-theme", "light");
+        document.documentElement.classList.add("light-print-mode");
+        if (document.body) {
+          document.body.classList.remove("dark");
+          document.body.setAttribute("data-theme", "light");
+          document.body.classList.add("light-print-mode");
+        }
         const previousTitle = document.title;
         document.title = exportTitle;
         window.print();
         const printCleanup = () => {
           document.title = previousTitle;
+          if (wasDark) {
+            document.documentElement.classList.add("dark");
+          } else {
+            document.documentElement.classList.remove("dark");
+          }
+          if (prevTheme) {
+            document.documentElement.setAttribute("data-theme", prevTheme);
+          } else {
+            document.documentElement.removeAttribute("data-theme");
+          }
+          document.documentElement.classList.remove("light-print-mode");
+          if (document.body) {
+            if (wasDark) document.body.classList.add("dark");
+            else document.body.classList.remove("dark");
+            if (prevTheme) document.body.setAttribute("data-theme", prevTheme);
+            else document.body.removeAttribute("data-theme");
+            document.body.classList.remove("light-print-mode");
+          }
           cleanup();
           window.removeEventListener("afterprint", printCleanup);
         };

@@ -306,11 +306,18 @@
     // Try direct headless PDF download via local backend
     try {
       const clone = document.documentElement.cloneNode(true);
+      clone.setAttribute("data-theme", "light");
+      clone.classList.remove("dark");
+      clone.classList.add("light-print-mode");
+      const cloneBody = clone.querySelector("body");
+      if (cloneBody) {
+        cloneBody.setAttribute("data-theme", "light");
+        cloneBody.classList.remove("dark");
+        cloneBody.classList.add("light-print-mode");
+      }
 
       // Strip all script tags so static snapshot does not re-initialize JS
       clone.querySelectorAll("script").forEach(s => s.remove());
-
-      // Strip interactive elements that must never appear in PDF
       clone.querySelectorAll("header, .header-bar, .top-header, #report-controls-bar, .header-controls, #section-doc-modal, .doc-modal-backdrop, #status-message-modal, .status-modal-backdrop, #discipline-scorecard-section, .discipline-scorecard-section, .toast-notice").forEach(el => el.remove());
 
       const htmlSnapshot = "<!DOCTYPE html>\n" + clone.outerHTML;
@@ -369,11 +376,39 @@
         exportPdfMenuBtn.innerHTML = originalBtnHtml;
         exportPdfMenuBtn.disabled = false;
       }
+      const wasDark = document.documentElement.classList.contains("dark");
+      const prevTheme = document.documentElement.getAttribute("data-theme");
+      document.documentElement.classList.remove("dark");
+      document.documentElement.setAttribute("data-theme", "light");
+      document.documentElement.classList.add("light-print-mode");
+      if (document.body) {
+        document.body.classList.remove("dark");
+        document.body.setAttribute("data-theme", "light");
+        document.body.classList.add("light-print-mode");
+      }
       const previousTitle = document.title;
       document.title = exportTitle;
       window.print();
       const printCleanup = () => {
         document.title = previousTitle;
+        if (wasDark) {
+          document.documentElement.classList.add("dark");
+        } else {
+          document.documentElement.classList.remove("dark");
+        }
+        if (prevTheme) {
+          document.documentElement.setAttribute("data-theme", prevTheme);
+        } else {
+          document.documentElement.removeAttribute("data-theme");
+        }
+        document.documentElement.classList.remove("light-print-mode");
+        if (document.body) {
+          if (wasDark) document.body.classList.add("dark");
+          else document.body.classList.remove("dark");
+          if (prevTheme) document.body.setAttribute("data-theme", prevTheme);
+          else document.body.removeAttribute("data-theme");
+          document.body.classList.remove("light-print-mode");
+        }
         cleanup();
         window.removeEventListener("afterprint", printCleanup);
       };
