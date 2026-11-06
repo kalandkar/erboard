@@ -1860,3 +1860,181 @@ def test_hiring_signals_terminal_and_json_formatting() -> None:
     assert data["hiring_signals"]["enabled"] is True
     assert data["hiring_signals"]["demonstrated_count"] == 1
     assert data["hiring_signals"]["signals"][0]["title"] == "Decoupled Domain Layer"
+
+
+def test_git_contributor_attribution_and_bot_filtering(tmp_path: Path) -> None:
+    """Verify GitContributorResolver, bot exclusion, alias merging, and line blame slicing."""
+    import subprocess
+
+    from erb.evidence.models import ContributorAttribution
+    from erb.repository.git import GitContributorResolver, collect_repository_contributors
+
+    # 1. Non-git directory gracefully returns empty
+    non_git_dir = tmp_path / "not-a-git-repo"
+    non_git_dir.mkdir()
+    assert collect_repository_contributors(non_git_dir) == []
+    resolver_empty = GitContributorResolver(non_git_dir)
+    assert resolver_empty.resolve_for_location("foo.py", 1, 10) == []
+
+    # 2. Initialize a real git repo
+    repo = tmp_path / "sample-repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "config", "user.name", "Initial Author"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.email", "author@example.com"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+    # Commit 1: Alice creates core.py (lines 1..5)
+    core_file = repo / "core.py"
+    core_file.write_text(
+        "def auth():\n    token = read_token()\n    validate(token)\n    return token\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "core.py"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Alice Smith",
+            "-c",
+            "user.email=alice@example.com",
+            "commit",
+            "-m",
+            "Add auth",
+        ],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+    # Commit 2: Automated bot commits a dependency update
+    bot_file = repo / "deps.txt"
+    bot_file.write_text("package==1.0.0\n", encoding="utf-8")
+    subprocess.run(["git", "add", "deps.txt"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=dependabot[bot]",
+            "-c",
+            "user.email=dependabot[bot]@users.noreply.github.com",
+            "commit",
+            "-m",
+            "Bump deps",
+        ],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+    # Commit 3: Alice commits with a GitHub noreply email (alias deduplication)
+    readme = repo / "README.md"
+    readme.write_text("# Core Library\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Alice S.",
+            "-c",
+            "user.email=123456+alice@users.noreply.github.com",
+            "commit",
+            "-m",
+            "Add docs",
+        ],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+    # Commit 4: Bob modifies core.py lines 2..3
+    core_file.write_text(
+        "def auth():\n    # Bob patch\n    token = read_secure_token()\n    return token\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "core.py"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Bob Hacker",
+            "-c",
+            "user.email=bob@company.org",
+            "commit",
+            "-m",
+            "Patch auth token",
+        ],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+    # 3. Verify repository-wide contributor collection
+    contribs = collect_repository_contributors(repo)
+    # Dependabot bot MUST be excluded
+    assert not any("dependabot" in c["name"].lower() for c in contribs)
+    # Alice's 2 commits (normal email + noreply handle) must be canonicalized under one person
+    alice_matches = [c for c in contribs if "alice" in c["name"].lower()]
+    assert len(alice_matches) == 1
+    alice_summary = alice_matches[0]
+    assert alice_summary["commits_count"] == 2
+    assert alice_summary["email"] == "alice@example.com"
+
+    # Bob's 1 commit
+    bob_matches = [c for c in contribs if "bob" in c["name"].lower()]
+    assert len(bob_matches) == 1
+    bob_summary = bob_matches[0]
+    assert bob_summary["commits_count"] == 1
+    assert bob_summary["commit_percentage"] > 0
+
+    # 4. Verify GitContributorResolver line-range blame
+    resolver = GitContributorResolver(repo)
+
+    # Slicing lines 2..3 (authored by Bob)
+    blamed_bob = resolver.resolve_for_location("core.py", line_start=2, line_end=3)
+    assert len(blamed_bob) >= 1
+    assert blamed_bob[0]["name"] == "Bob Hacker"
+    assert blamed_bob[0]["lines_owned"] == 2
+    assert blamed_bob[0]["ownership_percentage"] == 100.0
+    assert blamed_bob[0]["latest_commit_sha"] is not None
+
+    # Slicing line 1 (authored by Alice)
+    blamed_alice = resolver.resolve_for_location("core.py", line_start=1, line_end=1)
+    assert len(blamed_alice) >= 1
+    assert blamed_alice[0]["name"] == alice_summary["name"]
+    assert blamed_alice[0]["lines_owned"] == 1
+
+    # Whole-file aggregation across all lines in core.py
+    blamed_all = resolver.resolve_for_location("core.py")
+    assert len(blamed_all) == 2
+    names = {b["name"] for b in blamed_all}
+    assert "Bob Hacker" in names
+    assert alice_summary["name"] in names
+
+    # 5. Verify aggregate_for_evidence_list
+    class MockEvidence:
+        def __init__(self, contributors: list[ContributorAttribution]) -> None:
+            self.contributors = contributors
+
+    mock_ev1 = MockEvidence([
+        ContributorAttribution(name="Alice Smith", ownership_percentage=100.0, lines_owned=10)
+    ])
+    mock_ev2 = MockEvidence([
+        ContributorAttribution(name="Bob Hacker", ownership_percentage=100.0, lines_owned=30)
+    ])
+    agg = resolver.aggregate_for_evidence_list([mock_ev1, mock_ev2])
+    assert len(agg) == 2
+    assert agg[0]["name"] == "Bob Hacker"
+    assert agg[0]["ownership_percentage"] == 75.0
+    assert agg[1]["name"] == "Alice Smith"
+    assert agg[1]["ownership_percentage"] == 25.0
+

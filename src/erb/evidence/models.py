@@ -38,6 +38,18 @@ class EvidenceItem(BaseModel):
     reason: str
 
 
+class ContributorAttribution(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    email: str = ""
+    ownership_percentage: float = 100.0
+    lines_owned: int = 0
+    commit_count: int = 1
+    latest_commit_sha: str | None = None
+    latest_commit_date: str | None = None
+
+
 class ResolvedEvidence(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -49,6 +61,7 @@ class ResolvedEvidence(BaseModel):
     role: str | None = None
     excerpt: str | None = None
     is_excerpt: bool = False
+    contributors: list[ContributorAttribution] = Field(default_factory=list)
 
 
 class EvidenceContext(BaseModel):

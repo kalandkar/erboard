@@ -630,10 +630,231 @@ def _ensure_project_docs_json(project_dir: Path, *, refresh_ui: bool = False) ->
     return docs_path
 
 
+def backfill_reports_contributors(
+    project_dir: Path,
+    repo_path: Path | None = None,
+) -> int:
+    """Enrich existing report JSON files with Git contributor attributions without LLM calls."""
+    resolved_project_dir = Path(project_dir)
+    if not resolved_project_dir.is_dir():
+        return 0
+
+    actual_repo: Path | None = None
+    if repo_path is not None and (repo_path / ".git").exists():
+        actual_repo = repo_path.resolve()
+    elif (resolved_project_dir / ".git").exists():
+        actual_repo = resolved_project_dir.resolve()
+    elif (
+        (Path.cwd() / ".git").exists()
+        and sanitize_project_name(Path.cwd().name) == resolved_project_dir.name
+    ):
+        actual_repo = Path.cwd().resolve()
+    else:
+        for jf in resolved_project_dir.glob("*.json"):
+            if jf.name in (
+                "manifest.json",
+                "hiring-signals_manifest.json",
+                "portfolio_manifest.json",
+                "triage_state.json",
+                "docs.json",
+            ):
+                continue
+            try:
+                data = json.loads(jf.read_text(encoding="utf-8"))
+                rep_val = data.get("repository")
+                if rep_val and Path(rep_val).is_dir() and (Path(rep_val) / ".git").exists():
+                    actual_repo = Path(rep_val).resolve()
+                    break
+            except Exception:
+                pass
+        if actual_repo is None and (Path.cwd() / ".git").exists():
+            if sanitize_project_name(Path.cwd().name).lower() in resolved_project_dir.name.lower():
+                actual_repo = Path.cwd().resolve()
+
+    if actual_repo is None or not (actual_repo / ".git").exists():
+        return 0
+
+    from erb.repository.git import GitContributorResolver, collect_repository_contributors
+
+    resolver = GitContributorResolver(actual_repo)
+    repo_contributors = collect_repository_contributors(actual_repo)
+    repo_fallback_contribs = [
+        {
+            "name": c["name"],
+            "email": c.get("email", ""),
+            "ownership_percentage": c.get("commit_percentage", 100.0),
+            "lines_owned": 0,
+            "commit_count": c.get("commits_count", 1),
+            "latest_commit_sha": c.get("latest_commit_sha"),
+            "latest_commit_date": c.get("latest_commit_date"),
+        }
+        for c in repo_contributors
+    ]
+
+    backfilled_count = 0
+    report_files = sorted(
+        list(resolved_project_dir.glob("*_report_*.json"))
+        + list(resolved_project_dir.glob("*_hiring-signals_report_*.json"))
+    )
+
+    for report_file in report_files:
+        try:
+            report_data = json.loads(report_file.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+
+        updated = False
+
+        # 1. Enrich repository_overview
+        if "repository_overview" not in report_data or not isinstance(
+            report_data.get("repository_overview"), dict
+        ):
+            report_data["repository_overview"] = {}
+        if (
+            repo_contributors
+            and report_data["repository_overview"].get("contributors") != repo_contributors
+        ):
+            report_data["repository_overview"]["contributors"] = repo_contributors
+            updated = True
+
+        # Deduplicate lockfiles in repository_overview
+        repo_ov = report_data.get("repository_overview")
+        if (
+            isinstance(repo_ov, dict)
+            and "lockfiles" in repo_ov
+            and isinstance(repo_ov["lockfiles"], list)
+        ):
+            deduped_lfs = list(
+                dict.fromkeys([Path(x).name for x in repo_ov["lockfiles"] if x])
+            )
+            if deduped_lfs != repo_ov["lockfiles"]:
+                repo_ov["lockfiles"] = deduped_lfs
+                if deduped_lfs:
+                    repo_ov["has_lockfile"] = True
+                updated = True
+
+        # 2. Enrich standard findings
+        findings = report_data.get("findings")
+        if isinstance(findings, list):
+            for f in findings:
+                if not isinstance(f, dict):
+                    continue
+                ev_details = f.get("evidence_details")
+                if isinstance(ev_details, list):
+                    for ed in ev_details:
+                        if not isinstance(ed, dict):
+                            continue
+                        loc_p = ed.get("path")
+                        if not loc_p and ed.get("location"):
+                            loc_p = ed.get("location").split(":")[0]
+                        if loc_p:
+                            c_list = resolver.resolve_for_location(
+                                loc_p, ed.get("line_start"), ed.get("line_end")
+                            )
+                            if c_list != ed.get("contributors"):
+                                ed["contributors"] = c_list
+                                updated = True
+
+                agg_contribs = resolver.aggregate_for_evidence_list(f.get("evidence_details", []))
+                if not agg_contribs and f.get("evidence"):
+                    dummy_details = []
+                    for ev in f["evidence"]:
+                        parts = str(ev).split(":")
+                        ev_p = parts[0]
+                        ls, le = None, None
+                        if len(parts) > 1:
+                            rp = parts[1].split("-")
+                            try:
+                                ls = int(rp[0])
+                                le = int(rp[1]) if len(rp) > 1 else ls
+                            except ValueError:
+                                pass
+                        c_list = resolver.resolve_for_location(ev_p, ls, le)
+                        dummy_details.append({"contributors": c_list})
+                    agg_contribs = resolver.aggregate_for_evidence_list(dummy_details)
+
+                if not agg_contribs and repo_fallback_contribs:
+                    agg_contribs = list(repo_fallback_contribs)
+
+                if agg_contribs != f.get("contributors"):
+                    f["contributors"] = agg_contribs
+                    updated = True
+                primary = agg_contribs[0]["name"] if agg_contribs else None
+                if primary != f.get("primary_contributor"):
+                    f["primary_contributor"] = primary
+                    updated = True
+
+        # 3. Enrich hiring signals
+        hiring_signals = report_data.get("hiring_signals")
+        if isinstance(hiring_signals, dict):
+            signals = hiring_signals.get("signals")
+            if isinstance(signals, list):
+                for s in signals:
+                    if not isinstance(s, dict):
+                        continue
+                    ev_details = s.get("evidence_details")
+                    if isinstance(ev_details, list):
+                        for ed in ev_details:
+                            if not isinstance(ed, dict):
+                                continue
+                            loc_p = ed.get("path")
+                            if not loc_p and ed.get("location"):
+                                loc_p = ed.get("location").split(":")[0]
+                            if loc_p:
+                                c_list = resolver.resolve_for_location(
+                                    loc_p, ed.get("line_start"), ed.get("line_end")
+                                )
+                                if c_list != ed.get("contributors"):
+                                    ed["contributors"] = c_list
+                                    updated = True
+
+                    agg_contribs = resolver.aggregate_for_evidence_list(
+                        s.get("evidence_details", [])
+                    )
+                    if not agg_contribs and s.get("evidence"):
+                        dummy_details = []
+                        for ev in s["evidence"]:
+                            parts = str(ev).split(":")
+                            ev_p = parts[0]
+                            ls, le = None, None
+                            if len(parts) > 1:
+                                rp = parts[1].split("-")
+                                try:
+                                    ls = int(rp[0])
+                                    le = int(rp[1]) if len(rp) > 1 else ls
+                                except ValueError:
+                                    pass
+                            c_list = resolver.resolve_for_location(ev_p, ls, le)
+                            dummy_details.append({"contributors": c_list})
+                        agg_contribs = resolver.aggregate_for_evidence_list(dummy_details)
+
+                    if not agg_contribs and repo_fallback_contribs:
+                        agg_contribs = list(repo_fallback_contribs)
+
+                    if agg_contribs != s.get("contributors"):
+                        s["contributors"] = agg_contribs
+                        updated = True
+                    primary = agg_contribs[0]["name"] if agg_contribs else None
+                    if primary != s.get("primary_contributor"):
+                        s["primary_contributor"] = primary
+                        updated = True
+
+        if updated:
+            try:
+                report_file.write_text(json.dumps(report_data, indent=2) + "\n", encoding="utf-8")
+                backfilled_count += 1
+            except Exception:
+                pass
+
+    return backfilled_count
+
+
+
 def refresh_portfolio_dashboard_ui(
     directory: Path,
     project_name: str | None = None,
     project_types: list[str] | None = None,
+    repo_path: Path | None = None,
 ) -> tuple[Path, Path, Path, Path]:
     """Regenerate hiring-signals-report.html, portfolio.css, portfolio.js, docs.json,
     and hiring-signals_manifest.json.
@@ -641,6 +862,7 @@ def refresh_portfolio_dashboard_ui(
     resolved_dir = Path(directory)
     resolved_dir.mkdir(parents=True, exist_ok=True)
     _ensure_project_docs_json(resolved_dir, refresh_ui=True)
+    backfill_reports_contributors(resolved_dir, repo_path=repo_path)
     manifest_data = scan_hiring_signals_reports_dir(
         resolved_dir,
         project_name=project_name,
@@ -683,6 +905,7 @@ def refresh_dashboard_ui(
     directory: Path | str,
     project_name: str | None = None,
     project_types: list[str] | None = None,
+    repo_path: Path | None = None,
 ) -> tuple[Path, Path, Path, Path]:
     """Regenerate report.html, style.css, main.js, docs.json, and manifest.json in directory.
     Also regenerates hiring-signals dashboard assets if hiring-signals reports exist.
@@ -696,6 +919,7 @@ def refresh_dashboard_ui(
         resolved_dir = Path(directory)
     resolved_dir.mkdir(parents=True, exist_ok=True)
     _ensure_project_docs_json(resolved_dir, refresh_ui=True)
+    backfill_reports_contributors(resolved_dir, repo_path=repo_path)
 
     has_std = (
         (resolved_dir / "report.html").is_file()
@@ -980,9 +1204,14 @@ def persist_html_dashboard(
                 ae.model_dump(mode="json") for ae in report.agent_executions
             ]
         if getattr(report, "repository_overview", None) is not None:
-            report_payload["repository_overview"] = report.repository_overview.model_dump(
-                mode="json"
-            )
+            ov_dict = report.repository_overview.model_dump(mode="json")
+            if "lockfiles" in ov_dict and isinstance(ov_dict["lockfiles"], list):
+                ov_dict["lockfiles"] = list(
+                    dict.fromkeys([Path(x).name for x in ov_dict["lockfiles"] if x])
+                )
+                if ov_dict["lockfiles"]:
+                    ov_dict["has_lockfile"] = True
+            report_payload["repository_overview"] = ov_dict
         if getattr(report, "hiring_signals", None) is not None:
             report_payload["hiring_signals"] = report.hiring_signals.model_dump(mode="json")
 
@@ -1123,9 +1352,14 @@ def persist_hiring_signals_dashboard(
         if report.total_usage is not None:
             report_payload["total_usage"] = report.total_usage.model_dump(mode="json")
         if getattr(report, "repository_overview", None) is not None:
-            report_payload["repository_overview"] = report.repository_overview.model_dump(
-                mode="json"
-            )
+            ov_dict = report.repository_overview.model_dump(mode="json")
+            if "lockfiles" in ov_dict and isinstance(ov_dict["lockfiles"], list):
+                ov_dict["lockfiles"] = list(
+                    dict.fromkeys([Path(x).name for x in ov_dict["lockfiles"] if x])
+                )
+                if ov_dict["lockfiles"]:
+                    ov_dict["has_lockfile"] = True
+            report_payload["repository_overview"] = ov_dict
         if getattr(report, "hiring_signals", None) is not None:
             if report.hiring_signals.context_tokens is not None:
                 report_payload["context_tokens"] = report.hiring_signals.context_tokens

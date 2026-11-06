@@ -18,6 +18,7 @@
 
   let activeStatusFilter = "ALL";
   let activeDimensionFilter = "ALL";
+  let activeContributorFilter = "all";
   let searchQuery = "";
   let sortCriteria = "status-strength";
   let activeLens = null; // null | "executive" | "recruiter" | "architect"
@@ -79,6 +80,27 @@
   const dimensionChipsContainer = document.getElementById("dimension-chips-container");
   const dimResetBtn = document.getElementById("dim-reset-btn");
   const dimensionFilterSelect = document.getElementById("dimension-filter");
+  const contributorFilterSelect = document.getElementById("contributor-filter");
+  const contributorFilterContainer = document.getElementById("contributor-filter-container");
+  const contributorDropdownBtn = document.getElementById("contributor-dropdown-btn");
+  const contributorDropdownLabel = document.getElementById("contributor-dropdown-label");
+  const contributorDropdownClearBtn = document.getElementById("contributor-dropdown-clear-btn");
+  const contributorDropdownMenu = document.getElementById("contributor-dropdown-menu");
+  const contributorSearchInput = document.getElementById("contributor-search-input");
+  const contributorSelectAllBtn = document.getElementById("contributor-select-all-btn");
+  const contributorClearBtn = document.getElementById("contributor-clear-btn");
+  const contributorSelectedCount = document.getElementById("contributor-selected-count");
+  const contributorOptionsList = document.getElementById("contributor-options-list");
+  const candidateFootprintBanner = document.getElementById("candidate-footprint-banner");
+
+  // Contributors Modal DOM Elements
+  const contributorsModal = document.getElementById("contributors-modal");
+  const contributorsModalTitle = document.getElementById("contributors-modal-title");
+  const contributorsModalCloseBtn = document.getElementById("contributors-modal-close-btn");
+  const contributorsModalBody = document.getElementById("contributors-modal-body");
+
+  // Multi-select contributor state
+  let selectedContributors = new Set();
 
   const searchInput = document.getElementById("signal-search-input") || document.getElementById("signal-search");
   const activeLensIndicator = document.getElementById("active-lens-indicator");
@@ -513,12 +535,45 @@
         if (sig.report_labels) {
           existing.report_labels = Array.from(new Set([...(existing.report_labels || []), ...sig.report_labels]));
         }
+
+        // Merge contributors
+        const contribMap = new Map();
+        (existing.contributors || []).forEach(c => { if (c && c.name) contribMap.set(c.name, { ...c }); });
+        (sig.contributors || []).forEach(c => {
+          if (c && c.name) {
+            if (contribMap.has(c.name)) {
+              const cur = contribMap.get(c.name);
+              cur.lines_owned = (cur.lines_owned || 0) + (c.lines_owned || 0);
+              cur.commit_count = (cur.commit_count || 1) + (c.commit_count || 1);
+              if (c.latest_commit_date && (!cur.latest_commit_date || c.latest_commit_date > cur.latest_commit_date)) {
+                cur.latest_commit_date = c.latest_commit_date;
+                cur.latest_commit_sha = c.latest_commit_sha;
+              }
+            } else {
+              contribMap.set(c.name, { ...c });
+            }
+          }
+        });
+        const mergedContribs = Array.from(contribMap.values());
+        const totalLines = mergedContribs.reduce((sum, c) => sum + (c.lines_owned || 0), 0);
+        mergedContribs.forEach(c => {
+          c.ownership_percentage = totalLines > 0 ? Math.round(((c.lines_owned || 0) / totalLines) * 1000) / 10 : (c.ownership_percentage || 100.0);
+        });
+        mergedContribs.sort((a, b) => (b.lines_owned || 0) - (a.lines_owned || 0) || (b.ownership_percentage || 0) - (a.ownership_percentage || 0));
+        existing.contributors = mergedContribs;
+        if (mergedContribs.length > 0) {
+          existing.primary_contributor = mergedContribs[0].name;
+        } else if (sig.primary_contributor && !existing.primary_contributor) {
+          existing.primary_contributor = sig.primary_contributor;
+        }
       } else {
         consolidated.push({
           ...sig,
           title: cleanTitle,
           status: status,
           signal_dimension: normDim,
+          contributors: sig.contributors || [],
+          primary_contributor: sig.primary_contributor || (sig.contributors && sig.contributors[0] ? sig.contributors[0].name : null),
           evidence: Array.from(new Set(sig.evidence || [])).slice(0, 6),
           evidence_details: (sig.evidence_details || []).slice(0, 6),
           occurrence_count: sig.occurrence_count || 1,
@@ -658,7 +713,10 @@
       (ro.languages || []).forEach((l) => allLanguages.add(l));
       (ro.frameworks || []).forEach((f) => allFrameworks.add(f));
       (ro.package_managers || []).forEach((p) => allPackageManagers.add(p));
-      (ro.lockfiles || []).forEach((lk) => allLockfiles.add(lk));
+      (ro.lockfiles || []).forEach((lk) => {
+        const basename = String(lk).split("/").pop().trim();
+        if (basename) allLockfiles.add(basename);
+      });
       if (ro.has_lockfile) hasLockfileAny = true;
     });
 
@@ -845,7 +903,7 @@
 
     // 3. PACKAGE MANAGERS & LOCKFILES
     const packageManagers = overview.package_managers && overview.package_managers.length > 0 ? [...overview.package_managers] : [];
-    const lockfiles = overview.lockfiles && overview.lockfiles.length > 0 ? [...overview.lockfiles] : [];
+    const lockfiles = [...new Set((overview.lockfiles || []).map((l) => String(l).split("/").pop().trim()).filter(Boolean))];
     const hasLockfile = overview.has_lockfile === true || lockfiles.length > 0;
 
     // 4. TESTS, CI & GIT
@@ -942,7 +1000,7 @@
     const lockBadge = document.createElement("span");
     if (hasLockfile) {
       lockBadge.className = "badge badge-lockfile verified";
-      const lockList = lockfiles.length > 0 ? lockfiles.map((l) => l.split("/").pop()).join(", ") : "Verified";
+      const lockList = lockfiles.length > 0 ? lockfiles.join(", ") : "Verified";
       lockBadge.textContent = `✓ Lockfile: ${lockList}`;
     } else {
       lockBadge.className = "badge badge-lockfile missing";
@@ -1105,6 +1163,9 @@
     // Update active lens UI styling
     updateLensCardUI();
 
+    // 5.5 Contributor Filter Populator
+    populateContributorFilter(signals, report.repository_overview);
+
     // 6. Dimension Matrix
     renderDimensionMatrix(signals);
 
@@ -1186,6 +1247,485 @@
     });
   }
 
+  // Resolve effective contributors with deterministic fallback to repository overview
+  function getEffectiveContributorsForSignal(sig, report) {
+    if (!sig) return [];
+    if (Array.isArray(sig.contributors) && sig.contributors.length > 0) {
+      return sig.contributors;
+    }
+    if (Array.isArray(sig.evidence_details) && sig.evidence_details.length > 0) {
+      const aggMap = new Map();
+      sig.evidence_details.forEach((ed) => {
+        if (Array.isArray(ed.contributors)) {
+          ed.contributors.forEach((c) => {
+            if (!c || !c.name) return;
+            const existing = aggMap.get(c.name);
+            if (!existing) {
+              aggMap.set(c.name, { ...c });
+            } else {
+              existing.lines_owned = (existing.lines_owned || 0) + (c.lines_owned || 0);
+              existing.commit_count = Math.max(existing.commit_count || 1, c.commit_count || 1);
+              if (c.ownership_percentage) {
+                existing.ownership_percentage = Math.max(existing.ownership_percentage || 0, c.ownership_percentage);
+              }
+            }
+          });
+        }
+      });
+      if (aggMap.size > 0) {
+        return Array.from(aggMap.values());
+      }
+    }
+    if (sig.primary_contributor) {
+      return [{
+        name: sig.primary_contributor,
+        ownership_percentage: 100,
+        commit_count: 1,
+      }];
+    }
+    const r = report || (currentMode === "consolidated" && consolidatedReportData ? consolidatedReportData : activeReportData);
+    const repoContribs = r?.repository_overview?.contributors;
+    if (Array.isArray(repoContribs) && repoContribs.length > 0) {
+      return repoContribs.map((c) => ({
+        name: c.name,
+        email: c.email || "",
+        ownership_percentage: c.commit_percentage ?? 100,
+        commit_count: c.commits_count ?? 1,
+        latest_commit_sha: c.latest_commit_sha || "",
+        latest_commit_date: c.latest_commit_date || "",
+      }));
+    }
+    return [];
+  }
+
+  // Contributor Combobox & Modal UI Helpers
+  function updateContributorComboboxUI() {
+    if (contributorDropdownLabel) {
+      if (selectedContributors.size === 0) {
+        contributorDropdownLabel.textContent = "All Contributors";
+      } else if (selectedContributors.size === 1) {
+        contributorDropdownLabel.textContent = `👤 ${Array.from(selectedContributors)[0]}`;
+      } else {
+        contributorDropdownLabel.textContent = `👤 ${selectedContributors.size} Contributors Selected`;
+      }
+    }
+    if (contributorDropdownClearBtn) {
+      contributorDropdownClearBtn.classList.toggle("hidden", selectedContributors.size === 0);
+    }
+    if (contributorSelectedCount) {
+      contributorSelectedCount.textContent = `${selectedContributors.size} selected`;
+    }
+
+    if (contributorOptionsList) {
+      contributorOptionsList.querySelectorAll(".contributor-checkbox").forEach((cb) => {
+        const name = cb.getAttribute("data-name");
+        cb.checked = selectedContributors.has(name);
+        const optRow = cb.closest(".multiselect-option");
+        if (optRow) {
+          optRow.classList.toggle("selected", selectedContributors.has(name));
+        }
+      });
+    }
+
+    if (contributorFilterSelect) {
+      if (selectedContributors.size === 0) {
+        contributorFilterSelect.value = "all";
+        activeContributorFilter = "all";
+      } else {
+        Array.from(contributorFilterSelect.options).forEach((opt) => {
+          opt.selected = selectedContributors.has(opt.value);
+        });
+        activeContributorFilter = Array.from(selectedContributors)[0];
+      }
+    }
+  }
+
+  function selectSingleContributor(name) {
+    selectedContributors.clear();
+    if (name && name !== "all") {
+      selectedContributors.add(name);
+      activeContributorFilter = name;
+    } else {
+      activeContributorFilter = "all";
+    }
+    updateContributorComboboxUI();
+    renderActiveView();
+  }
+
+  function openContributorsModal(title, contributors) {
+    if (!contributorsModal) return;
+    if (contributorsModalTitle) contributorsModalTitle.textContent = title || "Contributors worked in this signal";
+    if (contributorsModalBody) {
+      contributorsModalBody.innerHTML = "";
+      (contributors || []).forEach((c, index) => {
+        const item = document.createElement("div");
+        item.className = "contributor-modal-item";
+
+        const pct = c.ownership_percentage !== undefined 
+          ? Number(c.ownership_percentage).toFixed(1).replace(/\.0$/, "") 
+          : "100";
+        const linesOwned = Number(c.lines_owned || 0);
+        const commitCount = Number(c.commit_count || c.commits_count || 1);
+        const latestSha = c.latest_commit_sha ? String(c.latest_commit_sha).slice(0, 7) : null;
+        const latestDate = c.latest_commit_date ? String(c.latest_commit_date).slice(0, 10) : null;
+        const email = c.email || "";
+        const name = c.name || "Unknown";
+
+        item.innerHTML = `
+          <div class="contributor-modal-top">
+            <div class="contributor-modal-name">${index + 1}. ${escapeHtml(name)}</div>
+            <div class="contributor-modal-pct">Contributed: ${pct}%</div>
+            <div class="contributor-modal-provenance">
+              ${linesOwned > 0 ? `<span class="prov-item" title="Blamed lines in evidence">${linesOwned} ${linesOwned === 1 ? 'line' : 'lines'}</span><span class="prov-sep"> • </span>` : ''}
+              <span class="prov-item" title="Commits touching this evidence">${commitCount} ${commitCount === 1 ? 'commit' : 'commits'}</span>
+              ${latestSha ? `<span class="prov-sep"> • </span><span class="prov-item prov-sha" title="Latest commit${latestDate ? ' on ' + escapeHtml(latestDate) : ''}">Latest: <code>${escapeHtml(latestSha)}</code>${latestDate ? ` (${escapeHtml(latestDate)})` : ''}</span>` : ''}
+            </div>
+          </div>
+          <div class="contributor-modal-bottom">
+            <span class="contributor-email-label">Email:</span>
+            <button type="button" class="contributor-email-box" data-email="${escapeHtml(email)}" title="Click to copy email">
+              <span class="email-text">${escapeHtml(email || "Not available in git log")}</span>
+            </button>
+            <button type="button" class="contributor-modal-filter-btn" data-contributor="${escapeHtml(c.name || '')}" title="Filter by ${escapeHtml(c.name || '')}">
+              Filter
+            </button>
+          </div>
+        `;
+
+        const emailBtn = item.querySelector(".contributor-email-box");
+        if (emailBtn && email) {
+          emailBtn.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            try {
+              await navigator.clipboard.writeText(email);
+              emailBtn.classList.add("contributor-email-copied");
+              const span = emailBtn.querySelector(".email-text");
+              if (span) span.textContent = "✓ Copied!";
+              setTimeout(() => {
+                emailBtn.classList.remove("contributor-email-copied");
+                if (span) span.textContent = email;
+              }, 1500);
+            } catch (err) {
+              console.error("Failed to copy email", err);
+            }
+          });
+        }
+
+        const filterBtn = item.querySelector(".contributor-modal-filter-btn");
+        if (filterBtn) {
+          filterBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (c.name) {
+              selectSingleContributor(c.name);
+            }
+            closeContributorsModal();
+          });
+        }
+
+        contributorsModalBody.appendChild(item);
+      });
+    }
+    contributorsModal.classList.remove("hidden");
+  }
+
+  function closeContributorsModal() {
+    if (contributorsModal) contributorsModal.classList.add("hidden");
+  }
+
+  function populateContributorFilter(signals, repoOverview) {
+    if (!contributorFilterSelect) return;
+    const previous = activeContributorFilter || contributorFilterSelect.value;
+    contributorFilterSelect.innerHTML = '<option value="all">All Contributors</option>';
+
+    if (contributorOptionsList) {
+      contributorOptionsList.innerHTML = "";
+    }
+
+    const commitShares = {};
+    if (repoOverview && Array.isArray(repoOverview.contributors)) {
+      repoOverview.contributors.forEach((c) => {
+        if (c.name) {
+          commitShares[c.name] = {
+            commit_percentage: c.commit_percentage,
+            commits_count: c.commits_count,
+            email: c.email || "",
+          };
+        }
+      });
+    }
+
+    const contribCounts = {};
+    (signals || []).forEach((sig) => {
+      const eff = getEffectiveContributorsForSignal(sig, activeReportData);
+      const seenForSig = new Set();
+      eff.forEach((c) => {
+        if (c && c.name) seenForSig.add(c.name);
+      });
+      seenForSig.forEach((name) => {
+        contribCounts[name] = (contribCounts[name] || 0) + 1;
+      });
+    });
+
+    Object.keys(commitShares).forEach((name) => {
+      if (contribCounts[name] === undefined) {
+        contribCounts[name] = 0;
+      }
+    });
+
+    const contribNames = Object.keys(contribCounts);
+    contribNames.sort((a, b) => {
+      const cntA = contribCounts[a];
+      const cntB = contribCounts[b];
+      if (cntB !== cntA) return cntB - cntA;
+      const shareA = (commitShares[a] && commitShares[a].commits_count) || 0;
+      const shareB = (commitShares[b] && commitShares[b].commits_count) || 0;
+      if (shareB !== shareA) return shareB - shareA;
+      return a.localeCompare(b);
+    });
+
+    contribNames.forEach((name) => {
+      const count = contribCounts[name];
+      const share = commitShares[name];
+      let shareStr = "";
+      if (share && share.commit_percentage !== undefined && share.commit_percentage > 0) {
+        shareStr = ` • ${share.commit_percentage}% repo`;
+      }
+      const label = `${name} (${count} signal${count === 1 ? '' : 's'}${shareStr})`;
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = label;
+      contributorFilterSelect.appendChild(opt);
+
+      // Multi-select combobox row
+      if (contributorOptionsList) {
+        const optionRow = document.createElement("div");
+        optionRow.className = "multiselect-option";
+        optionRow.setAttribute("data-name", name);
+        if (selectedContributors.has(name)) {
+          optionRow.classList.add("selected");
+        }
+
+        const leftDiv = document.createElement("div");
+        leftDiv.className = "multiselect-option-left";
+
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "multiselect-option-checkbox contributor-checkbox";
+        cb.setAttribute("data-name", name);
+        cb.checked = selectedContributors.has(name);
+
+        const textDiv = document.createElement("div");
+        textDiv.className = "multiselect-option-text";
+
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "multiselect-option-name";
+        nameSpan.textContent = name;
+        textDiv.appendChild(nameSpan);
+
+        if (share && share.email) {
+          const emailSpan = document.createElement("span");
+          emailSpan.className = "multiselect-option-email";
+          emailSpan.textContent = `<${share.email}>`;
+          textDiv.appendChild(emailSpan);
+        }
+
+        leftDiv.appendChild(cb);
+        leftDiv.appendChild(textDiv);
+
+        const badgeSpan = document.createElement("span");
+        badgeSpan.className = "multiselect-option-badge";
+        badgeSpan.textContent = `${count} signal${count === 1 ? '' : 's'}${shareStr}`;
+
+        optionRow.appendChild(leftDiv);
+        optionRow.appendChild(badgeSpan);
+
+        optionRow.addEventListener("click", (e) => {
+          if (e.target !== cb) {
+            cb.checked = !cb.checked;
+          }
+          if (cb.checked) {
+            selectedContributors.add(name);
+          } else {
+            selectedContributors.delete(name);
+          }
+          updateContributorComboboxUI();
+          renderActiveView();
+        });
+
+        cb.addEventListener("change", (e) => {
+          e.stopPropagation();
+          if (cb.checked) {
+            selectedContributors.add(name);
+          } else {
+            selectedContributors.delete(name);
+          }
+          updateContributorComboboxUI();
+          renderActiveView();
+        });
+
+        contributorOptionsList.appendChild(optionRow);
+      }
+    });
+
+    if (previous && Array.from(contributorFilterSelect.options).some((o) => o.value === previous)) {
+      contributorFilterSelect.value = previous;
+      activeContributorFilter = previous;
+    } else if (selectedContributors.size === 0) {
+      contributorFilterSelect.value = "all";
+      activeContributorFilter = "all";
+    }
+    updateContributorComboboxUI();
+  }
+
+  function renderCandidateFootprintBanner(signals, selectedContributor, filteredSignals) {
+    if (!candidateFootprintBanner) return;
+    if (!selectedContributor || selectedContributor === "all") {
+      candidateFootprintBanner.classList.add("hidden");
+      candidateFootprintBanner.innerHTML = "";
+      return;
+    }
+
+    const report = currentMode === "consolidated" && consolidatedReportData ? consolidatedReportData : activeReportData;
+    const overview = report ? report.repository_overview : null;
+    let contribMeta = null;
+    if (overview && Array.isArray(overview.contributors)) {
+      contribMeta = overview.contributors.find(
+        (c) => c.name && c.name.toLowerCase() === selectedContributor.toLowerCase()
+      );
+    }
+
+    const candSignals = filteredSignals || [];
+    const demCount = candSignals.filter((s) => (s.status || "").toLowerCase() === "demonstrated").length;
+    const potCount = candSignals.filter((s) => (s.status || "").toLowerCase() === "potential").length;
+    const gapCount = candSignals.filter((s) => (s.status || "").toLowerCase() === "gap").length;
+    const unkCount = candSignals.filter((s) => (s.status || "").toLowerCase() === "unknown").length;
+
+    // Dimensions where candidate has demonstrated strengths
+    const demonstratedDims = Array.from(
+      new Set(
+        candSignals
+          .filter((s) => (s.status || "").toLowerCase() === "demonstrated")
+          .map((s) => s.signal_dimension || "Engineering Craft")
+      )
+    );
+
+    let emailHtml = "";
+    if (contribMeta && contribMeta.email) {
+      emailHtml = `<span class="candidate-email font-mono">&lt;${escapeHtml(contribMeta.email)}&gt;</span>`;
+    }
+
+    let statsHtml = "";
+    if (contribMeta) {
+      const commitPct = contribMeta.commit_percentage !== undefined ? `${contribMeta.commit_percentage}%` : "—";
+      const commitsCnt = contribMeta.commits_count !== undefined ? contribMeta.commits_count : "—";
+      const filesCnt = contribMeta.files_touched_count !== undefined ? contribMeta.files_touched_count : "—";
+      let dateRangeStr = "";
+      if (contribMeta.first_commit_date || contribMeta.latest_commit_date) {
+        const d1 = contribMeta.first_commit_date ? contribMeta.first_commit_date.split("T")[0] : "";
+        const d2 = contribMeta.latest_commit_date ? contribMeta.latest_commit_date.split("T")[0] : "";
+        dateRangeStr = d1 && d2 ? (d1 === d2 ? d1 : `${d1} to ${d2}`) : (d1 || d2);
+      }
+
+      statsHtml = `
+        <div class="candidate-stats-grid">
+          <div class="cand-stat-item">
+            <span class="cand-stat-label">Commit Share</span>
+            <span class="cand-stat-value">${commitPct} <small class="text-muted">(${commitsCnt} commits)</small></span>
+          </div>
+          <div class="cand-stat-item">
+            <span class="cand-stat-label">Files Authored</span>
+            <span class="cand-stat-value">${filesCnt} files</span>
+          </div>
+          ${dateRangeStr ? `
+            <div class="cand-stat-item">
+              <span class="cand-stat-label">Active Period</span>
+              <span class="cand-stat-value">${escapeHtml(dateRangeStr)}</span>
+            </div>
+          ` : ""}
+          ${contribMeta.latest_commit_sha ? `
+            <div class="cand-stat-item">
+              <span class="cand-stat-label">Latest Commit</span>
+              <span class="cand-stat-value font-mono">${escapeHtml(contribMeta.latest_commit_sha)}</span>
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    let dimBadgesHtml = "";
+    if (demonstratedDims.length > 0) {
+      dimBadgesHtml = `
+        <div class="candidate-dims-row">
+          <span class="candidate-dims-label">Demonstrated Dimensions:</span>
+          <div class="candidate-dims-chips">
+            ${demonstratedDims.map((d) => `<span class="cand-dim-badge">${escapeHtml(d)}</span>`).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    candidateFootprintBanner.innerHTML = `
+      <div class="candidate-footprint-card">
+        <div class="candidate-footprint-header">
+          <div class="candidate-identity">
+            <span class="candidate-avatar">👤</span>
+            <div class="candidate-title-block">
+              <div class="candidate-name-row">
+                <h4 class="candidate-name">${escapeHtml(selectedContributor)}</h4>
+                ${emailHtml}
+                <span class="candidate-signal-count-badge">${candSignals.length} Attributed Signal${candSignals.length === 1 ? "" : "s"}</span>
+              </div>
+              <p class="candidate-subtitle">Candidate Contribution &amp; Observable Hiring Footprint</p>
+            </div>
+          </div>
+          <button type="button" id="clear-candidate-filter-btn" class="reset-candidate-btn" title="Clear Candidate Filter">
+            ✕ Clear Filter
+          </button>
+        </div>
+
+        ${statsHtml}
+
+        <div class="candidate-kpi-row">
+          <div class="cand-kpi cand-kpi-dem">
+            <span class="cand-kpi-icon">✓</span>
+            <span class="cand-kpi-count">${demCount}</span>
+            <span class="cand-kpi-label">Demonstrated</span>
+          </div>
+          <div class="cand-kpi cand-kpi-pot">
+            <span class="cand-kpi-icon">◈</span>
+            <span class="cand-kpi-count">${potCount}</span>
+            <span class="cand-kpi-label">Potential</span>
+          </div>
+          <div class="cand-kpi cand-kpi-gap">
+            <span class="cand-kpi-icon">!</span>
+            <span class="cand-kpi-count">${gapCount}</span>
+            <span class="cand-kpi-label">Gaps</span>
+          </div>
+          <div class="cand-kpi cand-kpi-unk">
+            <span class="cand-kpi-icon">?</span>
+            <span class="cand-kpi-count">${unkCount}</span>
+            <span class="cand-kpi-label">Unverified</span>
+          </div>
+        </div>
+
+        ${dimBadgesHtml}
+      </div>
+    `;
+
+    const clearBtn = document.getElementById("clear-candidate-filter-btn");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        selectedContributors.clear();
+        if (contributorFilterSelect) contributorFilterSelect.value = "all";
+        activeContributorFilter = "all";
+        updateContributorComboboxUI();
+        renderActiveView();
+      });
+    }
+
+    candidateFootprintBanner.classList.remove("hidden");
+  }
+
   function renderSignalsList(signals, isConsolidated) {
     if (!signalsContainer) return;
 
@@ -1241,15 +1781,30 @@
         if (!architectDims.has(sig.signal_dimension)) return false;
       }
 
+      // 3.5 Contributor Filter
+      if (selectedContributors.size > 0) {
+        const eff = getEffectiveContributorsForSignal(sig, activeReportData);
+        const matchesList = eff.some((c) => c && c.name && selectedContributors.has(c.name));
+        if (!matchesList) return false;
+      } else if (activeContributorFilter && activeContributorFilter !== "all") {
+        const cand = activeContributorFilter.toLowerCase();
+        const eff = getEffectiveContributorsForSignal(sig, activeReportData);
+        const matchesList = eff.some((c) => c && c.name && c.name.toLowerCase() === cand);
+        if (!matchesList) return false;
+      }
+
       // 4. Search Query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
+        const eff = getEffectiveContributorsForSignal(sig, activeReportData);
         const text = [
           sig.title,
           sig.summary,
           sig.hiring_relevance,
           sig.recommendation,
           sig.signal_dimension,
+          sig.primary_contributor || "",
+          ...(eff.map((c) => `${c.name} ${c.email || ""}`)),
           ...(sig.evidence || []),
           ...((sig.evidence_details || []).map((d) => d.excerpt || "")),
         ]
@@ -1308,6 +1863,17 @@
       return 0;
     });
 
+    // Render Candidate Footprint Banner if a contributor is selected
+    let effSelectedCand = "all";
+    if (selectedContributors.size === 1) {
+      effSelectedCand = Array.from(selectedContributors)[0];
+    } else if (selectedContributors.size > 1) {
+      effSelectedCand = Array.from(selectedContributors).join(", ");
+    } else if (activeContributorFilter && activeContributorFilter !== "all") {
+      effSelectedCand = activeContributorFilter;
+    }
+    renderCandidateFootprintBanner(signals, effSelectedCand, filtered);
+
     if (filtered.length === 0) {
       signalsContainer.innerHTML = "";
       emptyState.classList.remove("hidden");
@@ -1336,6 +1902,29 @@
           !e.target.closest("summary")
         ) {
           card.classList.toggle("expanded-card");
+        }
+      });
+    });
+
+    // Attach click listeners on contributor buttons and name links
+    signalsContainer.querySelectorAll(".contributor-label-btn, .contributor-more-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const sigTitle = btn.getAttribute("data-sig-title");
+        const sig = (signals || []).find((s) => s.title.replace(/^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*/i, "").trim() === sigTitle);
+        if (sig) {
+          const eff = getEffectiveContributorsForSignal(sig, activeReportData);
+          openContributorsModal("Contributors worked in this signal", eff);
+        }
+      });
+    });
+
+    signalsContainer.querySelectorAll(".contributor-pill, .contributor-name-link").forEach((link) => {
+      link.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const candName = link.getAttribute("data-contributor");
+        if (candName) {
+          selectSingleContributor(candName);
         }
       });
     });
@@ -1383,6 +1972,45 @@
       .map((loc) => `<span class="evidence-badge">${escapeHtml(loc)}</span>`)
       .join("");
 
+    const effContribs = getEffectiveContributorsForSignal(sig, activeReportData);
+    let contribRowHtml = "";
+    if (effContribs && effContribs.length > 0) {
+      const isSingle = effContribs.length === 1;
+      const primary = effContribs[0];
+      if (isSingle) {
+        contribRowHtml = `
+          <div class="finding-contributor-row">
+            <button type="button" class="contributor-label-btn" data-sig-title="${escapeHtml(cleanTitle)}" title="View contributor details">
+              Contributor
+            </button>
+            <div class="contributor-names-inline">
+              <button type="button" class="contributor-name-link" data-contributor="${escapeHtml(primary.name)}" title="Click to filter signals by ${escapeHtml(primary.name)} (${primary.ownership_percentage ?? 100}%)">
+                ${escapeHtml(primary.name)}
+              </button>
+            </div>
+          </div>
+        `;
+      } else {
+        const moreCount = effContribs.length - 1;
+        contribRowHtml = `
+          <div class="finding-contributor-row">
+            <button type="button" class="contributor-label-btn" data-sig-title="${escapeHtml(cleanTitle)}" title="View all ${effContribs.length} contributors">
+              Contributors
+            </button>
+            <div class="contributor-names-inline">
+              <button type="button" class="contributor-name-link" data-contributor="${escapeHtml(primary.name)}" title="Click to filter signals by ${escapeHtml(primary.name)} (${primary.ownership_percentage ?? 100}%)">
+                ${escapeHtml(primary.name)}
+              </button>
+              <span class="contributor-separator">,</span>
+              <button type="button" class="contributor-more-btn" data-sig-title="${escapeHtml(cleanTitle)}" title="Click to view all ${effContribs.length} contributors">
+                ${moreCount}+
+              </button>
+            </div>
+          </div>
+        `;
+      }
+    }
+
     // Collapsible Code Snippets if evidence_details present
     let detailsHtml = "";
     if (sig.evidence_details && sig.evidence_details.length > 0) {
@@ -1392,8 +2020,8 @@
           const locStr = d.location || d.path || "Repository Code";
           return `
             <div class="evidence-code-item" style="margin-bottom: 0.5rem;">
-              <div class="evidence-file-header" style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); margin-bottom: 0.25rem;">
-                ${escapeHtml(locStr)}
+              <div class="evidence-file-header" style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); margin-bottom: 0.25rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
+                <span>${escapeHtml(locStr)}</span>
               </div>
               <pre class="evidence-snippet">${escapeHtml(d.excerpt)}</pre>
             </div>
@@ -1425,6 +2053,7 @@
               <span class="confidence-pill">${confPct}% confidence</span>
               ${verifiedBadge}
             </div>
+            ${contribRowHtml}
             <h3 class="signal-title">${escapeHtml(cleanTitle)}</h3>
           </div>
         </div>
@@ -1528,6 +2157,111 @@
         renderActiveView();
       });
     }
+
+    // 6.5 Contributor dropdown & Combobox Events
+    if (contributorDropdownBtn) {
+      contributorDropdownBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!contributorDropdownMenu) return;
+        const isHidden = contributorDropdownMenu.classList.toggle("hidden");
+        contributorDropdownBtn.setAttribute("aria-expanded", isHidden ? "false" : "true");
+        if (!isHidden && contributorSearchInput) {
+          contributorSearchInput.focus();
+        }
+      });
+    }
+
+    document.addEventListener("click", (e) => {
+      if (contributorFilterContainer && !contributorFilterContainer.contains(e.target)) {
+        if (contributorDropdownMenu && !contributorDropdownMenu.classList.contains("hidden")) {
+          contributorDropdownMenu.classList.add("hidden");
+          if (contributorDropdownBtn) contributorDropdownBtn.setAttribute("aria-expanded", "false");
+        }
+      }
+    });
+
+    if (contributorSearchInput) {
+      contributorSearchInput.addEventListener("input", (e) => {
+        const q = (e.target.value || "").toLowerCase().trim();
+        if (!contributorOptionsList) return;
+        contributorOptionsList.querySelectorAll(".multiselect-option").forEach((opt) => {
+          const name = (opt.getAttribute("data-name") || "").toLowerCase();
+          const text = opt.textContent.toLowerCase();
+          opt.style.display = (!q || name.includes(q) || text.includes(q)) ? "" : "none";
+        });
+      });
+    }
+
+    if (contributorSelectAllBtn) {
+      contributorSelectAllBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!contributorOptionsList) return;
+        contributorOptionsList.querySelectorAll(".multiselect-option").forEach((opt) => {
+          if (opt.style.display !== "none") {
+            const name = opt.getAttribute("data-name");
+            if (name) selectedContributors.add(name);
+          }
+        });
+        updateContributorComboboxUI();
+        renderActiveView();
+      });
+    }
+
+    const handleClearContributors = (e) => {
+      if (e) e.stopPropagation();
+      selectedContributors.clear();
+      if (contributorFilterSelect) contributorFilterSelect.value = "all";
+      activeContributorFilter = "all";
+      if (contributorSearchInput) {
+        contributorSearchInput.value = "";
+        if (contributorOptionsList) {
+          contributorOptionsList.querySelectorAll(".multiselect-option").forEach((opt) => opt.style.display = "");
+        }
+      }
+      if (contributorDropdownMenu && !contributorDropdownMenu.classList.contains("hidden")) {
+        contributorDropdownMenu.classList.add("hidden");
+        if (contributorDropdownBtn) contributorDropdownBtn.setAttribute("aria-expanded", "false");
+      }
+      updateContributorComboboxUI();
+      renderActiveView();
+    };
+
+    if (contributorClearBtn) contributorClearBtn.addEventListener("click", handleClearContributors);
+    if (contributorDropdownClearBtn) contributorDropdownClearBtn.addEventListener("click", handleClearContributors);
+
+    if (contributorFilterSelect) {
+      contributorFilterSelect.addEventListener("change", (e) => {
+        activeContributorFilter = e.target.value;
+        if (e.target.value === "all") {
+          selectedContributors.clear();
+        } else {
+          selectedContributors.clear();
+          Array.from(contributorFilterSelect.selectedOptions).forEach((opt) => {
+            if (opt.value && opt.value !== "all") selectedContributors.add(opt.value);
+          });
+        }
+        updateContributorComboboxUI();
+        renderActiveView();
+      });
+    }
+
+    // Contributors Modal Events
+    if (contributorsModalCloseBtn) contributorsModalCloseBtn.addEventListener("click", closeContributorsModal);
+    if (contributorsModal) {
+      contributorsModal.addEventListener("click", (e) => {
+        if (e.target === contributorsModal) closeContributorsModal();
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        closeContributorsModal();
+        if (contributorDropdownMenu && !contributorDropdownMenu.classList.contains("hidden")) {
+          contributorDropdownMenu.classList.add("hidden");
+          if (contributorDropdownBtn) contributorDropdownBtn.setAttribute("aria-expanded", "false");
+        }
+      }
+    });
 
     // 7. Search Input
     if (searchInput) {
@@ -1859,11 +2593,57 @@
     const signals = ph.signals || [];
     const isConsolidated = currentMode === "consolidated";
 
+    const isCandidateFiltered = activeContributorFilter && activeContributorFilter !== "all";
+    let targetSignals = signals;
+    if (isCandidateFiltered) {
+      const cand = activeContributorFilter.toLowerCase();
+      targetSignals = signals.filter((sig) => {
+        const eff = getEffectiveContributorsForSignal(sig, report);
+        return eff.some((c) => c.name && c.name.toLowerCase() === cand);
+      });
+    }
+
     const lines = [];
     lines.push(`# Portfolio & Hiring Signals Assessment: ${report.repository || "Repository"}`);
     lines.push(`**Evaluation Mode:** ${isConsolidated ? "Consolidated Multi-Report Synthesis" : "Individual Evaluation"}`);
     lines.push(`**Generated:** ${report.generated_at || new Date().toISOString()}`);
+    if (isCandidateFiltered) {
+      lines.push(`**Filtered Candidate:** ${activeContributorFilter}`);
+    }
     lines.push("");
+
+    if (isCandidateFiltered) {
+      lines.push(`## Candidate Footprint: ${activeContributorFilter}`);
+      const ov = report.repository_overview || {};
+      let contribMeta = null;
+      if (ov && Array.isArray(ov.contributors)) {
+        contribMeta = ov.contributors.find((c) => c.name && c.name.toLowerCase() === activeContributorFilter.toLowerCase());
+      }
+      if (contribMeta) {
+        if (contribMeta.email) lines.push(`- **Candidate Email:** ${contribMeta.email}`);
+        if (contribMeta.commit_percentage !== undefined) lines.push(`- **Commit Share:** ${contribMeta.commit_percentage}% (${contribMeta.commits_count} commits)`);
+        if (contribMeta.files_touched_count !== undefined) lines.push(`- **Files Authored:** ${contribMeta.files_touched_count} files`);
+        if (contribMeta.first_commit_date || contribMeta.latest_commit_date) {
+          lines.push(`- **Active Range:** ${contribMeta.first_commit_date || ""} to ${contribMeta.latest_commit_date || ""}`);
+        }
+      }
+      const demCount = countStatus(targetSignals, "demonstrated");
+      const potCount = countStatus(targetSignals, "potential");
+      const gapCount = countStatus(targetSignals, "gap");
+      const unkCount = countStatus(targetSignals, "unknown");
+      lines.push(`- **Attributed Signal Breakdown:** ${demCount} Demonstrated · ${potCount} Potential · ${gapCount} Gaps · ${unkCount} Unverified`);
+      const demDims = Array.from(
+        new Set(
+          targetSignals
+            .filter((s) => (s.status || "").toLowerCase() === "demonstrated")
+            .map((s) => s.signal_dimension || "Engineering Craft")
+        )
+      );
+      if (demDims.length > 0) {
+        lines.push(`- **Demonstrated Dimensions:** ${demDims.join(", ")}`);
+      }
+      lines.push("");
+    }
 
     lines.push("## Summary Scorecard");
     lines.push(`- **✓ Demonstrated Strengths:** ${ph.demonstrated_count || countStatus(signals, "demonstrated")}`);
@@ -1881,9 +2661,9 @@
     const fws = ov.frameworks && ov.frameworks.length > 0 ? ov.frameworks : ["Standard Library / Native"];
     lines.push(`- **Frameworks & Libraries:** ${fws.join(", ")}`);
     const pkgs = ov.package_managers && ov.package_managers.length > 0 ? ov.package_managers.join(", ") : "None detected";
-    const lockfiles = ov.lockfiles || [];
+    const lockfiles = [...new Set((ov.lockfiles || []).map((l) => String(l).split("/").pop().trim()).filter(Boolean))];
     const lockDesc = (ov.has_lockfile || lockfiles.length > 0)
-      ? `✓ Verified (${lockfiles.length > 0 ? lockfiles.map((l) => l.split("/").pop()).join(", ") : "present"})`
+      ? `✓ Verified (${lockfiles.length > 0 ? lockfiles.join(", ") : "present"})`
       : "! No Lockfile";
     lines.push(`- **Supply Chain:** ${pkgs} · ${lockDesc}`);
     const branch = ov.git_branch || "main";
@@ -1917,13 +2697,20 @@
     lines.push("");
 
     lines.push("## Identified Signals");
-    signals.forEach((sig, idx) => {
+    targetSignals.forEach((sig, idx) => {
       const st = (sig.status || "demonstrated").toUpperCase();
       const cleanTitle = sig.title.replace(/^\[.*?\]\s*/i, "").trim();
       lines.push(`### ${idx + 1}. [${st}] ${cleanTitle} (${sig.signal_dimension || "Engineering Craft"})`);
       lines.push(`- **Confidence:** ${Math.round((sig.confidence || 1.0) * 100)}%`);
       if (isConsolidated && sig.occurrence_count) {
         lines.push(`- **Verification:** Observed in ${sig.occurrence_count} / ${sig.total_reports_count} reports`);
+      }
+      const eff = getEffectiveContributorsForSignal(sig, report);
+      if (eff.length > 0) {
+        const c0 = eff[0];
+        const pct = c0.ownership_percentage !== undefined ? ` (${c0.ownership_percentage}%)` : "";
+        const sha = c0.latest_commit_sha ? ` [commit ${c0.latest_commit_sha}]` : "";
+        lines.push(`- **Attributed Contributor:** ${c0.name}${pct}${sha}`);
       }
       lines.push(`- **What It Demonstrates:** ${sig.summary || cleanTitle}`);
       lines.push(`- **Hiring Relevance:** ${sig.hiring_relevance || "Provides observable engineering evidence."}`);
@@ -2061,14 +2848,8 @@
     }
 
     if (doc.how_to_use_tip) {
-      html += `
-        <div class="doc-tip-banner">
-          <div class="doc-tip-icon">💡</div>
-          <div class="doc-tip-content">
-            <span class="doc-tip-label">Pro Tip:</span> ${escapeHtml(doc.how_to_use_tip)}
-          </div>
-        </div>
-      `;
+      const tipText = String(doc.how_to_use_tip).trim();
+      html += `<div class="doc-tip-banner doc-pro-tip"><div class="doc-tip-icon">💡</div><div class="doc-tip-content"><span class="doc-tip-label font-bold">PRO TIP:</span> ${escapeHtml(tipText)}</div></div>`;
     }
 
     modalBody.innerHTML = html;

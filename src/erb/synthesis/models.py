@@ -12,7 +12,7 @@ from erb.core.findings import (
     FindingSeverity,
     derive_priority,
 )
-from erb.evidence.models import ResolvedEvidence
+from erb.evidence.models import ContributorAttribution, ResolvedEvidence
 from erb.llm.models import LLMUsage
 
 
@@ -31,6 +31,8 @@ class SourceFinding(BaseModel):
     evidence_ids: list[str] = Field(default_factory=list)
     evidence: list[str] = Field(default_factory=list)
     evidence_details: list[ResolvedEvidence] = Field(default_factory=list)
+    contributors: list[ContributorAttribution] = Field(default_factory=list)
+    primary_contributor: str | None = None
 
     @property
     def priority(self) -> FindingPriority:
@@ -75,6 +77,10 @@ class SynthesizedFinding(BaseModel):
     evidence_ids: list[str] = Field(default_factory=list)
     evidence: list[str] = Field(default_factory=list)
     evidence_details: list[ResolvedEvidence] = Field(default_factory=list)
+    contributors: list[ContributorAttribution] = Field(default_factory=list)
+    primary_contributor: str | None = None
+    contributors: list[ContributorAttribution] = Field(default_factory=list)
+    primary_contributor: str | None = None
     source_agents: list[str] = Field(default_factory=list)
     corroboration_count: int = 1
     matched_themes: list[str] = Field(default_factory=list)

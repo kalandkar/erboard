@@ -43,3 +43,16 @@ def detect_dependency_manifests(
             package_managers.add(package_manager)
 
     return sorted(manifests), sorted(package_managers)
+
+
+def deduplicate_lockfile_names(lockfiles: list[str]) -> list[str]:
+    """Deduplicate lockfile names deterministically while preserving order."""
+    seen: set[str] = set()
+    result: list[str] = []
+    for lf in lockfiles:
+        name = Path(lf).name if lf else ""
+        if name and name not in seen:
+            seen.add(name)
+            result.append(name)
+    return result
+

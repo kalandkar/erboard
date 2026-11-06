@@ -546,18 +546,6 @@
       </p>
     </section>
 
-    <!-- Cross-Cutting Architectural Themes -->
-    <section id="themes-section" class="space-y-4">
-      <div class="flex items-center gap-2">
-        <h2 class="text-lg font-bold text-slate-900 dark:text-slate-100">Cross-Cutting Architectural Themes</h2>
-        <button type="button" class="section-info-btn" data-doc-key="architectural_themes"
-          aria-label="About this section" title="What is this section?">i</button>
-      </div>
-      <div id="themes-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <!-- Rendered dynamically -->
-      </div>
-    </section>
-
     <!-- Engineering Discipline Coverage & Health Scorecard -->
     <section id="discipline-scorecard-section" class="discipline-scorecard-section space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -625,26 +613,29 @@
             class="filter-input w-full">
         </div>
 
-        <div class="view-switcher-wrapper inline-flex items-center gap-2.5 shrink-0">
+        <div class="view-switcher-wrapper flex items-center gap-2.5 flex-wrap">
           <span class="view-switcher-label">Filter By:</span>
           <div id="view-mode-switcher" class="view-mode-switcher no-print">
-            <button type="button" data-view-mode="card" class="view-mode-btn active" title="Detailed Cards View">
+            <button type="button" data-view="card" data-view-mode="card" class="view-mode-btn active" title="Detailed Cards View">
               Cards
             </button>
-            <button type="button" data-view-mode="file" class="view-mode-btn" title="Group Findings by File">
+            <button type="button" data-view="file" data-view-mode="file" class="view-mode-btn" title="Group Findings by File">
               By File
             </button>
-            <button type="button" data-view-mode="table" class="view-mode-btn" title="Compact Table View">
+            <button type="button" data-view="table" data-view-mode="table" class="view-mode-btn" title="Compact Table View">
               Table
+            </button>
+            <button type="button" data-view="contributor" data-view-mode="contributor" class="view-mode-btn" title="Group findings by responsible Git contributor">
+              By Contributor
             </button>
           </div>
         </div>
       </div>
 
-      <!-- 3. Filter Toolbar Row 2 (All 5 Filter & Sort Dropdowns on One Horizontal Line) -->
-      <div class="findings-toolbar-row2 filter-bar no-print flex items-center gap-2.5 flex-wrap lg:flex-nowrap">
+      <!-- 2. Filter Facets Row (4 Core Facet Dropdowns — Symmetrical 4-Column Grid) -->
+      <div class="findings-toolbar-row2 filter-facets-row no-print">
         <!-- Severity dropdown -->
-        <select id="severity-filter" class="filter-select flex-1 min-w-[130px]">
+        <select id="severity-filter" class="filter-select">
           <option value="ALL">All Severities</option>
           <option value="CRITICAL">Critical</option>
           <option value="HIGH">High</option>
@@ -654,7 +645,7 @@
         </select>
 
         <!-- Priority dropdown -->
-        <select id="priority-filter" class="filter-select flex-1 min-w-[130px]">
+        <select id="priority-filter" class="filter-select">
           <option value="ALL">All Priorities</option>
           <option value="P0">P0 (Blocker)</option>
           <option value="P1">P1 (Urgent)</option>
@@ -663,12 +654,12 @@
         </select>
 
         <!-- Category dropdown -->
-        <select id="category-filter" class="filter-select flex-1 min-w-[140px]">
+        <select id="category-filter" class="filter-select">
           <option value="ALL">All Categories</option>
         </select>
 
         <!-- Triage filter dropdown -->
-        <select id="triage-filter" class="filter-select flex-1 min-w-[130px]">
+        <select id="triage-filter" class="filter-select">
           <option value="ALL">All Statuses</option>
           <option value="ACTIVE_ONLY">Active Only (Open + In Progress)</option>
           <option value="OPEN">Open</option>
@@ -676,9 +667,45 @@
           <option value="ACKNOWLEDGED">Acknowledged</option>
           <option value="FALSE_POSITIVE">False Positive</option>
         </select>
+      </div>
+
+      <!-- 3. Secondary Filter Row (Contributor Searchable Multi-Select + Sort + Reset) -->
+      <div class="filter-secondary-row no-print">
+        <!-- Contributor Searchable Multi-Select Combobox -->
+        <div id="contributor-filter-container" class="multiselect-container">
+          <button type="button" id="contributor-dropdown-btn" class="filter-select multiselect-trigger" aria-haspopup="listbox" aria-expanded="false">
+            <span id="contributor-dropdown-label" class="multiselect-trigger-label">All Contributors</span>
+            <div class="multiselect-trigger-icons">
+              <span id="contributor-dropdown-clear-btn" class="multiselect-clear-badge hidden" title="Clear contributor selection">✕</span>
+              <span class="multiselect-chevron">▾</span>
+            </div>
+          </button>
+
+          <!-- Popover Menu -->
+          <div id="contributor-dropdown-menu" class="multiselect-menu hidden">
+            <div class="multiselect-search-wrapper">
+              <input type="text" id="contributor-search-input" class="multiselect-search-input" placeholder="Search contributors by name or email..." autocomplete="off" />
+            </div>
+            <div class="multiselect-actions-bar">
+              <div class="multiselect-actions-left">
+                <button type="button" id="contributor-select-all-btn" class="multiselect-action-btn">Select All</button>
+                <button type="button" id="contributor-clear-btn" class="multiselect-action-btn">Clear</button>
+              </div>
+              <span id="contributor-selected-count" class="multiselect-count-badge">0 selected</span>
+            </div>
+            <div id="contributor-options-list" class="multiselect-options-list" role="listbox">
+              <!-- Dynamically populated checkbox options -->
+            </div>
+          </div>
+
+          <!-- Synced hidden select for backward compatibility -->
+          <select id="contributor-filter" class="sr-only hidden" aria-label="Filter by Contributor" aria-hidden="true" tabindex="-1" style="display: none !important;" multiple>
+            <option value="all">All Contributors</option>
+          </select>
+        </div>
 
         <!-- Sort dropdown -->
-        <select id="sort-filter" class="filter-select flex-1 min-w-[190px]">
+        <select id="sort-filter" class="filter-select">
           <option value="PRIORITY">Priority &amp; Severity (Default)</option>
           <option value="CONSENSUS">Multi-Agent Consensus (Most Corroborated First)</option>
           <option value="CONFIDENCE">Confidence (Highest First)</option>
@@ -686,23 +713,25 @@
         </select>
 
         <!-- Reset button -->
-        <button id="reset-filters-btn" type="button" class="hidden filter-reset-btn shrink-0">
+        <button id="reset-filters-btn" type="button" class="hidden filter-reset-btn">
           Reset
         </button>
       </div>
 
-      <!-- Active Theme Filter Banner -->
-      <div id="active-theme-banner"
-        class="hidden active-theme-banner p-3 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 flex items-center justify-between gap-3 flex-wrap no-print">
-        <div class="flex items-center gap-2 text-xs sm:text-sm text-indigo-900 dark:text-indigo-200">
-          <span class="font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Theme Filter:</span>
-          <span id="active-theme-name" class="font-semibold"></span>
-          <span id="active-theme-count"
-            class="text-xs px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300 font-mono"></span>
+      <!-- Active Contributor Filter Banner -->
+      <div id="active-contributor-banner"
+        class="hidden active-contributor-banner p-3 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 flex items-center justify-between gap-3 flex-wrap no-print">
+        <div class="flex items-center gap-2 text-xs sm:text-sm text-blue-900 dark:text-blue-200 flex-wrap">
+          <span class="font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">👤 Contributor Filter:</span>
+          <div id="active-contributor-chips" class="inline-flex items-center gap-1.5 flex-wrap"></div>
+          <span id="active-contributor-name" class="font-semibold hidden"></span>
+          <span id="active-contributor-count"
+            class="contributor-banner-count count-pill font-mono"></span>
+          <span id="active-contributor-breakdown" class="text-xs text-blue-600 dark:text-blue-400"></span>
         </div>
-        <button id="clear-theme-filter-btn" type="button"
-          class="px-2.5 py-1 rounded-md text-xs font-semibold bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 hover:bg-indigo-100 dark:hover:bg-slate-700 transition cursor-pointer">
-          Clear Theme Filter
+        <button id="clear-contributor-filter-btn" type="button"
+          class="px-2.5 py-1 rounded-md text-xs font-semibold bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 hover:bg-blue-100 dark:hover:bg-slate-700 transition cursor-pointer">
+          Clear All ✕
         </button>
       </div>
 
@@ -814,6 +843,20 @@
         <button type="button" id="status-modal-dismiss-btn" class="status-modal-action-btn status-modal-dismiss-btn">
           Close
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Contributors Worked in Issue Popup Modal -->
+  <div id="contributors-modal" class="doc-modal-backdrop contributors-modal-backdrop hidden no-print" role="dialog"
+    aria-modal="true" aria-labelledby="contributors-modal-title">
+    <div class="doc-modal-card contributors-modal-card">
+      <div class="doc-modal-header contributors-modal-header">
+        <h3 id="contributors-modal-title" class="doc-modal-title">Contributors worked in the issue</h3>
+        <button type="button" id="contributors-modal-close-btn" class="doc-modal-close-btn" aria-label="Close modal">✕</button>
+      </div>
+      <div id="contributors-modal-body" class="doc-modal-body contributors-modal-body">
+        <!-- Dynamic list of .contributor-modal-item -->
       </div>
     </div>
   </div>

@@ -9,7 +9,7 @@ from typing import Any, Self
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from erb.core.findings import FindingCategory, FindingSeverity
-from erb.evidence.models import EvidenceType, ResolvedEvidence
+from erb.evidence.models import ContributorAttribution, EvidenceType, ResolvedEvidence
 from erb.evidence.source_roles import SourceRole, classify_source_file
 from erb.llm.models import LLMUsage
 from erb.policy.models import PolicyResult
@@ -230,6 +230,19 @@ class AgentExecutionReport(BaseModel):
     error: str | None = None  # Error message if agent failed
 
 
+class RepositoryContributorSummary(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    email: str = ""
+    commits_count: int = 0
+    commit_percentage: float = 0.0
+    files_touched_count: int = 0
+    latest_commit_sha: str | None = None
+    latest_commit_date: str | None = None
+    first_commit_date: str | None = None
+
+
 class ReportRepositoryOverview(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -246,6 +259,7 @@ class ReportRepositoryOverview(BaseModel):
     git_branch: str | None = None
     git_commit: str | None = None
     git_is_dirty: bool | None = None
+    contributors: list[RepositoryContributorSummary] = Field(default_factory=list)
 
 
 def extract_repository_overview(
@@ -266,7 +280,7 @@ def extract_repository_overview(
 
     manifests = list(getattr(repository, "dependency_manifests", []))
     candidate_files = manifests if manifests else files
-    lockfiles: list[str] = []
+    lockfiles_raw: list[str] = []
     for f in candidate_files:
         basename = Path(f).name
         if (
@@ -275,10 +289,9 @@ def extract_repository_overview(
             or basename.endswith(".lockb")
             or basename.endswith("-lock.yaml")
         ):
-            if f not in lockfiles:
-                lockfiles.append(f)
+            lockfiles_raw.append(basename)
 
-    if not lockfiles and files:
+    if not lockfiles_raw and files:
         for f in files:
             basename = Path(f).name
             if (
@@ -287,9 +300,9 @@ def extract_repository_overview(
                 or basename.endswith(".lockb")
                 or basename.endswith("-lock.yaml")
             ):
-                if f not in lockfiles:
-                    lockfiles.append(f)
+                lockfiles_raw.append(basename)
 
+    lockfiles = list(dict.fromkeys(lockfiles_raw))
     lockfiles.sort()
     has_lockfile = len(lockfiles) > 0
 
@@ -306,6 +319,16 @@ def extract_repository_overview(
         else None
     )
 
+    repo_contributors: list[RepositoryContributorSummary] = []
+    repo_path_val = getattr(repository, "repository_path", None)
+    if repo_path_val:
+        rp = Path(repo_path_val)
+        if (rp / ".git").exists():
+            from erb.repository.git import collect_repository_contributors
+
+            raw_c = collect_repository_contributors(rp)
+            repo_contributors = [RepositoryContributorSummary(**c) for c in raw_c]
+
     return ReportRepositoryOverview(
         total_files=total_files,
         total_lines=total_lines,
@@ -320,6 +343,7 @@ def extract_repository_overview(
         git_branch=git_branch,
         git_commit=git_commit,
         git_is_dirty=git_is_dirty,
+        contributors=repo_contributors,
     )
 
 
@@ -499,6 +523,8 @@ class HiringSignalItem(BaseModel):
     evidence_ids: list[str] = Field(default_factory=list)
     evidence: list[str] = Field(default_factory=list)
     evidence_details: list[ResolvedEvidence] = Field(default_factory=list)
+    contributors: list[ContributorAttribution] = Field(default_factory=list)
+    primary_contributor: str | None = None
 
     @field_validator("severity", mode="before")
     @classmethod
@@ -1045,14 +1071,58 @@ class FinalReviewReport(BaseModel):
             exec_summary = ""
 
         # Enrich findings with resolved evidence
+        repo_path_val = None
+        if hasattr(state, "repository") and state.repository is not None:
+            repo_path_val = getattr(state.repository, "repository_path", None)
+        if not repo_path_val and hasattr(state, "repository_path"):
+            repo_path_val = getattr(state, "repository_path", None)
+
+        resolver = None
+        repo_fallback_contribs: list[ContributorAttribution] = []
+        if repo_path_val:
+            rp = Path(repo_path_val)
+            if (rp / ".git").exists():
+                from erb.repository.git import (
+                    GitContributorResolver,
+                    collect_repository_contributors,
+                )
+
+                resolver = GitContributorResolver(rp)
+                raw_repo_contribs = collect_repository_contributors(rp)
+                repo_fallback_contribs = [
+                    ContributorAttribution(
+                        name=c["name"],
+                        email=c.get("email", ""),
+                        ownership_percentage=c.get("commit_percentage", 100.0),
+                        lines_owned=0,
+                        commit_count=c.get("commits_count", 1),
+                        latest_commit_sha=c.get("latest_commit_sha"),
+                        latest_commit_date=c.get("latest_commit_date"),
+                    )
+                    for c in raw_repo_contribs
+                ]
+
         enriched_findings: list[SynthesizedFinding] = []
         for finding in findings:
-            details, combined_ev = resolve_evidence_for_finding(finding, state)
+            details, combined_ev = resolve_evidence_for_finding(finding, state, resolver=resolver)
+            f_contribs = (
+                [
+                    ContributorAttribution(**c)
+                    for c in resolver.aggregate_for_evidence_list(details)
+                ]
+                if resolver is not None
+                else []
+            )
+            if not f_contribs and repo_fallback_contribs:
+                f_contribs = list(repo_fallback_contribs)
+            f_primary = f_contribs[0].name if f_contribs else None
             enriched_findings.append(
                 finding.model_copy(
                     update={
                         "evidence": combined_ev,
                         "evidence_details": details,
+                        "contributors": f_contribs,
+                        "primary_contributor": f_primary,
                     }
                 )
             )
@@ -1147,7 +1217,7 @@ class FinalReviewReport(BaseModel):
                         else FindingSeverity(str(f.severity).lower())
                     )
 
-                details, combined_ev = resolve_evidence_for_finding(f, state)
+                details, combined_ev = resolve_evidence_for_finding(f, state, resolver=resolver)
                 dim = _classify_signal_dimension(
                     clean_title,
                     getattr(f, "description", "") or "",
@@ -1195,6 +1265,20 @@ class FinalReviewReport(BaseModel):
                         else existing_sig.recommendation
                     )
 
+                    merged_sig_contribs = (
+                        [
+                            ContributorAttribution(**c)
+                            for c in resolver.aggregate_for_evidence_list(merged_details)
+                        ]
+                        if resolver is not None
+                        else []
+                    )
+                    if not merged_sig_contribs and repo_fallback_contribs:
+                        merged_sig_contribs = list(repo_fallback_contribs)
+                    merged_sig_primary = (
+                        merged_sig_contribs[0].name if merged_sig_contribs else None
+                    )
+
                     signal_items[matched_sig_idx] = existing_sig.model_copy(
                         update={
                             "evidence_ids": merged_ev_ids,
@@ -1204,9 +1288,22 @@ class FinalReviewReport(BaseModel):
                             "summary": rich_sum,
                             "hiring_relevance": rich_rel,
                             "recommendation": rich_rec,
+                            "contributors": merged_sig_contribs,
+                            "primary_contributor": merged_sig_primary,
                         }
                     )
                 else:
+                    sig_contribs = (
+                        [
+                            ContributorAttribution(**c)
+                            for c in resolver.aggregate_for_evidence_list(details)
+                        ]
+                        if resolver is not None
+                        else []
+                    )
+                    if not sig_contribs and repo_fallback_contribs:
+                        sig_contribs = list(repo_fallback_contribs)
+                    sig_primary = sig_contribs[0].name if sig_contribs else None
                     signal_items.append(
                         HiringSignalItem(
                             id=str(f.id) if getattr(f, "id", None) else f"hiring:{idx + 1}",
@@ -1234,6 +1331,8 @@ class FinalReviewReport(BaseModel):
                             evidence_ids=list(getattr(f, "evidence_ids", [])),
                             evidence=combined_ev,
                             evidence_details=details,
+                            contributors=sig_contribs,
+                            primary_contributor=sig_primary,
                         )
                     )
 
@@ -1307,12 +1406,23 @@ class FinalReviewReport(BaseModel):
 
         enriched_raw_findings: list[SourceFinding] = []
         for rf in raw_findings:
-            rf_details, rf_combined_ev = resolve_evidence_for_finding(rf, state)
+            rf_details, rf_combined_ev = resolve_evidence_for_finding(rf, state, resolver=resolver)
+            rf_contribs = (
+                [
+                    ContributorAttribution(**c)
+                    for c in resolver.aggregate_for_evidence_list(rf_details)
+                ]
+                if resolver is not None
+                else []
+            )
+            rf_primary = rf_contribs[0].name if rf_contribs else None
             enriched_raw_findings.append(
                 rf.model_copy(
                     update={
                         "evidence": rf_combined_ev,
                         "evidence_details": rf_details,
+                        "contributors": rf_contribs,
+                        "primary_contributor": rf_primary,
                     }
                 )
             )
@@ -1364,6 +1474,7 @@ ReviewReport = FinalReviewReport
 def resolve_evidence_for_finding(
     finding: Any,
     state: ReviewState,
+    resolver: Any = None,
 ) -> tuple[list[ResolvedEvidence], list[str]]:
     """Resolve opaque evidence IDs into file paths, line ranges, roles, and excerpts."""
     resolved_details: list[ResolvedEvidence] = []
@@ -1420,6 +1531,11 @@ def resolve_evidence_for_finding(
         elif hasattr(item, "kind") and item.kind:
             role = str(item.kind)
 
+        contribs: list[ContributorAttribution] = []
+        if resolver is not None and item.path:
+            raw_c = resolver.resolve_for_location(item.path, item.line_start, item.line_end)
+            contribs = [ContributorAttribution(**c) for c in raw_c]
+
         detail = ResolvedEvidence(
             evidence_id=item.evidence_id,
             path=item.path if item.path else None,
@@ -1429,6 +1545,7 @@ def resolve_evidence_for_finding(
             role=role,
             excerpt=item.content,
             is_excerpt=item.is_excerpt,
+            contributors=contribs,
         )
         resolved_details.append(detail)
         if loc not in resolved_locations:

@@ -622,8 +622,8 @@ def test_html_dashboard_templates_contain_phase2_developer_utilities(tmp_path: P
 
     # 1. report.html controls
     assert 'id="sort-filter"' in html_content
-    assert 'id="active-theme-banner"' in html_content
-    assert 'id="clear-theme-filter-btn"' in html_content
+    assert 'id="active-theme-banner"' not in html_content
+    assert 'id="themes-section"' not in html_content
 
     # 2. main.js helpers and logic
     assert "findFindingsForTheme" in js_content
@@ -633,7 +633,8 @@ def test_html_dashboard_templates_contain_phase2_developer_utilities(tmp_path: P
     assert "finding-id-badge" in js_content
     assert "consensus-badge" in js_content
     assert "theme-finding-pill" in js_content
-    assert "theme-link-pill" in js_content
+    assert "finding-contributor-row" in js_content
+    assert "theme-link-pill" not in js_content
     assert "High Consensus" in js_content
     assert "Corroborated" in js_content
 
@@ -1526,7 +1527,6 @@ def test_all_doc_keys_in_html_dashboards_match_docs_json() -> None:
         "delta_comparator",
         "executive_summary",
         "discipline_scorecard",
-        "architectural_themes",
         "execution_telemetry",
         "findings_explorer",
     }
@@ -1546,6 +1546,8 @@ def test_all_doc_keys_in_html_dashboards_match_docs_json() -> None:
 
     assert expected_report_keys.issubset(report_keys)
     assert expected_hiring_keys.issubset(hiring_keys)
+    assert "architectural_themes" in sections
+    assert "architectural_themes" not in report_keys
     assert "kpi_telemetry_strip" in sections
 
     for k in report_keys.union(hiring_keys):
@@ -2085,7 +2087,7 @@ def test_report_html_section_ordering() -> None:
     assert pos_tech_stack != -1
     assert pos_delta != -1
     assert pos_exec != -1
-    assert pos_themes != -1
+    assert pos_themes == -1, "Themes section must not be present in report.html"
     assert pos_scorecard != -1
     assert pos_findings != -1
     assert pos_telemetry != -1
@@ -2094,8 +2096,7 @@ def test_report_html_section_ordering() -> None:
     assert pos_hero < pos_tech_stack, "Hero header must precede tech stack sub-card"
     assert pos_tech_stack < pos_delta, "Tech stack sub-card must precede delta comparison"
     assert pos_delta < pos_exec, "Hero card must appear before Executive Summary"
-    assert pos_exec < pos_themes, "Themes must appear immediately after Executive Summary"
-    assert pos_themes < pos_scorecard, "Discipline Scorecard must appear after Themes"
+    assert pos_exec < pos_scorecard, "Discipline Scorecard must appear after Executive Summary"
     assert (
         pos_scorecard < pos_findings
     ), "Discipline Scorecard must appear directly above Findings Explorer"
@@ -2622,6 +2623,452 @@ def test_action_button_symmetry_and_mobile_responsive_overflow() -> None:
     assert "triage-save-indicator" in main_js
     assert "position: fixed;" in style_css
     assert "max-width: calc(100vw - 32px);" in style_css
+
+
+def test_contributor_attribution_ui_templates_elements() -> None:
+    """Verify presence and wiring of contributor attribution, views, banners, and docs."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+
+    report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
+    hiring_html = (templates_dir / "hiring-signals-report.html").read_text(encoding="utf-8")
+    main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
+    portfolio_js = (templates_dir / "portfolio.js").read_text(encoding="utf-8")
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+    portfolio_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
+    docs_json = json.loads((templates_dir / "docs.json").read_text(encoding="utf-8"))
+
+    # 1. report.html controls
+    assert 'id="contributor-filter"' in report_html
+    assert 'data-view="contributor"' in report_html
+    assert 'data-view-mode="contributor"' in report_html
+    assert 'id="active-contributor-banner"' in report_html
+    assert 'id="themes-section"' not in report_html
+    assert 'id="active-theme-banner"' not in report_html
+
+    # 2. hiring-signals-report.html controls
+    assert 'id="contributor-filter"' in hiring_html
+    assert 'id="candidate-footprint-banner"' in hiring_html
+
+    # 3. main.js functions & contributor pills
+    assert "getEffectiveContributorsForFinding" in main_js
+    assert "populateContributors" in main_js
+    assert "renderFindingsByContributor" in main_js
+    assert "contributor-pill" in main_js
+    assert "finding-contributor-row" in main_js
+    assert "contributor-label-btn" in main_js
+    assert "activeContributorBanner" in main_js
+
+    # 4. portfolio.js functions & candidate footprint
+    assert "getEffectiveContributorsForSignal" in portfolio_js
+    assert "populateContributorFilter" in portfolio_js
+    assert "renderCandidateFootprintBanner" in portfolio_js
+    assert "contributor-pill" in portfolio_js
+    assert "finding-contributor-row" in portfolio_js
+    assert "contributor-label-btn" in portfolio_js
+    assert "candidate-footprint-banner" in portfolio_js
+
+    # 5. CSS styling
+    assert ".contributor-pill" in style_css
+    assert ".finding-contributor-row" in style_css
+    assert ".contributor-label-btn" in style_css
+    assert ".contributor-group-card" in style_css
+    assert ".contributor-pill" in portfolio_css
+    assert ".finding-contributor-row" in portfolio_css
+    assert ".contributor-label-btn" in portfolio_css
+    assert ".candidate-footprint-card" in portfolio_css
+
+    # 6. docs.json section documentation
+    assert "findings_explorer" in docs_json["sections"]
+    fe_doc = docs_json["sections"]["findings_explorer"]
+    assert "Contributor" in fe_doc["what_it_is"] or "contributor" in str(fe_doc)
+    assert "hiring_signals_explorer" in docs_json["sections"]
+    hs_doc = docs_json["sections"]["hiring_signals_explorer"]
+    assert "candidate" in str(hs_doc).lower()
+
+
+def test_backfill_reports_contributors_zero_token(tmp_path: Path) -> None:
+    """Verify zero-LLM-token contributor backfilling on existing report JSON files."""
+    import subprocess
+
+    from erb.reporting.html_dashboard import backfill_reports_contributors
+
+    # 1. Set up a git repository
+    repo = tmp_path / "test-repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "config", "user.name", "Dev Alice"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.email", "alice@example.com"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+    src_file = repo / "module.py"
+    src_file.write_text("line1 = 1\nline2 = 2\nline3 = 3\nline4 = 4\n", encoding="utf-8")
+    subprocess.run(["git", "add", "module.py"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "Init module"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+    # 2. Create project output directory with mock report JSONs lacking contributors
+    project_dir = tmp_path / "project-reports"
+    project_dir.mkdir()
+
+    defect_report = {
+        "repository": "test-repo",
+        "generated_at": "2026-11-05T12:00:00Z",
+        "repository_overview": {
+            "total_files": 1,
+            "total_lines": 4,
+            "languages": ["Python"],
+        },
+        "findings": [
+            {
+                "id": "sec:1",
+                "title": "Insecure config",
+                "severity": "high",
+                "priority": "p1",
+                "category": "security",
+                "evidence_details": [
+                    {
+                        "evidence_id": "ev:1",
+                        "path": "module.py",
+                        "location": "module.py:1-2",
+                        "line_start": 1,
+                        "line_end": 2,
+                        "excerpt": "line1 = 1\nline2 = 2\n",
+                    }
+                ],
+            },
+            {
+                "id": "gen:1",
+                "title": "Repository-wide observation",
+                "severity": "medium",
+                "priority": "p2",
+                "category": "architecture",
+                "evidence_details": [],
+                "contributors": [],
+            },
+        ],
+    }
+    defect_file = project_dir / "myproject_report_20261105_120000.json"
+    defect_file.write_text(json.dumps(defect_report, indent=2), encoding="utf-8")
+
+    hiring_report = {
+        "repository": "test-repo",
+        "generated_at": "2026-11-05T12:00:00Z",
+        "repository_overview": {
+            "total_files": 1,
+            "total_lines": 4,
+            "languages": ["Python"],
+        },
+        "hiring_signals": {
+            "signals": [
+                {
+                    "id": "sig:1",
+                    "title": "Clean Modularity",
+                    "status": "demonstrated",
+                    "signal_dimension": "Architecture",
+                    "evidence_details": [
+                        {
+                            "evidence_id": "ev:1",
+                            "path": "module.py",
+                            "location": "module.py:1-3",
+                            "line_start": 1,
+                            "line_end": 3,
+                            "excerpt": "line1 = 1\n",
+                        }
+                    ],
+                },
+                {
+                    "id": "sig:2",
+                    "title": "Repo-wide Architecture",
+                    "status": "potential",
+                    "signal_dimension": "System Design",
+                    "evidence_details": [],
+                    "contributors": [],
+                },
+            ]
+        },
+    }
+    hiring_file = project_dir / "myproject_hiring-signals_report_20261105_120000.json"
+    hiring_file.write_text(json.dumps(hiring_report, indent=2), encoding="utf-8")
+
+    # 3. Execute backfill
+    enriched_count = backfill_reports_contributors(project_dir, repo_path=repo)
+    assert enriched_count == 2
+
+    # 4. Verify enriched defect report JSON
+    enriched_defect = json.loads(defect_file.read_text(encoding="utf-8"))
+    assert "contributors" in enriched_defect["repository_overview"]
+    assert len(enriched_defect["repository_overview"]["contributors"]) >= 1
+    assert enriched_defect["repository_overview"]["contributors"][0]["name"] == "Dev Alice"
+
+    finding0 = enriched_defect["findings"][0]
+    assert "contributors" in finding0
+    assert len(finding0["contributors"]) >= 1
+    assert finding0["contributors"][0]["name"] == "Dev Alice"
+    assert finding0["primary_contributor"] == "Dev Alice"
+
+    # Verify fallback for finding with empty evidence_details and repaired empty contributors
+    finding1 = enriched_defect["findings"][1]
+    assert "contributors" in finding1
+    assert len(finding1["contributors"]) >= 1
+    assert finding1["contributors"][0]["name"] == "Dev Alice"
+    assert finding1["primary_contributor"] == "Dev Alice"
+
+    # 5. Verify enriched hiring signals report JSON
+    enriched_hiring = json.loads(hiring_file.read_text(encoding="utf-8"))
+    assert "contributors" in enriched_hiring["repository_overview"]
+    sig0 = enriched_hiring["hiring_signals"]["signals"][0]
+    assert "contributors" in sig0
+    assert len(sig0["contributors"]) >= 1
+    assert sig0["contributors"][0]["name"] == "Dev Alice"
+    assert sig0["primary_contributor"] == "Dev Alice"
+
+    # Verify fallback for signal with empty evidence_details and repaired empty contributors
+    sig1 = enriched_hiring["hiring_signals"]["signals"][1]
+    assert "contributors" in sig1
+    assert len(sig1["contributors"]) >= 1
+    assert sig1["contributors"][0]["name"] == "Dev Alice"
+    assert sig1["primary_contributor"] == "Dev Alice"
+
+
+def test_multiselect_contributor_combobox_modal_and_lockfile_deduplication() -> None:
+    """Verify 3-row symmetrical filter layout, searchable multi-select combobox,
+    contributor popup modal, lockfile deduplication, and pro tip formatting."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+
+    report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
+    hiring_html = (templates_dir / "hiring-signals-report.html").read_text(encoding="utf-8")
+    main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
+    portfolio_js = (templates_dir / "portfolio.js").read_text(encoding="utf-8")
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+    portfolio_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
+
+    # 1. Symmetrical filter layout
+    assert "filter-facets-row" in report_html
+    assert "filter-secondary-row" in report_html
+    assert ".filter-facets-row" in style_css
+    assert ".filter-secondary-row" in style_css
+    assert "filter-secondary-row" in hiring_html
+    assert ".signals-toolbar-row3.filter-secondary-row" in portfolio_css
+
+    # 2. Multi-select Combobox
+    assert 'id="contributor-filter-container"' in report_html
+    assert 'id="contributor-dropdown-btn"' in report_html
+    assert 'id="contributor-search-input"' in report_html
+    assert 'id="contributor-options-list"' in report_html
+    assert 'id="contributor-filter-container"' in hiring_html
+    assert 'id="contributor-dropdown-btn"' in hiring_html
+    assert 'id="contributor-search-input"' in hiring_html
+    assert 'id="contributor-options-list"' in hiring_html
+    assert "selectedContributors" in main_js
+    assert "selectedContributors" in portfolio_js
+    assert "updateContributorComboboxUI" in main_js
+    assert "updateContributorComboboxUI" in portfolio_js
+
+    # 3. Contributor Modal
+    assert 'id="contributors-modal"' in report_html
+    assert 'id="contributors-modal"' in hiring_html
+    assert "openContributorsModal" in main_js
+    assert "openContributorsModal" in portfolio_js
+    assert ".contributor-modal-item" in style_css
+    assert ".contributor-modal-item" in portfolio_css
+    assert ".contributor-email-box" in style_css
+    assert ".contributor-email-box" in portfolio_css
+
+    # 4. Clean Evidence Headers (no blame/contributor pills in bottom code blocks)
+    assert "evidence-blame-pill" not in main_js
+    assert "👤 Blame:" not in main_js
+    assert "snippetContribHtml" not in portfolio_js
+
+    # 5. Lockfile deduplication helper
+    from erb.repository.dependencies import deduplicate_lockfile_names
+    raw_locks = ["foo/bar/uv.lock", "uv.lock", "baz/package-lock.json", "package-lock.json", ""]
+    deduped = deduplicate_lockfile_names(raw_locks)
+    assert deduped == ["uv.lock", "package-lock.json"]
+
+    # 6. PRO TIP indentation fix
+    assert ".doc-pro-tip" in style_css
+    assert ".doc-pro-tip" in portfolio_css
+    assert "white-space: normal !important;" in style_css
+    assert "white-space: normal !important;" in portfolio_css
+    assert '<span class="doc-tip-label font-bold">PRO TIP:</span>' in main_js
+    assert '<span class="doc-tip-label font-bold">PRO TIP:</span>' in portfolio_js
+
+
+def test_contributor_filter_hidden_select_modal_provenance_and_theme_contrast() -> None:
+    """Verify native select#contributor-filter is hidden, multiselect-menu is closed by default,
+    modal contains commit & line provenance sub-pills and filter buttons, and active banner
+    count badge has proper dark/light theme contrast styling."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+
+    report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
+    hiring_html = (templates_dir / "hiring-signals-report.html").read_text(encoding="utf-8")
+    main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
+    portfolio_js = (templates_dir / "portfolio.js").read_text(encoding="utf-8")
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+    portfolio_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
+
+    # 1. Native select#contributor-filter hidden in HTML & CSS
+    assert 'style="display: none !important;"' in report_html
+    assert 'style="display: none !important;"' in hiring_html
+    assert "select#contributor-filter" in style_css
+    assert "display: none !important;" in style_css
+    assert "select#contributor-filter" in portfolio_css
+    assert "display: none !important;" in portfolio_css
+
+    # 2. Closed default state on multiselect-menu
+    assert ".multiselect-menu.hidden" in style_css
+    assert "#contributor-dropdown-menu.hidden" in style_css
+    assert ".multiselect-menu.hidden" in portfolio_css
+    assert "#contributor-dropdown-menu.hidden" in portfolio_css
+
+    # 3. Modal provenance sub-pills & filter button in JS & CSS
+    assert "contributor-modal-provenance" in main_js
+    assert "contributor-modal-filter-btn" in main_js
+    assert "prov-item" in main_js
+    assert "prov-sha" in main_js
+
+    assert "contributor-modal-provenance" in portfolio_js
+    assert "contributor-modal-filter-btn" in portfolio_js
+    assert "prov-item" in portfolio_js
+    assert "prov-sha" in portfolio_js
+
+    assert ".contributor-modal-provenance" in style_css
+    assert ".contributor-modal-filter-btn" in style_css
+    assert ".contributor-modal-provenance" in portfolio_css
+    assert ".contributor-modal-filter-btn" in portfolio_css
+
+    # 4. Dark and light theme contrast on active contributor count badge
+    assert ".contributor-banner-count" in style_css
+    assert "#active-contributor-count" in style_css
+    assert "rgba(59, 130, 246, 0.16) !important;" in style_css
+    assert "#93c5fd !important;" in style_css
+
+    assert ".contributor-banner-count" in portfolio_css
+    assert "#active-contributor-count" in portfolio_css
+    assert "rgba(59, 130, 246, 0.16) !important;" in portfolio_css
+    assert "#93c5fd !important;" in portfolio_css
+
+
+def test_table_view_contributor_modal_scroll_and_print_layout() -> None:
+    """Verify By Contributor commit badge styling, table view contributor modal button,
+    table fixed layout without horizontal scrollbar, and PDF print table rules."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+
+    main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+
+    # 1. By Contributor commit badge & colors
+    assert "contributor-group-commit-badge" in main_js
+    assert ".contributor-group-commit-badge" in style_css
+    assert "rgba(59, 130, 246, 0.14) !important;" in style_css
+    assert "#93c5fd !important;" in style_css
+    assert "0.75rem !important;" in style_css
+    assert ".contributor-group-count-badge" in style_css
+
+    # 2. Table view contributor modal button (opens modal, does not filter)
+    assert "table-contributor-modal-btn" in main_js
+    assert "renderFindingsTable" in main_js
+    assert "openContributorsModal" in main_js
+    assert ".table-contributor-modal-btn" in style_css
+    assert ".table-contrib-name" in style_css
+    assert ".table-contrib-pct" in style_css
+
+    # 3. Table fixed proportional layout & zero horizontal scroll
+    assert ".findings-table-wrapper" in style_css
+    assert "overflow-x: hidden;" in style_css
+    assert "table-layout: fixed;" in style_css
+    assert "print-only-triage-status" in main_js
+    assert ".print-only-triage-status" in style_css
+
+    # 4. Print table rules prevent vertical letter slicing
+    assert ".findings-table th" in style_css
+    assert "white-space: nowrap !important;" in style_css
+    assert "word-break: normal !important;" in style_css
+    assert "display: inline-block !important;" in style_css
+
+    # 5. Table detail row styling and typography reset
+    assert "table-summary-row" in main_js
+    assert "table-detail-row" in main_js
+    assert "table-detail-cell" in main_js
+    assert ".findings-table tr.table-detail-row > td" in style_css
+    assert ".findings-table .finding-card" in style_css
+    assert "white-space: normal !important;" in style_css
+    assert "font-family: var(--font-sans" in style_css
+    assert ".findings-table tr.table-summary-row > td:nth-child(1)" in style_css
+
+    # 6. Rebalanced column widths (AGENTS 7% never truncated)
+    assert 'style="width: 7%;">AGENTS</th>' in main_js
+    assert "TITLE</th>" in main_js
+    assert "baselineReportData ? '17%' : '20%'" in main_js
+    assert "overflow: visible !important;" in style_css
+    assert "text-overflow: clip !important;" in style_css
+
+
+def test_mobile_view_switcher_and_contributor_modal_restructuring() -> None:
+    """Verify mobile responsive rules for view-mode-switcher to eliminate button clipping,
+    and vertical stacking/restructuring of the contributor modal cards."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+
+    report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
+    main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
+    portfolio_js = (templates_dir / "portfolio.js").read_text(encoding="utf-8")
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+    portfolio_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
+
+    # 1. Mobile responsive rules for view-mode-switcher in report.html & style.css
+    assert 'class="view-switcher-wrapper flex items-center gap-2.5 flex-wrap"' in report_html
+    assert "@media (max-width: 640px)" in style_css
+    assert ".view-switcher-wrapper" in style_css
+    assert "#view-mode-switcher," in style_css
+    assert ".view-mode-switcher {" in style_css
+    assert "grid-template-columns: repeat(4, auto) !important;" in style_css
+    assert "grid-template-columns: repeat(2, minmax(0, 1fr)) !important;" in style_css
+
+    # 2. Contributor modal top vertical stacking (Line 1: Name, Line 2: Pct, Line 3: Provenance)
+    assert ".contributor-modal-top" in style_css
+    assert "flex-direction: column !important;" in style_css
+    assert "align-items: flex-start !important;" in style_css
+    assert ".contributor-modal-pct" in style_css
+    assert "text-align: left !important;" in style_css
+
+    assert ".contributor-modal-top" in portfolio_css
+    assert "flex-direction: column !important;" in portfolio_css
+    assert "align-items: flex-start !important;" in portfolio_css
+
+    # 3. Contributor modal cards and body overflow prevention
+    assert "overflow-x: hidden !important;" in style_css
+    assert "overflow-y: auto !important;" in style_css
+    assert "overflow-x: hidden !important;" in portfolio_css
+    assert "overflow-y: auto !important;" in portfolio_css
+
+    # 4. JS DOM structure: Contributed pct sits directly in contributor-modal-top
+    assert '<div class="contributor-modal-pct">Contributed: ${pct}%</div>' in main_js
+    assert '<div class="contributor-modal-pct">Contributed: ${pct}%</div>' in portfolio_js
+    assert '<span class="prov-sep"> • </span>' in main_js
+    assert '<span class="prov-sep"> • </span>' in portfolio_js
+
+
+
+
+
 
 
 

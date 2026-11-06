@@ -275,25 +275,26 @@
     "findings_explorer": {
       "title": "Interactive Findings Explorer & Developer Triage",
       "dashboard": "Engineering Review Dashboard",
-      "what_it_is": "The primary developer workspace for searching, filtering, inspecting code evidence, and triaging synthesized engineering findings.",
+      "what_it_is": "The primary developer workspace for searching, filtering, inspecting code evidence, and triaging synthesized engineering findings with deterministic Git contributor attribution.",
       "what_it_represents": [
-        "Finding Header: Finding ID (e.g., sec:1), Urgency Priority (P0–P3), Severity (Critical–Info), Category, and Corroboration Badge (★ High Consensus when corroborated by 2+ independent agents).",
+        "Finding Header: Finding ID (e.g., sec:1), Urgency Priority (P0–P3), Severity (Critical–Info), Category, Corroboration Badge (★ High Consensus when corroborated by 2+ independent agents), and Clickable Contributor Attribution Pills (👤 Name • Ownership% [SHA]).",
         "Core Narrative: Problem Summary, Real-World Engineering Impact, and Concrete Remediation Steps.",
         "Agent Provenance: Specific specialist agents that corroborated this finding.",
-        "Code Evidence: Exact repository file path, start/end lines, and expandable syntax-highlighted code excerpt.",
+        "Code Evidence & Line Blame: Exact repository file path, start/end lines, line-by-line Git author attribution, and expandable syntax-highlighted code excerpt.",
         "Triage Status Dropdown: Developer triage state (Open, In Progress, Acknowledged, False Positive) persisted directly into report.json on disk and synchronized with localStorage."
       ],
       "formula_or_logic": [
         "Consensus: Corroboration Count = Count of unique specialist agents whose raw findings contributed to this consolidated issue.",
+        "Contributor Ownership: Calculated deterministically via git blame -w across finding line ranges (excluding bots and whitespace-only formatting). Ownership % = (lines owned in range / total attributed lines) × 100.",
         "Triage Persistence: Changing status writes directly to <project>_report_<timestamp>.json via POST /api/triage and updates triage_state.json across runs."
       ],
       "what_it_does": [
-        "Switch between Card View (deep inspection), Group by File View (fix all issues in one file), and Compact Table View (rapid scanning).",
-        "Search dynamically across titles, descriptions, recommendations, and file paths.",
-        "Filter by Severity, Priority, Category, and Triage Status.",
-        "1-Click 'Copy as Issue' for GitHub/GitLab tickets and 'Copy AI Fix Prompt' formatted with line numbers for coding assistants."
+        "Switch between Card View, Group by File View, Compact Table View, and By Contributor View (triage issues grouped by developer ownership).",
+        "Search dynamically across titles, descriptions, recommendations, file paths, and contributor names.",
+        "Filter by Severity, Priority, Category, Contributor, and Triage Status.",
+        "1-Click 'Copy as Issue' for GitHub/GitLab tickets and 'Copy AI Fix Prompt' formatted with line numbers and attributed contributors for coding assistants."
       ],
-      "how_to_use_tip": "Use 'Group by File' view when working in your editor—this lets you address all security, performance, and architecture issues in a single file during one editing session."
+      "how_to_use_tip": "Use 'By Contributor' view or the Contributor Filter dropdown during engineering standups and sprint planning to review and assign defect remediation directly to the original author."
     },
     "execution_telemetry": {
       "title": "Agent Execution & Token Telemetry Table",
@@ -512,22 +513,25 @@
     "hiring_signals_explorer": {
       "title": "Hiring Signals Explorer & Verified Code Evidence",
       "dashboard": "Hiring Signals Dashboard",
-      "what_it_is": "Searchable, filterable catalog of all evidence-backed hiring signals extracted from the repository.",
+      "what_it_is": "Searchable, filterable catalog of all evidence-backed hiring signals extracted from the repository, complete with Git candidate attribution and footprint metrics.",
       "what_it_represents": [
-        "Signal Card: Evidence State badge, Dimension chip, Confidence score, and Cross-Run Verification consistency indicator.",
+        "Signal Card: Evidence State badge, Dimension chip, Confidence score, Cross-Run Verification consistency indicator, and Contributor Attribution pills.",
         "Observation Details: What the repository demonstrates, why hiring teams care, and actionable interview talking points.",
-        "Code Excerpts: Syntax-highlighted, line-numbered code snippets linked to file paths."
+        "Code Excerpts: Syntax-highlighted, line-numbered code snippets linked to file paths with author blame ownership badges.",
+        "Candidate Footprint Banner: Recalculated 4-state hiring signal counts, repo commit share (% of commits, files authored, active date range), and demonstrated engineering competencies when a candidate is selected."
       ],
       "formula_or_logic": [
         "State Filtering: Matches selected evidence states (ALL, DEMONSTRATED, POTENTIAL, GAP, UNKNOWN).",
-        "Keyword Search: Full-text search across signal title, description, recommendation, interview probes, and file paths."
+        "Keyword Search: Full-text search across signal title, description, recommendation, interview probes, file paths, and candidate author identities.",
+        "Candidate Blame Attribution: Resolves Git author ownership per evidence line range using git blame -w, deduplicating aliases and excluding bots."
       ],
       "what_it_does": [
+        "Filter by contributor to isolate signals authored by a specific candidate in team, capstone, or open-source repositories.",
         "Filter by state, dimension, and role lens preset.",
         "Toggle between Compact (high-density scanning) and Detailed (expanded evidence) views.",
         "1-click Expand / Collapse All Code Excerpts."
       ],
-      "how_to_use_tip": "Expand the code excerpt on any 'Demonstrated Strength' card during an interview to anchor your technical discussion in code the candidate actually wrote."
+      "how_to_use_tip": "When evaluating multi-contributor or capstone repositories, select the candidate from the Contributor Filter dropdown to isolate their verified contributions and review their candidate footprint banner."
     }
   }
 }

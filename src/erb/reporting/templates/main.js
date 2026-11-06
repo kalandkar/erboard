@@ -197,6 +197,32 @@
   const severityFilter = document.getElementById("severity-filter");
   const priorityFilter = document.getElementById("priority-filter");
   const categoryFilter = document.getElementById("category-filter");
+  const contributorFilter = document.getElementById("contributor-filter");
+  const contributorFilterContainer = document.getElementById("contributor-filter-container");
+  const contributorDropdownBtn = document.getElementById("contributor-dropdown-btn");
+  const contributorDropdownLabel = document.getElementById("contributor-dropdown-label");
+  const contributorDropdownClearBtn = document.getElementById("contributor-dropdown-clear-btn");
+  const contributorDropdownMenu = document.getElementById("contributor-dropdown-menu");
+  const contributorSearchInput = document.getElementById("contributor-search-input");
+  const contributorSelectAllBtn = document.getElementById("contributor-select-all-btn");
+  const contributorClearBtn = document.getElementById("contributor-clear-btn");
+  const contributorSelectedCount = document.getElementById("contributor-selected-count");
+  const contributorOptionsList = document.getElementById("contributor-options-list");
+  const activeContributorBanner = document.getElementById("active-contributor-banner");
+  const activeContributorName = document.getElementById("active-contributor-name");
+  const activeContributorCount = document.getElementById("active-contributor-count");
+  const activeContributorChips = document.getElementById("active-contributor-chips");
+  const activeContributorBreakdown = document.getElementById("active-contributor-breakdown");
+  const clearContributorFilterBtn = document.getElementById("clear-contributor-filter-btn");
+
+  // Contributors Modal DOM Elements
+  const contributorsModal = document.getElementById("contributors-modal");
+  const contributorsModalTitle = document.getElementById("contributors-modal-title");
+  const contributorsModalCloseBtn = document.getElementById("contributors-modal-close-btn");
+  const contributorsModalBody = document.getElementById("contributors-modal-body");
+
+  // Multi-select state
+  let selectedContributors = new Set();
   const sortFilter = document.getElementById("sort-filter");
   const resetFiltersBtn = document.getElementById("reset-filters-btn");
   const findingsContainer = document.getElementById("findings-container");
@@ -1095,8 +1121,10 @@
       executiveSummaryText.textContent = data.executive_summary || data.summary || "No executive summary provided for this review run.";
     }
 
-    // Cross-Cutting Themes
-    renderThemes(data.themes || []);
+    // Cross-Cutting Themes (Removed from UI per spec, harmless no-op)
+    if (themesSection && themesGrid) {
+      renderThemes(data.themes || []);
+    }
 
     // Tech Stack & Target Codebase Snapshot
     renderTechStackSection(data);
@@ -1110,6 +1138,7 @@
 
     // Findings Filter Setup & Render
     populateCategories();
+    populateContributors(data.repository_overview);
     populateCompareSelector();
     if (compareReportSelect && compareReportSelect.value) {
       loadComparisonReport(compareReportSelect.value);
@@ -1238,7 +1267,7 @@
     const frameworks = overview.frameworks && overview.frameworks.length > 0 ? [...overview.frameworks] : [];
     // 3. PACKAGE MANAGERS & LOCKFILES
     const packageManagers = overview.package_managers && overview.package_managers.length > 0 ? [...overview.package_managers] : [];
-    const lockfiles = overview.lockfiles && overview.lockfiles.length > 0 ? [...overview.lockfiles] : [];
+    const lockfiles = [...new Set((overview.lockfiles || []).map(l => String(l).split("/").pop().trim()).filter(Boolean))];
     const hasLockfile = overview.has_lockfile === true || lockfiles.length > 0;
     // 4. TESTS, CI, SCALE & GIT
     const testCount = overview.test_files_count || 0;
@@ -1353,7 +1382,7 @@
     const lockBadge = document.createElement("span");
     if (hasLockfile) {
       lockBadge.className = "badge badge-lockfile verified";
-      const lockList = lockfiles.length > 0 ? lockfiles.map(l => l.split("/").pop()).join(", ") : "package-lock.json, uv.lock";
+      const lockList = lockfiles.length > 0 ? lockfiles.join(", ") : "package-lock.json, uv.lock";
       lockBadge.textContent = `✓ Lockfile: ${lockList}`;
     } else {
       lockBadge.className = "badge badge-lockfile missing";
@@ -1481,9 +1510,9 @@
 
     // Supply Chain Posture: Package Manager & Lockfile
     if (fingerprintLockfileBadge) {
-      const lockfiles = overview.lockfiles || [];
+      const lockfiles = [...new Set((overview.lockfiles || []).map(l => String(l).split("/").pop().trim()).filter(Boolean))];
       const hasLock = overview.has_lockfile || lockfiles.length > 0;
-      const primaryLock = lockfiles.length > 0 ? lockfiles[0].split("/").pop() : "";
+      const primaryLock = lockfiles.length > 0 ? lockfiles[0] : "";
 
       if (hasLock) {
         fingerprintLockfileBadge.className = "fingerprint-lockfile-badge verified";
@@ -1879,6 +1908,57 @@
     });
   }
 
+  // Resolve effective contributors with deterministic fallback to repository overview
+  function getEffectiveContributorsForFinding(finding, report) {
+    if (!finding) return [];
+    if (Array.isArray(finding.contributors) && finding.contributors.length > 0) {
+      return finding.contributors;
+    }
+    if (Array.isArray(finding.evidence_details) && finding.evidence_details.length > 0) {
+      const aggMap = new Map();
+      finding.evidence_details.forEach(ed => {
+        if (Array.isArray(ed.contributors)) {
+          ed.contributors.forEach(c => {
+            if (!c || !c.name) return;
+            const existing = aggMap.get(c.name);
+            if (!existing) {
+              aggMap.set(c.name, { ...c });
+            } else {
+              existing.lines_owned = (existing.lines_owned || 0) + (c.lines_owned || 0);
+              existing.commit_count = Math.max(existing.commit_count || 1, c.commit_count || 1);
+              if (c.ownership_percentage) {
+                existing.ownership_percentage = Math.max(existing.ownership_percentage || 0, c.ownership_percentage);
+              }
+            }
+          });
+        }
+      });
+      if (aggMap.size > 0) {
+        return Array.from(aggMap.values());
+      }
+    }
+    if (finding.primary_contributor) {
+      return [{
+        name: finding.primary_contributor,
+        ownership_percentage: 100,
+        commit_count: 1,
+      }];
+    }
+    const r = report || currentReportData;
+    const repoContribs = r?.repository_overview?.contributors;
+    if (Array.isArray(repoContribs) && repoContribs.length > 0) {
+      return repoContribs.map(c => ({
+        name: c.name,
+        email: c.email || "",
+        ownership_percentage: c.commit_percentage ?? 100,
+        commit_count: c.commits_count ?? 1,
+        latest_commit_sha: c.latest_commit_sha || "",
+        latest_commit_date: c.latest_commit_date || "",
+      }));
+    }
+    return [];
+  }
+
   // Developer Triage Markdown & AI Prompt Generators
   function generateIssueMarkdown(finding) {
     const sev = (finding.severity || "MEDIUM").toUpperCase();
@@ -1897,14 +1977,33 @@
         ? finding.evidence.map(e => `\`${e}\``).join(", ")
         : "None specified";
 
+    let contribStr = "";
+    const effContribs = getEffectiveContributorsForFinding(finding, currentReportData);
+    if (effContribs.length > 0) {
+      contribStr = effContribs.map(c => {
+        const pct = c.ownership_percentage !== undefined ? ` (${c.ownership_percentage}%)` : "";
+        const sha = c.latest_commit_sha ? ` [commit ${c.latest_commit_sha}]` : "";
+        return `${c.name}${pct}${sha}`;
+      }).join(", ");
+    } else if (finding.primary_contributor) {
+      contribStr = finding.primary_contributor;
+    }
+
     const summary = finding.summary || finding.description || "No summary provided.";
     const impact = finding.impact || "No impact details provided.";
     const rec = finding.recommendation || "No recommendation provided.";
 
-    return [
+    const headerLines = [
       `### [${sev} | ${prio}] ${finding.title}${idSuffix}`,
       `- **Category:** \`${cat}\` | **Confidence:** ${conf}%${agents ? ` | **Corroborated by:** ${agents}` : ""}`,
       `- **Locations:** ${locations}`,
+    ];
+    if (contribStr) {
+      headerLines.push(`- **Attributed Contributors:** ${contribStr}`);
+    }
+
+    return [
+      ...headerLines,
       "",
       "**Summary**",
       summary,
@@ -1954,6 +2053,20 @@
       `**Title:** ${title}`,
       `**Category:** ${cat} | **Severity:** ${sev} | **Priority:** ${prio}`,
     ];
+
+    let contribStr = "";
+    const effContribs = getEffectiveContributorsForFinding(finding, currentReportData);
+    if (effContribs.length > 0) {
+      contribStr = effContribs.map(c => {
+        const pct = c.ownership_percentage !== undefined ? ` (${c.ownership_percentage}%)` : "";
+        return `${c.name}${pct}`;
+      }).join(", ");
+    } else if (finding.primary_contributor) {
+      contribStr = finding.primary_contributor;
+    }
+    if (contribStr) {
+      parts.push(`**Authors/Contributors:** ${contribStr}`);
+    }
 
     if (locLines.length > 0) {
       parts.push("", "**Target Files & Locations:**", ...locLines);
@@ -2161,6 +2274,202 @@
     }
   }
 
+  // Contributor Combobox UI Helpers
+  function updateContributorComboboxUI() {
+    if (contributorDropdownLabel) {
+      if (selectedContributors.size === 0) {
+        contributorDropdownLabel.textContent = "All Contributors";
+      } else if (selectedContributors.size === 1) {
+        contributorDropdownLabel.textContent = `👤 ${Array.from(selectedContributors)[0]}`;
+      } else {
+        contributorDropdownLabel.textContent = `👤 ${selectedContributors.size} Contributors Selected`;
+      }
+    }
+    if (contributorDropdownClearBtn) {
+      contributorDropdownClearBtn.classList.toggle("hidden", selectedContributors.size === 0);
+    }
+    if (contributorSelectedCount) {
+      contributorSelectedCount.textContent = `${selectedContributors.size} selected`;
+    }
+
+    if (contributorOptionsList) {
+      contributorOptionsList.querySelectorAll(".contributor-checkbox").forEach(cb => {
+        const name = cb.getAttribute("data-name");
+        cb.checked = selectedContributors.has(name);
+        const optRow = cb.closest(".multiselect-option");
+        if (optRow) {
+          optRow.classList.toggle("selected", selectedContributors.has(name));
+        }
+      });
+    }
+
+    if (contributorFilter) {
+      if (selectedContributors.size === 0) {
+        contributorFilter.value = "all";
+      } else {
+        Array.from(contributorFilter.options).forEach(opt => {
+          opt.selected = selectedContributors.has(opt.value);
+        });
+      }
+    }
+  }
+
+  function selectSingleContributor(name) {
+    selectedContributors.clear();
+    if (name && name !== "all") {
+      selectedContributors.add(name);
+    }
+    updateContributorComboboxUI();
+    applyFindingsFilter();
+    const section = document.getElementById("findings-explorer-section");
+    if (section) section.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // Contributor Filter Populator
+  function populateContributors(overview) {
+    if (!contributorFilter) return;
+    const previous = contributorFilter.value;
+    contributorFilter.innerHTML = '<option value="all">All Contributors</option>';
+
+    if (contributorOptionsList) {
+      contributorOptionsList.innerHTML = "";
+    }
+
+    const repoOverview = overview || (currentReportData ? currentReportData.repository_overview : null);
+    const commitShares = {};
+    if (repoOverview && Array.isArray(repoOverview.contributors)) {
+      repoOverview.contributors.forEach(c => {
+        if (c.name) {
+          commitShares[c.name] = {
+            commit_percentage: c.commit_percentage,
+            commits_count: c.commits_count,
+            email: c.email || "",
+          };
+        }
+      });
+    }
+
+    const contribCounts = {};
+    allFindings.forEach(f => {
+      const eff = getEffectiveContributorsForFinding(f, currentReportData);
+      const seenForFinding = new Set();
+      eff.forEach(c => {
+        if (c && c.name) seenForFinding.add(c.name);
+      });
+      seenForFinding.forEach(name => {
+        contribCounts[name] = (contribCounts[name] || 0) + 1;
+      });
+    });
+
+    Object.keys(commitShares).forEach(name => {
+      if (contribCounts[name] === undefined) {
+        contribCounts[name] = 0;
+      }
+    });
+
+    const contribNames = Object.keys(contribCounts);
+    contribNames.sort((a, b) => {
+      const cntA = contribCounts[a];
+      const cntB = contribCounts[b];
+      if (cntB !== cntA) return cntB - cntA;
+      const shareA = (commitShares[a] && commitShares[a].commits_count) || 0;
+      const shareB = (commitShares[b] && commitShares[b].commits_count) || 0;
+      if (shareB !== shareA) return shareB - shareA;
+      return a.localeCompare(b);
+    });
+
+    contribNames.forEach(name => {
+      const count = contribCounts[name];
+      const share = commitShares[name];
+      let shareStr = "";
+      if (share && share.commit_percentage !== undefined && share.commit_percentage > 0) {
+        shareStr = ` • ${share.commit_percentage}% repo`;
+      }
+      const label = `${name} (${count} finding${count === 1 ? '' : 's'}${shareStr})`;
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = label;
+      contributorFilter.appendChild(opt);
+
+      // Multi-select combobox row
+      if (contributorOptionsList) {
+        const optionRow = document.createElement("div");
+        optionRow.className = "multiselect-option";
+        optionRow.setAttribute("data-name", name);
+        if (selectedContributors.has(name)) {
+          optionRow.classList.add("selected");
+        }
+
+        const leftDiv = document.createElement("div");
+        leftDiv.className = "multiselect-option-left";
+
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "multiselect-option-checkbox contributor-checkbox";
+        cb.setAttribute("data-name", name);
+        cb.checked = selectedContributors.has(name);
+
+        const textDiv = document.createElement("div");
+        textDiv.className = "multiselect-option-text";
+
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "multiselect-option-name";
+        nameSpan.textContent = name;
+        textDiv.appendChild(nameSpan);
+
+        if (share && share.email) {
+          const emailSpan = document.createElement("span");
+          emailSpan.className = "multiselect-option-email";
+          emailSpan.textContent = `<${share.email}>`;
+          textDiv.appendChild(emailSpan);
+        }
+
+        leftDiv.appendChild(cb);
+        leftDiv.appendChild(textDiv);
+
+        const badgeSpan = document.createElement("span");
+        badgeSpan.className = "multiselect-option-badge";
+        badgeSpan.textContent = `${count} issue${count === 1 ? '' : 's'}${shareStr}`;
+
+        optionRow.appendChild(leftDiv);
+        optionRow.appendChild(badgeSpan);
+
+        optionRow.addEventListener("click", (e) => {
+          if (e.target !== cb) {
+            cb.checked = !cb.checked;
+          }
+          if (cb.checked) {
+            selectedContributors.add(name);
+          } else {
+            selectedContributors.delete(name);
+          }
+          updateContributorComboboxUI();
+          applyFindingsFilter();
+        });
+
+        cb.addEventListener("change", (e) => {
+          e.stopPropagation();
+          if (cb.checked) {
+            selectedContributors.add(name);
+          } else {
+            selectedContributors.delete(name);
+          }
+          updateContributorComboboxUI();
+          applyFindingsFilter();
+        });
+
+        contributorOptionsList.appendChild(optionRow);
+      }
+    });
+
+    if (previous && Array.from(contributorFilter.options).some(o => o.value === previous)) {
+      contributorFilter.value = previous;
+    } else if (selectedContributors.size === 0) {
+      contributorFilter.value = "all";
+    }
+    updateContributorComboboxUI();
+  }
+
   // Interactive Findings Filter
   function applyFindingsFilter() {
     if (!findingsContainer) return;
@@ -2170,6 +2479,7 @@
     const selectedPrio = (priorityFilter?.value || "ALL").toUpperCase();
     const selectedCat = categoryFilter?.value || "ALL";
     const selectedTriage = (triageFilter?.value || "ALL").toUpperCase();
+    const selectedContributor = contributorFilter?.value || "all";
     const selectedSort = sortFilter?.value || "PRIORITY";
 
     // Active Theme Banner Handling
@@ -2180,7 +2490,48 @@
       if (activeThemeBanner) activeThemeBanner.classList.add("hidden");
     }
 
-    const isFiltered = query !== "" || selectedSev !== "ALL" || selectedPrio !== "ALL" || selectedCat !== "ALL" || selectedTriage !== "ALL" || activeThemeFilter !== null || activeDeltaFilter !== "ALL_ACTIVE";
+    // Active Contributor Banner Handling
+    const effectiveSelectedContribs = selectedContributors.size > 0 
+      ? Array.from(selectedContributors) 
+      : (selectedContributor !== "all" ? [selectedContributor] : []);
+
+    if (effectiveSelectedContribs.length > 0) {
+      if (activeContributorBanner) activeContributorBanner.classList.remove("hidden");
+      if (activeContributorName) {
+        activeContributorName.textContent = effectiveSelectedContribs.join(", ");
+        activeContributorName.classList.add("hidden");
+      }
+      if (activeContributorChips) {
+        activeContributorChips.innerHTML = "";
+        effectiveSelectedContribs.forEach(cName => {
+          const chip = document.createElement("span");
+          chip.className = "active-contributor-chip";
+          chip.innerHTML = `
+            <span>👤 ${escapeHtml(cName)}</span>
+            <button type="button" class="chip-remove-btn" title="Remove ${escapeHtml(cName)}">✕</button>
+          `;
+          const removeBtn = chip.querySelector(".chip-remove-btn");
+          if (removeBtn) {
+            removeBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              selectedContributors.delete(cName);
+              if (selectedContributors.size === 0 && contributorFilter) {
+                contributorFilter.value = "all";
+              }
+              updateContributorComboboxUI();
+              applyFindingsFilter();
+            });
+          }
+          activeContributorChips.appendChild(chip);
+        });
+      }
+    } else {
+      if (activeContributorBanner) activeContributorBanner.classList.add("hidden");
+      if (activeContributorChips) activeContributorChips.innerHTML = "";
+    }
+
+    const hasContribFilter = effectiveSelectedContribs.length > 0;
+    const isFiltered = query !== "" || selectedSev !== "ALL" || selectedPrio !== "ALL" || selectedCat !== "ALL" || selectedTriage !== "ALL" || hasContribFilter || activeThemeFilter !== null || activeDeltaFilter !== "ALL_ACTIVE";
     if (resetFiltersBtn) {
       resetFiltersBtn.classList.toggle("hidden", !isFiltered);
     }
@@ -2220,6 +2571,16 @@
       if (selectedCat !== "ALL" && String(f.category) !== selectedCat) {
         return false;
       }
+      // Contributor check
+      if (selectedContributors.size > 0) {
+        const eff = getEffectiveContributorsForFinding(f, currentReportData);
+        const matchesContrib = eff.some(c => c && c.name && selectedContributors.has(c.name));
+        if (!matchesContrib) return false;
+      } else if (selectedContributor !== "all") {
+        const eff = getEffectiveContributorsForFinding(f, currentReportData);
+        const matchesContrib = eff.some(c => c && c.name === selectedContributor);
+        if (!matchesContrib) return false;
+      }
       // Triage status check
       if (selectedTriage !== "ALL") {
         const fStatus = getFindingTriageStatus(f);
@@ -2235,6 +2596,8 @@
         const evDetailLocs = (f.evidence_details || []).map(ed => ed.location || "").join(" ");
         const evDetailExcerpts = (f.evidence_details || []).map(ed => ed.excerpt || "").join(" ");
         const sourceAgentsStr = (f.source_agents || []).join(" ");
+        const effContribs = getEffectiveContributorsForFinding(f, currentReportData);
+        const contribsStr = effContribs.map(c => `${c.name || ""} ${c.email || ""}`).join(" ") + " " + (f.primary_contributor || "");
 
         const searchCorpus = [
           f.id || "",
@@ -2246,6 +2609,7 @@
           f.recommendation || "",
           (f.finding_ids || []).join(" "),
           sourceAgentsStr,
+          contribsStr,
           (f.matched_themes || []).join(" "),
           (f.evidence_ids || []).join(" "),
           (f.evidence || []).join(" "),
@@ -2276,6 +2640,25 @@
     // Update active theme count if banner visible
     if (activeThemeFilter && activeThemeCount) {
       activeThemeCount.textContent = `${filtered.length} matching`;
+    }
+
+    // Update active contributor count and breakdown if banner visible
+    if (effectiveSelectedContribs.length > 0 && activeContributorBanner) {
+      if (activeContributorCount) activeContributorCount.textContent = `${filtered.length} finding${filtered.length === 1 ? '' : 's'}`;
+      const sevCounts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+      filtered.forEach(f => {
+        const s = (f.severity || "info").toLowerCase();
+        if (sevCounts[s] !== undefined) sevCounts[s]++;
+      });
+      const parts = [];
+      if (sevCounts.critical) parts.push(`${sevCounts.critical} Critical`);
+      if (sevCounts.high) parts.push(`${sevCounts.high} High`);
+      if (sevCounts.medium) parts.push(`${sevCounts.medium} Medium`);
+      if (sevCounts.low) parts.push(`${sevCounts.low} Low`);
+      if (sevCounts.info) parts.push(`${sevCounts.info} Info`);
+      if (activeContributorBreakdown) {
+        activeContributorBreakdown.textContent = parts.length > 0 ? `(${parts.join(", ")})` : "";
+      }
     }
 
     // Sort findings according to selectedSort
@@ -2332,6 +2715,8 @@
       renderFileGroupView(filtered);
     } else if (activeViewMode === "table") {
       renderCompactTableView(filtered);
+    } else if (activeViewMode === "contributor") {
+      renderFindingsByContributor(filtered);
     } else {
       renderFindingsCards(filtered);
     }
@@ -2549,38 +2934,72 @@
     headerRow.appendChild(actionsRight);
     card.appendChild(headerRow);
 
+    // Contributor Header Row (Placed immediately below badges row, above Title)
+    const cardContribs = getEffectiveContributorsForFinding(finding, currentReportData);
+    if (cardContribs && cardContribs.length > 0) {
+      const contribRow = document.createElement("div");
+      contribRow.className = "finding-contributor-row";
+
+      const isSingle = cardContribs.length === 1;
+      const primary = cardContribs[0];
+
+      const labelBtn = document.createElement("button");
+      labelBtn.type = "button";
+      labelBtn.className = "contributor-label-btn";
+      labelBtn.setAttribute("data-contributor", primary.name);
+      labelBtn.textContent = isSingle ? "Contributor" : "Contributors";
+      labelBtn.title = isSingle
+        ? `View contributor details`
+        : `View all ${cardContribs.length} contributors`;
+
+      labelBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openContributorsModal("Contributors worked in the issue", cardContribs);
+      });
+
+      const namesInline = document.createElement("div");
+      namesInline.className = "contributor-names-inline";
+
+      const primaryLink = document.createElement("button");
+      primaryLink.type = "button";
+      primaryLink.className = "contributor-name-link";
+      primaryLink.setAttribute("data-contributor", primary.name);
+      primaryLink.title = `Click to filter findings by ${escapeHtml(primary.name)} (${primary.ownership_percentage ?? 100}%)`;
+      primaryLink.textContent = primary.name;
+      primaryLink.addEventListener("click", (e) => {
+        e.stopPropagation();
+        selectSingleContributor(primary.name);
+      });
+      namesInline.appendChild(primaryLink);
+
+      if (!isSingle) {
+        const sep = document.createElement("span");
+        sep.className = "contributor-separator";
+        sep.textContent = ",";
+        namesInline.appendChild(sep);
+
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "contributor-more-btn";
+        moreBtn.textContent = `${cardContribs.length - 1}+`;
+        moreBtn.title = `Click to view all ${cardContribs.length} contributors`;
+        moreBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openContributorsModal("Contributors worked in the issue", cardContribs);
+        });
+        namesInline.appendChild(moreBtn);
+      }
+
+      contribRow.appendChild(labelBtn);
+      contribRow.appendChild(namesInline);
+      card.appendChild(contribRow);
+    }
+
     // Title
     const title = document.createElement("h3");
     title.className = "finding-title text-base font-bold text-slate-900 dark:text-slate-100";
     title.textContent = finding.title || "Untitled Finding";
     card.appendChild(title);
-
-    // Theme Pill(s)
-    const matchedThemeTitles = (finding.matched_themes && finding.matched_themes.length > 0)
-      ? finding.matched_themes
-      : (allThemes || []).filter(t => findFindingsForTheme(t, [finding]).length > 0).map(t => t.title);
-
-    if (matchedThemeTitles.length > 0) {
-      const themeRow = document.createElement("div");
-      themeRow.className = "flex items-center gap-1.5 flex-wrap";
-      matchedThemeTitles.forEach(tTitle => {
-        const pill = document.createElement("button");
-        pill.type = "button";
-        pill.className = "theme-link-pill inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition cursor-pointer";
-        pill.innerHTML = `<span class="text-indigo-400 font-bold text-[10px]">#</span><span>Theme: ${escapeHtml(tTitle)}</span>`;
-        pill.title = `Click to filter findings by theme: ${tTitle}`;
-        pill.addEventListener("click", () => {
-          activeThemeFilter = tTitle;
-          applyFindingsFilter();
-          renderThemes(allThemes);
-          if (activeThemeBanner) {
-            activeThemeBanner.scrollIntoView({ behavior: "smooth", block: "start" });
-          }
-        });
-        themeRow.appendChild(pill);
-      });
-      card.appendChild(themeRow);
-    }
 
     // Details wrapper
     const details = document.createElement("div");
@@ -2958,6 +3377,156 @@
     });
   }
 
+  // Render Group by Contributor View
+  function renderFindingsByContributor(findings) {
+    findingsContainer.innerHTML = "";
+    if (findings.length === 0) {
+      findingsContainer.innerHTML = `
+        <div class="card p-8 text-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700">
+          <p class="text-slate-500 dark:text-slate-400 font-medium">No findings match the selected filters.</p>
+          <button type="button" id="clear-filters-link" class="mt-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">
+            Reset filters
+          </button>
+        </div>
+      `;
+      const link = document.getElementById("clear-filters-link");
+      if (link) link.addEventListener("click", resetAllFilters);
+      return;
+    }
+
+    const repoOverview = currentReportData ? currentReportData.repository_overview : null;
+    const repoContribsMap = {};
+    if (repoOverview && Array.isArray(repoOverview.contributors)) {
+      repoOverview.contributors.forEach(c => {
+        if (c.name) repoContribsMap[c.name] = c;
+      });
+    }
+
+    const groups = new Map();
+    findings.forEach(f => {
+      const eff = getEffectiveContributorsForFinding(f, currentReportData);
+      let contributorName = (eff.length > 0 && eff[0].name) ? eff[0].name : "Unattributed / Repository-Wide";
+      if (!groups.has(contributorName)) {
+        groups.set(contributorName, []);
+      }
+      groups.get(contributorName).push(f);
+    });
+
+    const SEVERITY_RANKS = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
+
+    const sortedGroups = Array.from(groups.entries()).sort((a, b) => {
+      if (a[0] === "Unattributed / Repository-Wide") return 1;
+      if (b[0] === "Unattributed / Repository-Wide") return -1;
+      const maxSevA = Math.max(...a[1].map(f => SEVERITY_RANKS[(f.severity || "info").toLowerCase()] || 0));
+      const maxSevB = Math.max(...b[1].map(f => SEVERITY_RANKS[(f.severity || "info").toLowerCase()] || 0));
+      if (maxSevB !== maxSevA) return maxSevB - maxSevA;
+      if (b[1].length !== a[1].length) return b[1].length - a[1].length;
+      return a[0].localeCompare(b[0]);
+    });
+
+    sortedGroups.forEach(([contributorName, groupFindings], groupIdx) => {
+      const groupCard = document.createElement("div");
+      groupCard.className = "contributor-group-card card rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden space-y-0 mb-4";
+
+      const header = document.createElement("div");
+      header.className = "contributor-group-header p-3.5 sm:p-4 bg-slate-50/80 dark:bg-slate-900/60 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 flex items-center justify-between gap-3 cursor-pointer select-none transition border-b border-slate-200 dark:border-slate-800";
+
+      const leftDiv = document.createElement("div");
+      leftDiv.className = "flex items-center gap-2.5 flex-wrap min-w-0";
+
+      const avatar = document.createElement("span");
+      avatar.className = "text-base";
+      avatar.textContent = "👤";
+      leftDiv.appendChild(avatar);
+
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "contributor-group-name font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate";
+      nameSpan.textContent = contributorName;
+      leftDiv.appendChild(nameSpan);
+
+      const meta = repoContribsMap[contributorName];
+      if (meta && meta.email) {
+        const emailSpan = document.createElement("span");
+        emailSpan.className = "contributor-group-email text-xs text-slate-500 dark:text-slate-400 font-mono";
+        emailSpan.textContent = `<${meta.email}>`;
+        leftDiv.appendChild(emailSpan);
+      }
+
+      if (meta && meta.commit_percentage !== undefined) {
+        const shareBadge = document.createElement("span");
+        shareBadge.className = "contributor-group-commit-badge";
+        const commitsCount = meta.commits_count !== undefined ? meta.commits_count : 0;
+        shareBadge.textContent = `${meta.commit_percentage}% commits (${commitsCount} commits)`;
+        leftDiv.appendChild(shareBadge);
+      }
+
+      header.appendChild(leftDiv);
+
+      const rightDiv = document.createElement("div");
+      rightDiv.className = "flex items-center gap-2.5 flex-wrap shrink-0";
+
+      const countBadge = document.createElement("span");
+      countBadge.className = "contributor-group-count-badge px-2.5 py-0.5 rounded-full text-xs font-bold";
+      countBadge.textContent = `${groupFindings.length} issue${groupFindings.length === 1 ? "" : "s"}`;
+      rightDiv.appendChild(countBadge);
+
+      const sevCounts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+      groupFindings.forEach(f => {
+        const s = (f.severity || "info").toLowerCase();
+        if (sevCounts[s] !== undefined) sevCounts[s]++;
+      });
+
+      if (sevCounts.critical > 0) {
+        const b = document.createElement("span");
+        b.className = "px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300";
+        b.textContent = `${sevCounts.critical} Crit`;
+        rightDiv.appendChild(b);
+      }
+      if (sevCounts.high > 0) {
+        const b = document.createElement("span");
+        b.className = "px-1.5 py-0.5 rounded text-[10px] font-bold bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300";
+        b.textContent = `${sevCounts.high} High`;
+        rightDiv.appendChild(b);
+      }
+      if (sevCounts.medium > 0) {
+        const b = document.createElement("span");
+        b.className = "px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300";
+        b.textContent = `${sevCounts.medium} Med`;
+        rightDiv.appendChild(b);
+      }
+      if (sevCounts.low > 0) {
+        const b = document.createElement("span");
+        b.className = "px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300";
+        b.textContent = `${sevCounts.low} Low`;
+        rightDiv.appendChild(b);
+      }
+
+      const chevron = document.createElement("span");
+      chevron.className = "contributor-group-chevron text-slate-400 transition-transform duration-200";
+      chevron.innerHTML = `
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+      `;
+      rightDiv.appendChild(chevron);
+
+      header.appendChild(rightDiv);
+      groupCard.appendChild(header);
+
+      const body = document.createElement("div");
+      body.className = "contributor-group-body p-4 space-y-4 bg-white/40 dark:bg-slate-900/40";
+      groupFindings.forEach((finding, idx) => {
+        body.appendChild(createFindingCard(finding, `c-${groupIdx}-${idx}`));
+      });
+      groupCard.appendChild(body);
+
+      header.addEventListener("click", () => {
+        const isCollapsed = body.classList.toggle("hidden");
+        chevron.style.transform = isCollapsed ? "rotate(-90deg)" : "rotate(0deg)";
+      });
+
+      findingsContainer.appendChild(groupCard);
+    });
+  }
+
   // Render Compact Table View (Phase 4)
   function renderCompactTableView(findings) {
     findingsContainer.innerHTML = "";
@@ -2976,23 +3545,24 @@
     }
 
     const tableWrapper = document.createElement("div");
-    tableWrapper.className = "card rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto shadow-sm";
+    tableWrapper.className = "findings-table-wrapper table-view-container card rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm";
 
     const table = document.createElement("table");
-    table.className = "findings-compact-table w-full text-left text-xs";
+    table.className = "findings-table findings-compact-table w-full text-left text-xs";
 
     const thead = document.createElement("thead");
     thead.innerHTML = `
       <tr class="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 uppercase tracking-wider font-semibold">
-        <th class="py-2.5 px-3">ID</th>
-        <th class="py-2.5 px-3">Priority</th>
-        <th class="py-2.5 px-3">Severity</th>
-        <th class="py-2.5 px-3">Category</th>
-        <th class="py-2.5 px-3">Title</th>
-        <th class="py-2.5 px-3">Primary Location</th>
-        <th class="py-2.5 px-3 text-center">Consensus</th>
-        ${baselineReportData ? '<th class="py-2.5 px-3 text-center">Delta</th>' : ''}
-        <th class="py-2.5 px-3 text-right">Triage Status</th>
+        <th class="py-2.5 px-2" style="width: 7%;">ID</th>
+        <th class="py-2.5 px-2" style="width: 5%;">PRI</th>
+        <th class="py-2.5 px-2" style="width: 8%;">SEVERITY</th>
+        <th class="py-2.5 px-2" style="width: 10%;">CATEGORY</th>
+        <th class="py-2.5 px-2" style="width: ${baselineReportData ? '17%' : '20%'};">TITLE</th>
+        <th class="py-2.5 px-2" style="width: 20%;">PRIMARY LOCATION</th>
+        <th class="py-2.5 px-2" style="width: 14%;">CONTRIBUTOR</th>
+        <th class="py-2.5 px-2 text-center" style="width: 7%;">AGENTS</th>
+        ${baselineReportData ? '<th class="py-2.5 px-2 text-center" style="width: 4%;">DELTA</th>' : ''}
+        <th class="py-2.5 px-2 text-right" style="width: ${baselineReportData ? '8%' : '9%'};">STATUS</th>
       </tr>
     `;
     table.appendChild(thead);
@@ -3020,41 +3590,80 @@
       else if (prio === "P2") prioBadgeClass = "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 font-semibold";
 
       const tr = document.createElement("tr");
-      tr.className = "table-row-item hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition";
+      tr.className = "finding-table-row table-summary-row table-row-item hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition";
 
       let deltaCellHtml = "";
       if (baselineReportData) {
         if (finding._deltaStatus === "NEW") {
-          deltaCellHtml = '<td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">+ New</span></td>';
+          deltaCellHtml = '<td class="py-2.5 px-2 delta-col text-center"><span class="delta-badge px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">+ New</span></td>';
         } else if (finding._deltaStatus === "RESOLVED") {
-          deltaCellHtml = '<td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">&check; Resolved</span></td>';
+          deltaCellHtml = '<td class="py-2.5 px-2 delta-col text-center"><span class="delta-badge px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">&check; Resolved</span></td>';
         } else {
-          deltaCellHtml = '<td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">= Unchanged</span></td>';
+          deltaCellHtml = '<td class="py-2.5 px-2 delta-col text-center"><span class="delta-badge px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">= Unchanged</span></td>';
         }
       }
 
+      let contribCellHtml = '<span class="text-slate-400 font-mono text-[11px]">—</span>';
+      const eff = getEffectiveContributorsForFinding(finding, currentReportData);
+      const primaryContrib = eff.length > 0 ? eff[0] : null;
+      if (primaryContrib && primaryContrib.name) {
+        const pct = primaryContrib.ownership_percentage !== undefined 
+          ? Number(primaryContrib.ownership_percentage).toFixed(1).replace(/\.0$/, "") 
+          : "100";
+        const extraCount = eff.length - 1;
+        contribCellHtml = `
+          <button
+            type="button"
+            class="table-contributor-modal-btn contributor-pill"
+            data-open-contributors-finding-id="${escapeHtml(id)}"
+            title="Click to view all contributors who worked on this issue"
+          >
+            <span class="table-contrib-name">👤 ${escapeHtml(primaryContrib.name)}</span>
+            <span class="table-contrib-pct">${pct}%</span>${extraCount > 0 ? `<span class="table-contrib-more">+${extraCount}</span>` : ''}
+          </button>
+        `;
+      }
+
       tr.innerHTML = `
-        <td class="py-2.5 px-3 font-mono font-bold text-slate-900 dark:text-slate-100">${escapeHtml(id)}</td>
-        <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[11px] ${prioBadgeClass}">${prio}</span></td>
-        <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase ${sevBadgeClass}">${sev}</span></td>
-        <td class="py-2.5 px-3 text-slate-600 dark:text-slate-400">${escapeHtml(cat)}</td>
-        <td class="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100">${escapeHtml(finding.title || "Untitled")}</td>
-        <td class="py-2.5 px-3 font-mono text-[11px] text-slate-600 dark:text-slate-400 max-w-[200px] truncate" title="${escapeHtml(primaryLoc)}">${escapeHtml(primaryLoc)}</td>
-        <td class="py-2.5 px-3 text-center font-mono">${agentCount > 1 ? `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300">${agentCount} agents</span>` : '<span class="text-slate-400">1</span>'}</td>
+        <td class="py-2.5 px-2 font-mono font-bold text-slate-900 dark:text-slate-100">${escapeHtml(id)}</td>
+        <td class="py-2.5 px-2"><span class="priority-badge px-2 py-0.5 rounded text-[11px] ${prioBadgeClass}">${prio}</span></td>
+        <td class="py-2.5 px-2"><span class="severity-badge px-2 py-0.5 rounded text-[11px] font-bold uppercase ${sevBadgeClass}">${sev}</span></td>
+        <td class="py-2.5 px-2 category-col text-slate-600 dark:text-slate-400">${escapeHtml(cat)}</td>
+        <td class="py-2.5 px-2 title-col font-medium text-slate-900 dark:text-slate-100">${escapeHtml(finding.title || "Untitled")}</td>
+        <td class="py-2.5 px-2 location-col font-mono text-[11px] text-slate-600 dark:text-slate-400" title="${escapeHtml(primaryLoc)}">${escapeHtml(primaryLoc)}</td>
+        <td class="py-2.5 px-2 contrib-col" onclick="event.stopPropagation()">${contribCellHtml}</td>
+        <td class="py-2.5 px-2 consensus-col text-center font-mono">${agentCount > 1 ? `<span class="consensus-badge px-2 py-0.5 rounded text-[11px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300">${agentCount} agents</span>` : '<span class="text-slate-400">1</span>'}</td>
         ${deltaCellHtml}
-        <td class="py-2.5 px-3 text-right" onclick="event.stopPropagation()"></td>
+        <td class="py-2.5 px-2 triage-col text-right" onclick="event.stopPropagation()"></td>
       `;
 
-      const triageCell = tr.lastElementChild;
-      const triageSelect = document.createElement("select");
-      triageSelect.className = "triage-status-select triage-select filter-select text-[11px] py-0.5 px-2 h-7 rounded-md font-semibold";
+      const modalBtn = tr.querySelector(".table-contributor-modal-btn");
+      if (modalBtn) {
+        modalBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          openContributorsModal("Contributors worked in the issue", eff);
+        });
+      }
+
+      const triageCell = tr.querySelector(".triage-col") || tr.lastElementChild;
       const currTriage = getFindingTriageStatus(finding);
-      [
+      const triageOptions = [
         { val: "OPEN", label: "Open" },
         { val: "IN_PROGRESS", label: "In Progress" },
         { val: "ACKNOWLEDGED", label: "Acknowledged" },
         { val: "FALSE_POSITIVE", label: "False Positive" },
-      ].forEach(opt => {
+      ];
+      const currentStatusLabel = (triageOptions.find(o => o.val === currTriage) || triageOptions[0]).label;
+
+      const printStatusSpan = document.createElement("span");
+      printStatusSpan.className = "print-only-triage-status";
+      printStatusSpan.textContent = currentStatusLabel;
+      triageCell.appendChild(printStatusSpan);
+
+      const triageSelect = document.createElement("select");
+      triageSelect.className = "triage-status-select triage-select filter-select text-[11px] py-0.5 px-2 h-7 rounded-md font-semibold";
+      triageOptions.forEach(opt => {
         const o = document.createElement("option");
         o.value = opt.val;
         o.textContent = opt.label;
@@ -3063,6 +3672,8 @@
       });
       triageSelect.addEventListener("change", async (e) => {
         e.stopPropagation();
+        const selectedOpt = triageOptions.find(o => o.val === e.target.value);
+        if (selectedOpt) printStatusSpan.textContent = selectedOpt.label;
         await persistTriageStatus(finding, e.target.value, triageSelect);
       });
       triageCell.appendChild(triageSelect);
@@ -3070,10 +3681,10 @@
       tbody.appendChild(tr);
 
       const detailTr = document.createElement("tr");
-      detailTr.className = "hidden bg-slate-50/40 dark:bg-slate-900/40";
+      detailTr.className = "finding-table-detail-row table-detail-row hidden bg-slate-50/40 dark:bg-slate-900/40";
       const detailTd = document.createElement("td");
-      detailTd.colSpan = baselineReportData ? 9 : 8;
-      detailTd.className = "p-4";
+      detailTd.colSpan = baselineReportData ? 10 : 9;
+      detailTd.className = "table-detail-cell p-4";
       detailTd.appendChild(createFindingCard(finding, `table-${idx}`));
       detailTr.appendChild(detailTd);
       tbody.appendChild(detailTr);
@@ -3088,6 +3699,97 @@
     findingsContainer.appendChild(tableWrapper);
   }
 
+  const renderFindingsTable = renderCompactTableView;
+
+  // Contributors Worked in Issue Modal Helpers
+  function openContributorsModal(titleOrFinding, contributors) {
+    if (!contributorsModal) return;
+    let title = "Contributors worked in the issue";
+    let contribs = contributors;
+    if (titleOrFinding && typeof titleOrFinding === "object" && !Array.isArray(titleOrFinding)) {
+      title = titleOrFinding.title ? `Contributors: ${titleOrFinding.title}` : "Contributors worked in the issue";
+      contribs = getEffectiveContributorsForFinding(titleOrFinding, currentReportData);
+    } else if (typeof titleOrFinding === "string") {
+      title = titleOrFinding;
+    }
+    if (contributorsModalTitle) contributorsModalTitle.textContent = title;
+    if (contributorsModalBody) {
+      contributorsModalBody.innerHTML = "";
+      (contribs || []).forEach((c, index) => {
+        const item = document.createElement("div");
+        item.className = "contributor-modal-item";
+
+        const pct = c.ownership_percentage !== undefined 
+          ? Number(c.ownership_percentage).toFixed(1).replace(/\.0$/, "") 
+          : "100";
+        const linesOwned = Number(c.lines_owned || 0);
+        const commitCount = Number(c.commit_count || c.commits_count || 1);
+        const latestSha = c.latest_commit_sha ? String(c.latest_commit_sha).slice(0, 7) : null;
+        const latestDate = c.latest_commit_date ? String(c.latest_commit_date).slice(0, 10) : null;
+        const email = c.email || "";
+        const name = c.name || "Unknown";
+
+        item.innerHTML = `
+          <div class="contributor-modal-top">
+            <div class="contributor-modal-name">${index + 1}. ${escapeHtml(name)}</div>
+            <div class="contributor-modal-pct">Contributed: ${pct}%</div>
+            <div class="contributor-modal-provenance">
+              ${linesOwned > 0 ? `<span class="prov-item" title="Blamed lines in evidence">${linesOwned} ${linesOwned === 1 ? 'line' : 'lines'}</span><span class="prov-sep"> • </span>` : ''}
+              <span class="prov-item" title="Commits touching this evidence">${commitCount} ${commitCount === 1 ? 'commit' : 'commits'}</span>
+              ${latestSha ? `<span class="prov-sep"> • </span><span class="prov-item prov-sha" title="Latest commit${latestDate ? ' on ' + escapeHtml(latestDate) : ''}">Latest: <code>${escapeHtml(latestSha)}</code>${latestDate ? ` (${escapeHtml(latestDate)})` : ''}</span>` : ''}
+            </div>
+          </div>
+          <div class="contributor-modal-bottom">
+            <span class="contributor-email-label">Email:</span>
+            <button type="button" class="contributor-email-box" data-email="${escapeHtml(email)}" title="Click to copy email">
+              <span class="email-text">${escapeHtml(email || "Not available in git log")}</span>
+            </button>
+            <button type="button" class="contributor-modal-filter-btn" data-contributor="${escapeHtml(c.name || '')}" title="Filter by ${escapeHtml(c.name || '')}">
+              Filter
+            </button>
+          </div>
+        `;
+
+        const emailBtn = item.querySelector(".contributor-email-box");
+        if (emailBtn && email) {
+          emailBtn.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            try {
+              await navigator.clipboard.writeText(email);
+              emailBtn.classList.add("contributor-email-copied");
+              const span = emailBtn.querySelector(".email-text");
+              if (span) span.textContent = "✓ Copied!";
+              setTimeout(() => {
+                emailBtn.classList.remove("contributor-email-copied");
+                if (span) span.textContent = email;
+              }, 1500);
+            } catch (err) {
+              console.error("Failed to copy email", err);
+            }
+          });
+        }
+
+        const filterBtn = item.querySelector(".contributor-modal-filter-btn");
+        if (filterBtn) {
+          filterBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (c.name) {
+              selectSingleContributor(c.name);
+            }
+            closeContributorsModal();
+          });
+        }
+
+        contributorsModalBody.appendChild(item);
+      });
+    }
+    contributorsModal.classList.remove("hidden");
+  }
+
+  function closeContributorsModal() {
+    if (contributorsModal) contributorsModal.classList.add("hidden");
+  }
+
   function resetAllFilters() {
     activeThemeFilter = null;
     activeDeltaFilter = "ALL_ACTIVE";
@@ -3099,6 +3801,19 @@
     if (priorityFilter) priorityFilter.value = "ALL";
     if (categoryFilter) categoryFilter.value = "ALL";
     if (triageFilter) triageFilter.value = "ALL";
+    selectedContributors.clear();
+    if (contributorFilter) contributorFilter.value = "all";
+    if (contributorSearchInput) {
+      contributorSearchInput.value = "";
+      if (contributorOptionsList) {
+        contributorOptionsList.querySelectorAll(".multiselect-option").forEach(opt => opt.style.display = "");
+      }
+    }
+    if (contributorDropdownMenu && !contributorDropdownMenu.classList.contains("hidden")) {
+      contributorDropdownMenu.classList.add("hidden");
+      if (contributorDropdownBtn) contributorDropdownBtn.setAttribute("aria-expanded", "false");
+    }
+    updateContributorComboboxUI();
     if (sortFilter) sortFilter.value = "PRIORITY";
     applyFindingsFilter();
     renderThemes(allThemes);
@@ -3165,6 +3880,110 @@
   if (triageFilter) triageFilter.addEventListener("change", applyFindingsFilter);
   if (sortFilter) sortFilter.addEventListener("change", applyFindingsFilter);
   if (resetFiltersBtn) resetFiltersBtn.addEventListener("click", resetAllFilters);
+
+  // Combobox dropdown trigger
+  if (contributorDropdownBtn) {
+    contributorDropdownBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!contributorDropdownMenu) return;
+      const isHidden = contributorDropdownMenu.classList.toggle("hidden");
+      contributorDropdownBtn.setAttribute("aria-expanded", isHidden ? "false" : "true");
+      if (!isHidden && contributorSearchInput) {
+        contributorSearchInput.focus();
+      }
+    });
+  }
+
+  // Click outside to close combobox dropdown
+  document.addEventListener("click", (e) => {
+    if (contributorFilterContainer && !contributorFilterContainer.contains(e.target)) {
+      if (contributorDropdownMenu && !contributorDropdownMenu.classList.contains("hidden")) {
+        contributorDropdownMenu.classList.add("hidden");
+        if (contributorDropdownBtn) contributorDropdownBtn.setAttribute("aria-expanded", "false");
+      }
+    }
+  });
+
+  // Combobox search input
+  if (contributorSearchInput) {
+    contributorSearchInput.addEventListener("input", (e) => {
+      const q = (e.target.value || "").toLowerCase().trim();
+      if (!contributorOptionsList) return;
+      contributorOptionsList.querySelectorAll(".multiselect-option").forEach(opt => {
+        const name = (opt.getAttribute("data-name") || "").toLowerCase();
+        const text = opt.textContent.toLowerCase();
+        opt.style.display = (!q || name.includes(q) || text.includes(q)) ? "" : "none";
+      });
+    });
+  }
+
+  // Combobox Select All
+  if (contributorSelectAllBtn) {
+    contributorSelectAllBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!contributorOptionsList) return;
+      contributorOptionsList.querySelectorAll(".multiselect-option").forEach(opt => {
+        if (opt.style.display !== "none") {
+          const name = opt.getAttribute("data-name");
+          if (name) selectedContributors.add(name);
+        }
+      });
+      updateContributorComboboxUI();
+      applyFindingsFilter();
+    });
+  }
+
+  // Clear contributors handler
+  const handleClearContributors = (e) => {
+    if (e) e.stopPropagation();
+    selectedContributors.clear();
+    if (contributorFilter) contributorFilter.value = "all";
+    if (contributorSearchInput) {
+      contributorSearchInput.value = "";
+      if (contributorOptionsList) {
+        contributorOptionsList.querySelectorAll(".multiselect-option").forEach(opt => opt.style.display = "");
+      }
+    }
+    updateContributorComboboxUI();
+    applyFindingsFilter();
+  };
+
+  if (contributorClearBtn) contributorClearBtn.addEventListener("click", handleClearContributors);
+  if (contributorDropdownClearBtn) contributorDropdownClearBtn.addEventListener("click", handleClearContributors);
+  if (clearContributorFilterBtn) clearContributorFilterBtn.addEventListener("click", handleClearContributors);
+
+  if (contributorFilter) {
+    contributorFilter.addEventListener("change", () => {
+      if (contributorFilter.value === "all") {
+        selectedContributors.clear();
+      } else {
+        selectedContributors.clear();
+        Array.from(contributorFilter.selectedOptions).forEach(opt => {
+          if (opt.value && opt.value !== "all") selectedContributors.add(opt.value);
+        });
+      }
+      updateContributorComboboxUI();
+      applyFindingsFilter();
+    });
+  }
+
+  // Contributors Modal Events
+  if (contributorsModalCloseBtn) contributorsModalCloseBtn.addEventListener("click", closeContributorsModal);
+  if (contributorsModal) {
+    contributorsModal.addEventListener("click", (e) => {
+      if (e.target === contributorsModal) closeContributorsModal();
+    });
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeContributorsModal();
+      if (contributorDropdownMenu && !contributorDropdownMenu.classList.contains("hidden")) {
+        contributorDropdownMenu.classList.add("hidden");
+        if (contributorDropdownBtn) contributorDropdownBtn.setAttribute("aria-expanded", "false");
+      }
+    }
+  });
   if (clearThemeFilterBtn) {
     clearThemeFilterBtn.addEventListener("click", () => {
       activeThemeFilter = null;
@@ -3334,14 +4153,8 @@
     }
 
     if (doc.how_to_use_tip) {
-      html += `
-        <div class="doc-tip-banner">
-          <div class="doc-tip-icon">💡</div>
-          <div class="doc-tip-content">
-            <span class="doc-tip-label">Pro Tip:</span> ${escapeHtml(doc.how_to_use_tip)}
-          </div>
-        </div>
-      `;
+      const tipText = String(doc.how_to_use_tip).trim();
+      html += `<div class="doc-tip-banner doc-pro-tip"><div class="doc-tip-icon">💡</div><div class="doc-tip-content"><span class="doc-tip-label font-bold">PRO TIP:</span> ${escapeHtml(tipText)}</div></div>`;
     }
 
     modalBody.innerHTML = html;
