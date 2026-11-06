@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from collections.abc import Sequence
 from typing import Any
 
@@ -54,24 +55,58 @@ class ReviewSynthesisAgent:
         prompt = self._build_prompt(source_findings)
 
         try:
-            raw_synthesis = self.llm.generate_structured(
-                system_prompt=SYNTHESIS_PROMPT,
-                user_prompt=prompt,
-                response_model=ReviewSynthesis,
-            )
-        except TypeError:
-            raw_synthesis = self.llm.generate_structured(
-                f"{SYNTHESIS_PROMPT}\n\n{prompt}",
-                response_model=ReviewSynthesis,
-            )
+            try:
+                raw_synthesis = self.llm.generate_structured(
+                    system_prompt=SYNTHESIS_PROMPT,
+                    user_prompt=prompt,
+                    response_model=ReviewSynthesis,
+                )
+            except TypeError:
+                raw_synthesis = self.llm.generate_structured(
+                    f"{SYNTHESIS_PROMPT}\n\n{prompt}",
+                    response_model=ReviewSynthesis,
+                )
 
-        if raw_synthesis.usage is None:
+            if raw_synthesis.usage is None:
+                synthesis_usage = getattr(self.llm, "last_usage", None)
+                if hasattr(self.llm, "get_last_usage"):
+                    synthesis_usage = self.llm.get_last_usage() or synthesis_usage
+                raw_synthesis.usage = synthesis_usage
+
+            return self._post_process(raw_synthesis, source_findings, alias_map)
+        except Exception as exc:
+            warn_msg = (
+                f"⚠ [synthesis] Synthesis LLM failed ({exc}); "
+                "falling back to deterministic synthesis to preserve all findings."
+            )
+            try:
+                from erb.progress import CLIProgressReporter
+
+                active = CLIProgressReporter.get_active()
+                if active is not None and getattr(active, "_status", None) is not None:
+                    active.update_status(
+                        "⚠ LLM synthesis failed; falling back to deterministic synthesis..."
+                    )
+            except Exception:
+                pass
+
+            if getattr(self.llm, "debug", False):
+                sink = getattr(self.llm, "debug_sink", None)
+                if sink is not None:
+                    sink(warn_msg)
+                else:
+                    sys.stderr.write(f"{warn_msg}\n")
+                    sys.stderr.flush()
+            else:
+                sys.stderr.write(f"{warn_msg}\n")
+                sys.stderr.flush()
+
+            fallback = synthesize_deterministically(source_findings)
             synthesis_usage = getattr(self.llm, "last_usage", None)
             if hasattr(self.llm, "get_last_usage"):
                 synthesis_usage = self.llm.get_last_usage() or synthesis_usage
-            raw_synthesis.usage = synthesis_usage
-
-        return self._post_process(raw_synthesis, source_findings, alias_map)
+            fallback.usage = synthesis_usage
+            return fallback
 
     def _normalize_findings(
         self,
@@ -263,10 +298,10 @@ class ReviewSynthesisAgent:
                     f"Category: {finding.category.value}",
                     f"Severity: {finding.severity.value}",
                     f"Confidence: {finding.confidence:.2f}",
-                    f"Title: {finding.title}",
-                    f"Summary: {finding.description}",
-                    f"Impact: {finding.impact}",
-                    f"Recommendation: {finding.recommendation}",
+                    f"Title: {finding.title.strip()}",
+                    f"Summary: {finding.description.strip()}",
+                    f"Impact: {finding.impact.strip()}",
+                    f"Recommendation: {finding.recommendation.strip()}",
                     f"Evidence IDs: {evidence_str}",
                     "---",
                 ],

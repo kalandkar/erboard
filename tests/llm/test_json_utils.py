@@ -75,3 +75,52 @@ def test_append_schema_to_prompt() -> None:
     assert sys_p2 == ""
     assert "user prompt" in user_p2
     assert "SampleModel" in user_p2
+
+
+def test_extract_json_payload_unclosed_think_block() -> None:
+    raw = (
+        "<think>Still thinking about this repository and its architecture...\n"
+        '{"summary": "recovered from unclosed think", "items": ["item1"]}'
+    )
+    extracted = extract_json_payload(raw)
+    parsed = json.loads(extracted)
+    assert parsed["summary"] == "recovered from unclosed think"
+    assert parsed["items"] == ["item1"]
+
+
+def test_extract_json_payload_orphan_close_think_tag() -> None:
+    raw = (
+        "Some pre-existing thoughts...</think>\n"
+        '{"summary": "orphan close tag", "items": []}'
+    )
+    extracted = extract_json_payload(raw)
+    parsed = json.loads(extracted)
+    assert parsed["summary"] == "orphan close tag"
+
+
+def test_extract_json_payload_escapes_raw_control_chars_in_strings() -> None:
+    # Raw literal newline and tab inside string literals
+    raw = '{\n  "summary": "Line 1\nLine 2\twith tab",\n  "items": ["multi\nline"]\n}'
+    extracted = extract_json_payload(raw)
+    parsed = json.loads(extracted)
+    assert parsed["summary"] == "Line 1\nLine 2\twith tab"
+    assert parsed["items"] == ["multi\nline"]
+
+
+def test_extract_json_payload_repairs_truncated_closing_brackets() -> None:
+    # Truncated missing `]}`
+    raw = '{"summary": "almost done", "items": ["a", "b"'
+    extracted = extract_json_payload(raw)
+    parsed = json.loads(extracted)
+    assert parsed["summary"] == "almost done"
+    assert parsed["items"] == ["a", "b"]
+
+
+def test_extract_json_payload_salvages_truncated_array_items() -> None:
+    # Truncated in the middle of a second object
+    raw = '{"items": [{"title": "complete item 1"}, {"title": "incomplete ite'
+    extracted = extract_json_payload(raw)
+    parsed = json.loads(extracted)
+    assert len(parsed["items"]) >= 1
+    assert parsed["items"][0]["title"] == "complete item 1"
+

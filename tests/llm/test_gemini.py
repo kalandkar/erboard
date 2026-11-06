@@ -237,3 +237,28 @@ def test_generate_disables_gemini_afc() -> None:
     config = client.models.generate_content.call_args.kwargs["config"]
     assert config.automatic_function_calling is not None
     assert config.automatic_function_calling.disable is True
+
+
+def test_gemini_self_healing_retry_on_invalid_json() -> None:
+    client = Mock()
+    resp1 = SimpleNamespace(text="invalid json string")
+    resp2 = SimpleNamespace(text='{"summary": "recovered summary", "findings": []}')
+    client.models.generate_content.side_effect = [resp1, resp2]
+
+    provider = _create_provider(client)
+    provider.debug = True
+    emitted: list[str] = []
+    provider.debug_sink = emitted.append
+    provider.active_agent = "code-quality"
+
+    result = provider.generate_structured(
+        user_prompt="Review this repository.",
+        response_model=AgentResult,
+    )
+
+    assert result.summary == "recovered summary"
+    assert client.models.generate_content.call_count == 2
+    retry_content = client.models.generate_content.call_args_list[1].kwargs["contents"]
+    assert "CRITICAL RETRY INSTRUCTION" in retry_content
+    all_debug = "\n".join(emitted)
+    assert "⚠ [code-quality] Invalid JSON from LLM (attempt 1/" in all_debug

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import sys
 from collections.abc import Callable
@@ -9,6 +10,13 @@ from openai import OpenAI
 from pydantic import BaseModel, ValidationError
 
 from erb.llm.defaults import DEFAULT_MAX_RETRIES
+from erb.llm.errors import StructuredOutputError
+from erb.llm.format_retry import (
+    append_retry_instruction,
+    build_critical_retry_instruction,
+    calculate_retry_temperature,
+    emit_format_retry_diagnostic,
+)
 from erb.llm.json_utils import append_schema_to_prompt
 from erb.llm.models import LLMUsage
 from erb.llm.provider import LLMProvider
@@ -244,102 +252,136 @@ class OllamaProvider(LLMProvider):
             self._emit_debug(f"{prefix} LLM request started")
             self._emit_debug(f"{prefix} model: {self.model}")
 
-        eff_system_prompt, eff_user_prompt = append_schema_to_prompt(
-            system_prompt, user_prompt, response_model
-        )
+        total_format_attempts = 1 if self.max_retries == 0 else max(5, 1 + self.max_retries)
+        last_error: Exception | None = None
+        current_user_prompt = user_prompt
 
-        def _call() -> Any:
-            kwargs: dict[str, Any] = {
-                "model": self.model,
-                "messages": [
-                    {
-                        "role": "system",
-                        "content": eff_system_prompt,
-                    },
-                    {
-                        "role": "user",
-                        "content": eff_user_prompt,
-                    },
-                ],
-                "response_format": {
-                    "type": "json_schema",
-                    "json_schema": {
-                        "name": response_model.__name__,
-                        "schema": response_model.model_json_schema(),
-                        "strict": True,
-                    },
-                },
-            }
-            if self.reasoning_effort:
-                kwargs["extra_body"] = {"reasoning_effort": self.reasoning_effort}
+        for attempt in range(1, total_format_attempts + 1):
+            if attempt > 1 and last_error is not None:
+                instruction = build_critical_retry_instruction(last_error)
+                current_user_prompt = append_retry_instruction(user_prompt, instruction)
+                emit_format_retry_diagnostic(
+                    prefix,
+                    attempt - 1,
+                    total_format_attempts,
+                    debug=self.debug,
+                    debug_sink=self.debug_sink,
+                )
 
-            try:
-                return self.client.chat.completions.create(**kwargs)
-            except Exception as exc:
-                if "connection" in str(exc).lower() or "timeout" in str(exc).lower():
-                    raise
-                if self.debug:
-                    self._emit_debug(
-                        f"{prefix} json_schema response_format rejected ({exc}); "
-                        "falling back to json_object"
-                    )
-                kwargs["response_format"] = {"type": "json_object"}
+            current_temp = calculate_retry_temperature(None, attempt)
+            eff_system_prompt, eff_user_prompt = append_schema_to_prompt(
+                system_prompt, current_user_prompt, response_model
+            )
+
+            def _call(
+                sys_p: str = eff_system_prompt,
+                usr_p: str = eff_user_prompt,
+                temp: float | None = current_temp,
+            ) -> Any:
+                kwargs: dict[str, Any] = {
+                    "model": self.model,
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": sys_p,
+                        },
+                        {
+                            "role": "user",
+                            "content": usr_p,
+                        },
+                    ],
+                    "response_format": {
+                        "type": "json_schema",
+                        "json_schema": {
+                            "name": response_model.__name__,
+                            "schema": response_model.model_json_schema(),
+                            "strict": True,
+                        },
+                    },
+                }
+                if temp is not None:
+                    kwargs["temperature"] = temp
+                if self.reasoning_effort:
+                    kwargs["extra_body"] = {"reasoning_effort": self.reasoning_effort}
+
                 try:
                     return self.client.chat.completions.create(**kwargs)
-                except Exception:
-                    kwargs.pop("response_format", None)
-                    return self.client.chat.completions.create(**kwargs)
+                except Exception as exc:
+                    if "connection" in str(exc).lower() or "timeout" in str(exc).lower():
+                        raise
+                    if self.debug:
+                        self._emit_debug(
+                            f"{prefix} json_schema response_format rejected ({exc}); "
+                            "falling back to json_object"
+                        )
+                    kwargs["response_format"] = {"type": "json_object"}
+                    try:
+                        return self.client.chat.completions.create(**kwargs)
+                    except Exception:
+                        kwargs.pop("response_format", None)
+                        return self.client.chat.completions.create(**kwargs)
 
-        response = execute_with_retry(
-            _call,
-            max_retries=self.max_retries,
-            agent_name=self.active_agent,
-            debug=self.debug,
-            debug_sink=self.debug_sink,
-        )
-
-        self.last_usage = self._extract_usage(response)
-        thinking = self._extract_thinking(response)
-        self.last_thinking = thinking
-
-        if self.debug:
-            self._render_thinking_debug(thinking)
-
-        content = self._extract_content(response)
-
-        if not content:
-            raise RuntimeError(
-                "Ollama returned an empty structured response.",
-            )
-
-        try:
-            parsed = parse_structured_output(
-                content,
-                response_model,
-            )
-        except Exception as exc:
-            if self.debug:
-                preview = (
-                    content[:500] + "... [truncated]"
-                    if len(content) > 500
-                    else content
+            try:
+                response = execute_with_retry(
+                    _call,
+                    max_retries=self.max_retries,
+                    agent_name=self.active_agent,
+                    debug=self.debug,
+                    debug_sink=self.debug_sink,
                 )
-                self._emit_debug(
-                    f"{prefix} raw response preview (first 500 chars):\n{preview}"
-                )
-                val_err = getattr(exc, "validation_error", None) or (
-                    exc if isinstance(exc, ValidationError) else None
-                )
-                if val_err:
-                    self._emit_debug(
-                        f"{prefix} validation error details:\n{val_err}"
+
+                self.last_usage = self._extract_usage(response)
+                thinking = self._extract_thinking(response)
+                self.last_thinking = thinking
+
+                if self.debug:
+                    self._render_thinking_debug(thinking)
+
+                content = self._extract_content(response)
+
+                if not content:
+                    raise StructuredOutputError(
+                        "Ollama returned an empty structured response.",
                     )
-            raise
 
-        if self.debug:
-            findings_count = len(getattr(parsed, "findings", []))
-            self._emit_debug(
-                f"{prefix} structured response received\n{prefix} findings: {findings_count}"
-            )
+                parsed = parse_structured_output(
+                    content,
+                    response_model,
+                )
 
-        return parsed
+                if self.debug:
+                    findings_count = len(getattr(parsed, "findings", []))
+                    self._emit_debug(
+                        f"{prefix} structured response received\n"
+                        f"{prefix} findings: {findings_count}"
+                    )
+
+                return parsed
+            except (StructuredOutputError, ValidationError, json.JSONDecodeError) as exc:
+                last_error = exc
+                if attempt >= total_format_attempts:
+                    if self.debug:
+                        raw_c = getattr(exc, "raw_response", None) or (
+                            content if "content" in locals() and content else None
+                        )
+                        if raw_c:
+                            preview = (
+                                raw_c[:500] + "... [truncated]"
+                                if len(raw_c) > 500
+                                else raw_c
+                            )
+                            self._emit_debug(
+                                f"{prefix} raw response preview (first 500 chars):\n{preview}"
+                            )
+                        val_err = getattr(exc, "validation_error", None) or (
+                            exc if isinstance(exc, ValidationError) else None
+                        )
+                        if val_err:
+                            self._emit_debug(
+                                f"{prefix} validation error details:\n{val_err}"
+                            )
+                    raise
+
+        if last_error is not None:
+            raise last_error
+        raise StructuredOutputError("Ollama returned an empty structured response.")

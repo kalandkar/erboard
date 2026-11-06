@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from collections.abc import Callable
 from typing import Any, TypeVar
@@ -9,6 +10,12 @@ from pydantic import BaseModel, ValidationError
 
 from erb.llm.defaults import DEFAULT_MAX_RETRIES
 from erb.llm.errors import StructuredOutputError
+from erb.llm.format_retry import (
+    append_retry_instruction,
+    build_critical_retry_instruction,
+    calculate_retry_temperature,
+    emit_format_retry_diagnostic,
+)
 from erb.llm.json_utils import append_schema_to_prompt
 from erb.llm.models import LLMUsage
 from erb.llm.provider import LLMProvider
@@ -130,109 +137,153 @@ class OpenRouterProvider(LLMProvider):
             self._emit_debug(f"{prefix} LLM request started")
             self._emit_debug(f"{prefix} model: {self.model}")
 
-        eff_system_prompt, eff_user_prompt = append_schema_to_prompt(
-            system_prompt, user_prompt, response_model
-        )
+        total_format_attempts = 1 if self.max_retries == 0 else max(5, 1 + self.max_retries)
+        last_error: Exception | None = None
+        current_user_prompt = user_prompt
 
-        def _fallback_create() -> Any:
-            try:
-                return self.client.chat.completions.create(
-                    model=self.model,
-                    messages=[
-                        {"role": "system", "content": eff_system_prompt},
-                        {"role": "user", "content": eff_user_prompt},
+        for attempt in range(1, total_format_attempts + 1):
+            if attempt > 1 and last_error is not None:
+                instruction = build_critical_retry_instruction(last_error)
+                current_user_prompt = append_retry_instruction(user_prompt, instruction)
+                emit_format_retry_diagnostic(
+                    prefix,
+                    attempt - 1,
+                    total_format_attempts,
+                    debug=self.debug,
+                    debug_sink=self.debug_sink,
+                )
+
+            current_temp = calculate_retry_temperature(None, attempt)
+            eff_system_prompt, eff_user_prompt = append_schema_to_prompt(
+                system_prompt, current_user_prompt, response_model
+            )
+
+            def _fallback_create(
+                sys_p: str = eff_system_prompt,
+                usr_p: str = eff_user_prompt,
+                temp: float | None = current_temp,
+            ) -> Any:
+                kwargs: dict[str, Any] = {
+                    "model": self.model,
+                    "messages": [
+                        {"role": "system", "content": sys_p},
+                        {"role": "user", "content": usr_p},
                     ],
-                    response_format={"type": "json_object"},
-                )
-            except Exception:
-                return self.client.chat.completions.create(
-                    model=self.model,
-                    messages=[
-                        {"role": "system", "content": eff_system_prompt},
-                        {"role": "user", "content": eff_user_prompt},
-                    ],
-                )
+                    "max_tokens": 8192,
+                }
+                if temp is not None:
+                    kwargs["temperature"] = temp
+                try:
+                    kwargs["response_format"] = {"type": "json_object"}
+                    return self.client.chat.completions.create(**kwargs)
+                except Exception:
+                    kwargs.pop("response_format", None)
+                    return self.client.chat.completions.create(**kwargs)
 
-        def _call() -> Any:
-            try:
-                resp = self.client.beta.chat.completions.parse(
-                    model=self.model,
-                    messages=[
-                        {"role": "system", "content": eff_system_prompt},
-                        {"role": "user", "content": eff_user_prompt},
-                    ],
-                    response_format=response_model,
-                )
-                choice = resp.choices[0] if getattr(resp, "choices", None) else None
-                msg = getattr(choice, "message", None) if choice else None
-                if msg is not None and getattr(msg, "parsed", None) is None:
-                    raw_c = getattr(msg, "content", None) or ""
-                    if not raw_c.strip():
-                        if self.debug:
-                            self._emit_debug(
-                                f"{prefix} parse() returned parsed=None with empty content; "
-                                "falling back to chat.completions.create"
-                            )
-                        return _fallback_create()
-                return resp
-            except Exception as exc:
-                if "connection" in str(exc).lower() or "timeout" in str(exc).lower():
-                    raise
-                if self.debug:
-                    self._emit_debug(
-                        f"{prefix} parse() failed ({exc}); falling back to chat.completions.create"
-                    )
-                return _fallback_create()
-
-        response = execute_with_retry(
-            _call,
-            max_retries=self.max_retries,
-            agent_name=self.active_agent,
-            debug=self.debug,
-            debug_sink=self.debug_sink,
-        )
-
-        self.last_usage = self._extract_usage(response)
-        message = response.choices[0].message
-
-        if getattr(message, "parsed", None) is not None:
-            try:
-                return response_model.model_validate(message.parsed)
-            except ValidationError as exc:
-                content = getattr(message, "content", None) or str(message.parsed)
-                if self.debug:
-                    preview = content[:500] + "... [truncated]" if len(content) > 500 else content
-                    self._emit_debug(f"{prefix} raw response preview (first 500 chars):\n{preview}")
-                    self._emit_debug(f"{prefix} validation error details:\n{exc}")
-                raise StructuredOutputError(
-                    f"OpenRouter response failed {response_model.__name__} validation.",
-                    raw_response=content,
-                    validation_error=exc,
-                ) from exc
-
-        content = getattr(message, "content", None)
-        if content and content.strip():
-            try:
-                return parse_structured_output(
-                    content,
-                    response_model,
-                )
-            except StructuredOutputError as exc:
-                if self.debug:
-                    preview = (
-                        content[:500] + "... [truncated]"
-                        if len(content) > 500
-                        else content
-                    )
-                    self._emit_debug(
-                        f"{prefix} raw response preview (first 500 chars):\n{preview}"
-                    )
-                    if exc.validation_error:
+            def _call(
+                sys_p: str = eff_system_prompt,
+                usr_p: str = eff_user_prompt,
+                temp: float | None = current_temp,
+            ) -> Any:
+                try:
+                    parse_kwargs: dict[str, Any] = {
+                        "model": self.model,
+                        "messages": [
+                            {"role": "system", "content": sys_p},
+                            {"role": "user", "content": usr_p},
+                        ],
+                        "response_format": response_model,
+                    }
+                    if temp is not None:
+                        parse_kwargs["temperature"] = temp
+                    resp = self.client.beta.chat.completions.parse(**parse_kwargs)
+                    choice = resp.choices[0] if getattr(resp, "choices", None) else None
+                    msg = getattr(choice, "message", None) if choice else None
+                    if msg is not None and getattr(msg, "parsed", None) is None:
+                        raw_c = getattr(msg, "content", None) or ""
+                        if not raw_c.strip():
+                            if self.debug:
+                                self._emit_debug(
+                                    f"{prefix} parse() returned parsed=None with empty content; "
+                                    "falling back to chat.completions.create"
+                                )
+                            return _fallback_create(sys_p, usr_p, temp)
+                    return resp
+                except Exception as exc:
+                    if "connection" in str(exc).lower() or "timeout" in str(exc).lower():
+                        raise
+                    if self.debug:
                         self._emit_debug(
-                            f"{prefix} validation error details:\n{exc.validation_error}"
+                            f"{prefix} parse() failed ({exc}); "
+                            "falling back to chat.completions.create"
                         )
-                raise
+                    return _fallback_create(sys_p, usr_p, temp)
 
-        raise StructuredOutputError(
-            "OpenRouter returned no structured response.",
-        )
+            try:
+                response = execute_with_retry(
+                    _call,
+                    max_retries=self.max_retries,
+                    agent_name=self.active_agent,
+                    debug=self.debug,
+                    debug_sink=self.debug_sink,
+                )
+
+                self.last_usage = self._extract_usage(response)
+                message = response.choices[0].message
+
+                if getattr(message, "parsed", None) is not None:
+                    try:
+                        return response_model.model_validate(message.parsed)
+                    except ValidationError as exc:
+                        content = getattr(message, "content", None)
+                        if content and content.strip():
+                            try:
+                                return parse_structured_output(
+                                    content,
+                                    response_model,
+                                )
+                            except Exception:
+                                pass
+                        content_str = content or str(message.parsed)
+                        raise StructuredOutputError(
+                            f"OpenRouter response failed {response_model.__name__} validation.",
+                            raw_response=content_str,
+                            validation_error=exc,
+                        ) from exc
+
+                content = getattr(message, "content", None)
+                if content and content.strip():
+                    return parse_structured_output(
+                        content,
+                        response_model,
+                    )
+
+                raise StructuredOutputError(
+                    "OpenRouter returned no structured response.",
+                )
+            except (StructuredOutputError, ValidationError, json.JSONDecodeError) as exc:
+                last_error = exc
+                if attempt >= total_format_attempts:
+                    if self.debug:
+                        raw_resp = getattr(exc, "raw_response", None) or (
+                            content if "content" in locals() and content else None
+                        )
+                        if raw_resp:
+                            preview = (
+                                raw_resp[:500] + "... [truncated]"
+                                if len(raw_resp) > 500
+                                else raw_resp
+                            )
+                            self._emit_debug(
+                                f"{prefix} raw response preview (first 500 chars):\n{preview}"
+                            )
+                        val_err = getattr(exc, "validation_error", None) or (
+                            exc if isinstance(exc, ValidationError) else None
+                        )
+                        if val_err:
+                            self._emit_debug(f"{prefix} validation error details:\n{val_err}")
+                    raise
+
+        if last_error is not None:
+            raise last_error
+        raise StructuredOutputError("OpenRouter returned no structured response.")

@@ -629,6 +629,7 @@ def review(
             review_config.repository,
             intelligence=intelligence,
             resume=should_resume,
+            cleanup_checkpoint=False,
         )
     except KeyboardInterrupt:
         raise typer.Exit(code=130) from None
@@ -664,6 +665,10 @@ def review(
             review_config=review_config,
             refresh_ui=review_config.refresh_ui,
         )
+        # Checkpoint is only deleted after synthesis and report persistence succeed
+        from erb.review.checkpoint import delete_checkpoint
+
+        delete_checkpoint(proj_name)
     except (OSError, PermissionError):
         pass
     except Exception as exc:

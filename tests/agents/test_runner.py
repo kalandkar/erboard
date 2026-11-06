@@ -577,3 +577,43 @@ def test_runner_incremental_checkpoint_and_resume(tmp_path: Path) -> None:
 
     # Checkpoint should be deleted upon successful completion
     assert not chk_file.is_file()
+
+
+def test_runner_checkpoint_preservation_when_cleanup_false(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("print('test')", encoding="utf-8")
+    a1 = CountedAgent(name="counted-1")
+    chk_dir = tmp_path / "chk_reports"
+
+    runner = AgentRunner(agents=[a1])
+    state = runner.run_review(
+        tmp_path,
+        checkpoint_dir=chk_dir,
+        resume=True,
+        cleanup_checkpoint=False,
+    )
+    assert state.execution.status == AgentExecutionStatus.COMPLETED
+    chk_file = get_checkpoint_path(tmp_path.name, base_dir=chk_dir)
+    # Checkpoint is preserved on disk until explicitly deleted
+    assert chk_file.is_file()
+
+
+def test_runner_checkpoint_preserved_on_synthesis_failure(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    (tmp_path / "app.py").write_text("print('test')", encoding="utf-8")
+    a1 = CountedAgent(name="counted-1")
+    chk_dir = tmp_path / "chk_reports"
+
+    runner = AgentRunner(agents=[a1])
+    with (
+        patch(
+            "erb.synthesis.agent.ReviewSynthesisAgent.synthesize",
+            side_effect=RuntimeError("Synthesis unexpected crash"),
+        ),
+        pytest.raises(RuntimeError, match="Synthesis unexpected crash"),
+    ):
+        runner.run_review(tmp_path, checkpoint_dir=chk_dir, resume=True)
+
+    chk_file = get_checkpoint_path(tmp_path.name, base_dir=chk_dir)
+    assert chk_file.is_file()
+

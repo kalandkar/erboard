@@ -43,6 +43,201 @@ def _remove_trailing_commas(text: str) -> str:
     return "".join(result)
 
 
+def _escape_control_chars_in_strings(text: str) -> str:
+    """Escape raw unescaped control characters (\n, \r, \t, etc.) inside JSON string literals."""
+    result: list[str] = []
+    in_string = False
+    escape = False
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if escape:
+            escape = False
+            result.append(ch)
+            i += 1
+            continue
+        if ch == "\\":
+            if in_string:
+                escape = True
+            result.append(ch)
+            i += 1
+            continue
+        if ch == '"':
+            in_string = not in_string
+            result.append(ch)
+            i += 1
+            continue
+        if in_string:
+            if ch == "\n":
+                result.append("\\n")
+                i += 1
+                continue
+            if ch == "\r":
+                result.append("\\r")
+                i += 1
+                continue
+            if ch == "\t":
+                result.append("\\t")
+                i += 1
+                continue
+            if ord(ch) < 32:
+                result.append(f"\\u{ord(ch):04x}")
+                i += 1
+                continue
+        result.append(ch)
+        i += 1
+    return "".join(result)
+
+
+def _close_unbalanced_delimiters(text: str) -> str:
+    """Close unclosed strings and unbalanced { / [ delimiters in truncated JSON."""
+    stack: list[str] = []
+    in_string = False
+    escape = False
+    n = len(text)
+    i = 0
+    while i < n:
+        ch = text[i]
+        if escape:
+            escape = False
+            i += 1
+            continue
+        if ch == "\\":
+            if in_string:
+                escape = True
+            i += 1
+            continue
+        if ch == '"':
+            in_string = not in_string
+            i += 1
+            continue
+        if not in_string:
+            if ch in "{[":
+                stack.append(ch)
+            elif ch in "}]":
+                if stack:
+                    top = stack[-1]
+                    if (ch == "}" and top == "{") or (ch == "]" and top == "["):
+                        stack.pop()
+        i += 1
+
+    if not stack and not in_string:
+        return text
+
+    closing = []
+    repaired = text
+    if in_string:
+        if repaired.endswith("\\"):
+            repaired = repaired[:-1]
+        repaired += '"'
+
+    stripped = repaired.rstrip()
+    if stripped.endswith(":"):
+        repaired = stripped + " null"
+
+    for delim in reversed(stack):
+        if delim == "{":
+            closing.append("}")
+        elif delim == "[":
+            closing.append("]")
+
+    repaired = repaired + "".join(closing)
+    return _remove_trailing_commas(repaired)
+
+
+def _salvage_truncated_json(text: str) -> str | None:
+    """Salvage truncated JSON by closing delimiters or truncating to last valid comma."""
+    # Attempt 1: direct closing of unbalanced delimiters
+    candidate = _close_unbalanced_delimiters(text)
+    candidate = _remove_trailing_commas(candidate)
+    try:
+        json.loads(candidate)
+        return candidate
+    except json.JSONDecodeError:
+        pass
+
+    # Attempt 2: If candidate ends with dangling key or incomplete item,
+    # cut back to preceding comma outside strings and retry delimiter closing
+    cur = text
+    for _ in range(10):
+        last_comma = -1
+        in_str = False
+        esc = False
+        for idx, ch in enumerate(cur):
+            if esc:
+                esc = False
+                continue
+            if ch == "\\":
+                if in_str:
+                    esc = True
+                continue
+            if ch == '"':
+                in_str = not in_str
+                continue
+            if not in_str and ch == ",":
+                last_comma = idx
+
+        if last_comma == -1:
+            break
+
+        cur = cur[:last_comma]
+        cand = _close_unbalanced_delimiters(cur)
+        cand = _remove_trailing_commas(cand)
+        try:
+            json.loads(cand)
+            return cand
+        except json.JSONDecodeError:
+            pass
+
+    return None
+
+
+def _apply_progressive_repairs(text: str) -> str:
+    """Apply progressive, deterministic repairs to a candidate JSON string."""
+    try:
+        json.loads(text)
+        return text
+    except json.JSONDecodeError:
+        pass
+
+    # 1. Remove trailing commas
+    candidate = _remove_trailing_commas(text)
+    try:
+        json.loads(candidate)
+        return candidate
+    except json.JSONDecodeError:
+        pass
+
+    # 2. Escape raw control characters inside JSON strings
+    candidate = _escape_control_chars_in_strings(text)
+    try:
+        json.loads(candidate)
+        return candidate
+    except json.JSONDecodeError:
+        pass
+
+    # 3. Escape control characters + remove trailing commas
+    candidate = _remove_trailing_commas(_escape_control_chars_in_strings(text))
+    try:
+        json.loads(candidate)
+        return candidate
+    except json.JSONDecodeError:
+        pass
+
+    # 4. Salvage truncated / unbalanced delimiters
+    salvaged = _salvage_truncated_json(candidate)
+    if salvaged is not None:
+        return salvaged
+
+    if candidate != text:
+        salvaged = _salvage_truncated_json(text)
+        if salvaged is not None:
+            return salvaged
+
+    return candidate
+
+
 def _extract_outermost_json_substring(text: str) -> str | None:
     """Find matching outermost JSON object {...} or array [...] in text."""
     first_obj = text.find("{")
@@ -86,25 +281,42 @@ def _extract_outermost_json_substring(text: str) -> str | None:
 def extract_json_payload(raw_text: str) -> str:
     """Extract and sanitize JSON payload from raw LLM output.
 
-    1. Strip <think>...</think> reasoning blocks (case-insensitive, dotall).
+    1. Strip <think>...</think> reasoning blocks, including unclosed or orphan tags.
     2. Extract content from Markdown fenced code blocks (```json ... ``` or ``` ... ```).
     3. Locate matching outermost {...} or [...] from any surrounding conversational text.
-    4. Repair common minor LLM JSON quirks (such as trailing commas before } or ]).
+    4. Progressively repair common LLM JSON quirks (trailing commas, unescaped control chars,
+       and truncated/unbalanced delimiters).
     """
     if not raw_text or not raw_text.strip():
         return ""
 
-    # 1. Strip any <think>...</think> reasoning blocks
+    # 1. Strip reasoning blocks (<think>...</think>, orphan </think>, unclosed <think>)
     text = re.sub(r"(?is)<think>.*?</think>", "", raw_text).strip()
+
+    if re.search(r"(?i)</think>", text):
+        text = re.sub(r"(?is)^.*?</think>", "", text).strip()
+
+    if re.search(r"(?i)<think>", text):
+        m = re.search(r"(```(?:json)?\s*[{\[]|```[{\[]|[{\[])", text, re.IGNORECASE)
+        if m:
+            text = text[m.start() :].strip()
+        else:
+            text = re.sub(r"(?is)<think>.*", "", text).strip()
+
     if not text:
         return ""
 
-    # Check if already valid JSON
+    # Check if candidate parses directly or with progressive repairs
     try:
         json.loads(text)
         return text
     except json.JSONDecodeError:
-        pass
+        repaired = _apply_progressive_repairs(text)
+        try:
+            json.loads(repaired)
+            return repaired
+        except json.JSONDecodeError:
+            pass
 
     # 2. Extract content from Markdown fenced blocks
     fence_pattern = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
@@ -112,46 +324,53 @@ def extract_json_payload(raw_text: str) -> str:
     if matches:
         for m in matches:
             candidate = m.group(1).strip()
+            repaired = _apply_progressive_repairs(candidate)
             try:
-                json.loads(candidate)
-                return candidate
+                json.loads(repaired)
+                return repaired
             except json.JSONDecodeError:
-                # Try repairing candidate
-                repaired = _remove_trailing_commas(candidate)
-                try:
-                    json.loads(repaired)
-                    return repaired
-                except json.JSONDecodeError:
-                    pass
+                pass
         text = matches[0].group(1).strip()
-
-    # Check if candidate parses directly
-    try:
-        json.loads(text)
-        return text
-    except json.JSONDecodeError:
-        pass
+    else:
+        # Check for unclosed markdown code fence
+        unclosed_fence = re.search(r"```(?:json)?\s*([\s\S]+)", text, re.IGNORECASE)
+        if unclosed_fence:
+            candidate = unclosed_fence.group(1).strip()
+            repaired = _apply_progressive_repairs(candidate)
+            try:
+                json.loads(repaired)
+                return repaired
+            except json.JSONDecodeError:
+                text = candidate
 
     # 3. Locate matching outermost {...} or [...]
     extracted = _extract_outermost_json_substring(text)
     if extracted is not None:
-        text = extracted
+        repaired = _apply_progressive_repairs(extracted)
+        try:
+            json.loads(repaired)
+            return repaired
+        except json.JSONDecodeError:
+            text = extracted
+    else:
+        # If no balanced closing delimiter, check if candidate starts from first { or [
+        first_obj = text.find("{")
+        first_arr = text.find("[")
+        if first_obj != -1 or first_arr != -1:
+            start_idx = (
+                first_obj
+                if (first_obj != -1 and (first_arr == -1 or first_obj < first_arr))
+                else first_arr
+            )
+            candidate = text[start_idx:]
+            repaired = _apply_progressive_repairs(candidate)
+            try:
+                json.loads(repaired)
+                return repaired
+            except json.JSONDecodeError:
+                pass
 
-    try:
-        json.loads(text)
-        return text
-    except json.JSONDecodeError:
-        pass
-
-    # 4. Repair common minor LLM quirks (trailing commas)
-    repaired = _remove_trailing_commas(text)
-    try:
-        json.loads(repaired)
-        return repaired
-    except json.JSONDecodeError:
-        pass
-
-    return text
+    return _apply_progressive_repairs(text)
 
 
 def append_schema_to_prompt(

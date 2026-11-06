@@ -149,3 +149,50 @@ def test_openrouter_debug_diagnostics_on_failure() -> None:
     assert "raw response preview (first 500 chars)" in all_debug
     assert '{"findings": "not-a-list"}' in all_debug
     assert "validation error details" in all_debug
+
+
+def test_openrouter_self_healing_retry_on_invalid_json() -> None:
+    """Verify provider retries on invalid JSON with repair instruction and succeeds."""
+    emitted: list[str] = []
+    provider = OpenRouterProvider(
+        api_key="test-key",
+        model="cohere/north-mini-code:free",
+        base_url="https://openrouter.ai/api/v1",
+        debug=True,
+        debug_sink=emitted.append,
+    )
+    provider.active_agent = "code-quality"
+
+    resp1 = MagicMock()
+    resp1.choices = [_make_mock_choice(content="This is not valid json at all", parsed=None)]
+    resp1.usage = None
+
+    resp2 = MagicMock()
+    resp2.choices = [_make_mock_choice(content='{"findings": ["repaired-finding"]}', parsed=None)]
+    resp2.usage = None
+
+    calls: list[dict[str, Any]] = []
+
+    def mock_parse(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return resp1
+        return resp2
+
+    with patch.object(provider.client.beta.chat.completions, "parse", side_effect=mock_parse):
+        result = provider.generate_structured(
+            system_prompt="system",
+            user_prompt="review code",
+            response_model=DummyResponseModel,
+        )
+
+    assert result.findings == ["repaired-finding"]
+    assert len(calls) == 2
+    # Check that retry attempt 2 includes the critical retry instruction
+    retry_user_msg = calls[1]["messages"][1]["content"]
+    assert "CRITICAL RETRY INSTRUCTION" in retry_user_msg
+    assert "review code" in retry_user_msg
+    # Verify diagnostic was emitted
+    all_debug = "\n".join(emitted)
+    assert "⚠ [code-quality] Invalid JSON from LLM (attempt 1/" in all_debug
+

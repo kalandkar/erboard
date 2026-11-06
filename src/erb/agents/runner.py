@@ -42,6 +42,7 @@ from erb.review.checkpoint import (
     hydrate_state_from_checkpoint,
     load_checkpoint,
     record_agent_in_checkpoint,
+    save_checkpoint,
 )
 from erb.review.dependencies import AgentDependencyResolver
 from erb.review.execution import (
@@ -162,6 +163,7 @@ class AgentRunner:
         intelligence: RepositoryIntelligence | None = None,
         checkpoint_dir: Path | None = None,
         resume: bool = True,
+        cleanup_checkpoint: bool = True,
     ) -> ReviewState:
         """Run all applicable agents and return the resulting ReviewState."""
 
@@ -504,6 +506,9 @@ class AgentRunner:
             if self.progress is not None:
                 self.progress.on_event(SpecialistReviewCompleted(duration=specialist_duration))
 
+            if active_checkpoint is not None:
+                save_checkpoint(active_checkpoint, base_dir=checkpoint_dir)
+
             if self.progress is not None:
                 self.progress.on_event(SynthesisStarted())
 
@@ -539,9 +544,21 @@ class AgentRunner:
                         else synthesis_usage.model_copy()
                     )
 
-                synthesis_validator = SynthesisValidator()
-                synthesis_validator.validate(synthesis, source_findings)
-                state.synthesis = synthesis
+                try:
+                    synthesis_validator = SynthesisValidator()
+                    synthesis_validator.validate(synthesis, source_findings)
+                    state.synthesis = synthesis
+                except Exception as val_exc:
+                    sys.stderr.write(
+                        f"⚠ [synthesis] Synthesis validation failed ({val_exc}); "
+                        "falling back to deterministic synthesis.\n"
+                    )
+                    sys.stderr.flush()
+                    from erb.synthesis.deduplication import synthesize_deterministically
+
+                    synthesis = synthesize_deterministically(source_findings)
+                    synthesis.usage = synthesis_usage
+                    state.synthesis = synthesis
             except Exception:
                 review_completed_at = self.clock.now()
                 review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
@@ -549,6 +566,14 @@ class AgentRunner:
                     review_completed_at,
                     review_duration,
                 )
+                if active_checkpoint and active_checkpoint.completed_agents:
+                    completed_count = len(active_checkpoint.completed_agents)
+                    sys.stderr.write(
+                        f"\nProgress saved ({completed_count}/{total_agents} agents "
+                        f"completed). Re-run 'erb review {repository_path}' "
+                        f"to resume.\n\n"
+                    )
+                    sys.stderr.flush()
                 raise
 
             synthesis_duration = self.clock.monotonic() - synthesis_started_monotonic
@@ -571,8 +596,9 @@ class AgentRunner:
                 review_duration,
             )
 
-            # Review completed successfully - cleanup checkpoint
-            delete_checkpoint(project_name, base_dir=checkpoint_dir)
+            # Review completed successfully - cleanup checkpoint if requested
+            if cleanup_checkpoint:
+                delete_checkpoint(project_name, base_dir=checkpoint_dir)
 
             if self.progress is not None:
                 self.progress.on_event(

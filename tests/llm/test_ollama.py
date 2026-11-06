@@ -394,3 +394,47 @@ def test_ollama_generate_structured_falls_back_when_json_schema_rejected() -> No
         assert calls[0]["response_format"]["type"] == "json_schema"
         assert calls[1]["response_format"]["type"] == "json_object"
 
+
+def test_ollama_self_healing_retry_on_invalid_json() -> None:
+    """Verify Ollama provider retries on invalid JSON with repair instruction and succeeds."""
+    provider = OllamaProvider(
+        model="qwen2.5-coder:3b",
+        base_url="http://localhost:11434",
+        debug=True,
+    )
+    emitted: list[str] = []
+    provider.debug_sink = emitted.append
+    provider.active_agent = "developer-experience"
+
+    resp1 = MagicMock()
+    resp1.choices = [_make_mock_choice('invalid json string from ollama')]
+    resp1.usage = None
+
+    resp2 = MagicMock()
+    resp2.choices = [_make_mock_choice('{"findings": ["repaired-ollama-finding"]}')]
+    resp2.usage = None
+
+    calls: list[dict[str, Any]] = []
+
+    def mock_create(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return resp1
+        return resp2
+
+    with patch.object(provider.client.chat.completions, "create", side_effect=mock_create):
+        result = provider.generate_structured(
+            system_prompt="system",
+            user_prompt="review code",
+            response_model=DummyResponseModel,
+        )
+
+    assert result.findings == ["repaired-ollama-finding"]
+    assert len(calls) == 2
+    retry_user_msg = calls[1]["messages"][1]["content"]
+    assert "CRITICAL RETRY INSTRUCTION" in retry_user_msg
+    assert "review code" in retry_user_msg
+    all_debug = "\n".join(emitted)
+    assert "⚠ [developer-experience] Invalid JSON from LLM (attempt 1/" in all_debug
+
+

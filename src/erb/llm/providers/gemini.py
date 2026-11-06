@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from copy import deepcopy
 from typing import Any, TypeVar
@@ -15,6 +16,12 @@ from erb.llm.errors import (
     LLMResponseError,
     StructuredOutputError,
 )
+from erb.llm.format_retry import (
+    append_retry_instruction,
+    build_critical_retry_instruction,
+    calculate_retry_temperature,
+    emit_format_retry_diagnostic,
+)
 from erb.llm.models import (
     LLMProvider as LLMProviderEnum,
 )
@@ -25,6 +32,7 @@ from erb.llm.models import (
 )
 from erb.llm.provider import LLMProvider
 from erb.llm.retry import execute_with_retry
+from erb.llm.structured import parse_structured_output
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -165,56 +173,114 @@ class GeminiProvider(LLMProvider):
         if request is not None:
             sys_msg, user_msg = self._split_messages(request)
             system_instruction = sys_msg
-            user_content = user_msg
+            base_user_content = user_msg
             if request.model:
                 model_to_use = request.model
+            base_temp = request.temperature
         else:
             system_instruction = system_prompt
-            user_content = user_prompt
+            base_user_content = user_prompt
+            base_temp = None
 
-        if not user_content:
+        if not base_user_content:
             raise LLMResponseError("LLM request must contain at least one user message.")
 
-        config = types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            response_mime_type="application/json",
-            response_schema=target_model,
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(
-                disable=True,
-            ),
-        )
+        prefix = f"[{self.active_agent}]" if self.active_agent else "[gemini]"
+        total_format_attempts = 1 if self.max_retries == 0 else max(5, 1 + self.max_retries)
+        last_error: Exception | None = None
+        current_user_content = base_user_content
 
-        def _call() -> Any:
-            return self.client.models.generate_content(
-                model=model_to_use,
-                contents=user_content,
-                config=config,
-            )
+        for attempt in range(1, total_format_attempts + 1):
+            if attempt > 1 and last_error is not None:
+                instruction = build_critical_retry_instruction(last_error)
+                current_user_content = append_retry_instruction(base_user_content, instruction)
+                emit_format_retry_diagnostic(
+                    prefix,
+                    attempt - 1,
+                    total_format_attempts,
+                    debug=self.debug,
+                    debug_sink=self.debug_sink,
+                )
 
-        try:
-            response = execute_with_retry(
-                _call,
-                max_retries=self.max_retries,
-                agent_name=self.active_agent,
-                debug=self.debug,
-                debug_sink=self.debug_sink,
-            )
-            self.last_usage = self._extract_usage(response)
-        except Exception as exc:
-            raise LLMProviderError(f"Gemini request failed: {exc}") from exc
+            current_temp = calculate_retry_temperature(base_temp, attempt)
+            config_kwargs: dict[str, Any] = {
+                "system_instruction": system_instruction,
+                "response_mime_type": "application/json",
+                "response_schema": target_model,
+                "automatic_function_calling": types.AutomaticFunctionCallingConfig(
+                    disable=True,
+                ),
+            }
+            if current_temp is not None:
+                config_kwargs["temperature"] = current_temp
 
-        content = getattr(response, "text", None)
-        if not content:
-            raise StructuredOutputError(
-                "Gemini returned an empty structured response.",
-            )
+            config = types.GenerateContentConfig(**config_kwargs)
 
-        try:
-            return target_model.model_validate_json(content)
-        except ValidationError as exc:
+            def _call(
+                contents: str = current_user_content,
+                cfg: types.GenerateContentConfig = config,
+            ) -> Any:
+                return self.client.models.generate_content(
+                    model=model_to_use,
+                    contents=contents,
+                    config=cfg,
+                )
+
+            content: str | None = None
+            try:
+                response = execute_with_retry(
+                    _call,
+                    max_retries=self.max_retries,
+                    agent_name=self.active_agent,
+                    debug=self.debug,
+                    debug_sink=self.debug_sink,
+                )
+                self.last_usage = self._extract_usage(response)
+                content = getattr(response, "text", None)
+                if not content:
+                    raise StructuredOutputError(
+                        "Gemini returned an empty structured response.",
+                    )
+
+                try:
+                    return target_model.model_validate_json(content)
+                except ValidationError as exc:
+                    # Attempt salvage via parse_structured_output and hardened extract_json_payload
+                    try:
+                        return parse_structured_output(content, target_model)
+                    except Exception:
+                        raise StructuredOutputError(
+                            f"Gemini response failed {target_model.__name__} validation.",
+                            raw_response=content,
+                            validation_error=exc,
+                        ) from exc
+            except (
+                StructuredOutputError,
+                ValidationError,
+                json.JSONDecodeError,
+                LLMResponseError,
+            ) as exc:
+                last_error = exc
+                if attempt >= total_format_attempts:
+                    if isinstance(exc, StructuredOutputError):
+                        raise
+                    raise StructuredOutputError(
+                        f"Gemini response failed {target_model.__name__} validation.",
+                        raw_response=content,
+                        validation_error=exc if isinstance(exc, ValidationError) else None,
+                    ) from exc
+            except Exception as exc:
+                raise LLMProviderError(f"Gemini request failed: {exc}") from exc
+
+        if last_error is not None:
+            if isinstance(last_error, StructuredOutputError):
+                raise last_error
             raise StructuredOutputError(
                 f"Gemini response failed {target_model.__name__} validation.",
-            ) from exc
+                raw_response=content,
+                validation_error=last_error if isinstance(last_error, ValidationError) else None,
+            ) from last_error
+        raise StructuredOutputError("Gemini returned an empty structured response.")
 
     def _generate_content(
         self,

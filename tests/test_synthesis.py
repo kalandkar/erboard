@@ -751,3 +751,26 @@ def test_synthesis_prompt_not_duplicated() -> None:
     assert system_prompt == SYNTHESIS_PROMPT
     assert "You are the Review Synthesis Agent" not in user_prompt
     assert "Here are the specialist findings to consolidate:" in user_prompt
+
+
+def test_synthesis_fallback_on_llm_provider_error() -> None:
+    from erb.llm.errors import LLMProviderError
+
+    source1 = _make_source_finding("arch:1", title="Memory Leak in Cache")
+    source2 = _make_source_finding("sec:1", title="SQL Injection in Login")
+
+    class FailingProvider:
+        def generate_structured(self, **kwargs):
+            raise LLMProviderError("LLM returned invalid JSON.")
+
+    agent = ReviewSynthesisAgent(llm=FailingProvider())
+    result = agent.synthesize([source1, source2])
+
+    assert isinstance(result, ReviewSynthesis)
+    assert len(result.findings) == 2
+    finding_titles = {f.title for f in result.findings}
+    assert "Memory Leak in Cache" in finding_titles
+    assert "SQL Injection in Login" in finding_titles
+    assert len(result.themes) > 0
+    assert "Consolidated 2 specialist findings" in result.executive_summary
+

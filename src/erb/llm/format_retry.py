@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import re
+import sys
+from collections.abc import Callable
+
+from pydantic import ValidationError
+
+from erb.llm.errors import StructuredOutputError
+
+FORMAT_RETRY_MAX_ATTEMPTS = 5
+
+
+def build_critical_retry_instruction(error: Exception | str) -> str:
+    """Construct the critical retry instruction to append to the prompt on format failure."""
+    if isinstance(error, StructuredOutputError):
+        if error.validation_error is not None:
+            raw_err = str(error.validation_error).splitlines()[0]
+        else:
+            raw_err = error.message
+    elif isinstance(error, ValidationError):
+        raw_err = str(error).splitlines()[0]
+    else:
+        raw_err = str(error).splitlines()[0] if str(error) else "invalid JSON"
+
+    # Truncate overly long error details to keep instruction focused
+    if len(raw_err) > 200:
+        raw_err = raw_err[:200] + "..."
+
+    return (
+        f"[CRITICAL RETRY INSTRUCTION: Your previous response could not be parsed as "
+        f"valid JSON ({raw_err}). You MUST return ONLY a single valid, complete RFC 8259 "
+        f'JSON object matching the required schema. Properly escape all quotes (\\") and newlines '
+        f"(\\n) inside strings, and do NOT include markdown fences or conversational text.]"
+    )
+
+
+def append_retry_instruction(user_prompt: str, instruction: str) -> str:
+    """Append a fresh retry instruction while removing any previous retry instructions."""
+    clean_prompt = re.sub(
+        r"\n\n\[CRITICAL RETRY INSTRUCTION:.*?\]",
+        "",
+        user_prompt,
+        flags=re.DOTALL,
+    )
+    return f"{clean_prompt}\n\n{instruction}"
+
+
+def calculate_retry_temperature(base_temp: float | None, attempt: int) -> float | None:
+    """Increment temperature slightly on subsequent format-retry attempts."""
+    if attempt <= 1:
+        return base_temp
+    if base_temp is None or base_temp < 0.05:
+        return min(1.0, round(0.1 * (attempt - 1), 2))
+    return min(1.0, round(base_temp + 0.05 * (attempt - 1), 2))
+
+
+def emit_format_retry_diagnostic(
+    prefix: str,
+    attempt: int,
+    total_attempts: int,
+    *,
+    debug: bool = False,
+    debug_sink: Callable[[str], None] | None = None,
+) -> None:
+    """Log retry diagnostic to stderr/debug sink when debug or progress is active."""
+    msg = (
+        f"⚠ {prefix} Invalid JSON from LLM (attempt {attempt}/{total_attempts}) "
+        "— retrying with JSON repair instructions..."
+    )
+    if debug:
+        if debug_sink is not None:
+            debug_sink(msg)
+        else:
+            sys.stderr.write(f"{msg}\n")
+            sys.stderr.flush()
+    else:
+        try:
+            from erb.progress import CLIProgressReporter
+
+            active = CLIProgressReporter.get_active()
+            if active is not None and getattr(active, "_status", None) is not None:
+                active.update_status(
+                    f"⚠ {prefix} Retrying JSON format (attempt {attempt + 1}/{total_attempts})..."
+                )
+            else:
+                sys.stderr.write(f"{msg}\n")
+                sys.stderr.flush()
+        except Exception:
+            sys.stderr.write(f"{msg}\n")
+            sys.stderr.flush()
