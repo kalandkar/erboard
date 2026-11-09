@@ -25,6 +25,7 @@ from erb.completion import (
     complete_profile,
     complete_provider,
     complete_skip_agents,
+    complete_vertex_location,
     generate_bash_completion,
     generate_fish_completion,
     generate_zsh_completion,
@@ -178,7 +179,7 @@ def test_complete_provider_order() -> None:
     """Verifies complete_provider returns providers."""
     res = complete_provider("")
     names = [r[0] for r in res]
-    assert names == ["gemini", "openrouter", "ollama"]
+    assert names == ["gemini", "vertex-ai", "openrouter", "ollama"]
 
 
 def test_complete_model_provider_awareness() -> None:
@@ -371,3 +372,61 @@ def test_cli_hidden_complete_subcommand() -> None:
     # Direct run_cli_completion
     ret = run_cli_completion(["--cword", "3", "--", "erb", "review", ".", "-"])
     assert ret == 0
+
+
+def test_complete_vertex_location_relevance_and_ascii() -> None:
+    """Verifies complete_vertex_location returns global and us-central1 first in pure ASCII."""
+    locations = complete_vertex_location(None, "")
+    assert len(locations) == 23
+    assert locations[0][0] == "global"
+    assert "Global Endpoint" in locations[0][1]
+    assert locations[1][0] == "us-central1"
+    assert "Iowa" in locations[1][1]
+
+    # Verify pure ASCII descriptions
+    for _slug, desc in locations:
+        assert desc.isascii()
+
+    # Filter with 'us'
+    filtered = complete_vertex_location(None, "us")
+    filtered_slugs = [loc[0] for loc in filtered]
+    assert "us-central1" in filtered_slugs
+    assert "us" in filtered_slugs
+    assert "us-east1" in filtered_slugs
+    assert "global" not in filtered_slugs
+
+
+def test_resolve_cli_completions_vertex_location_flag() -> None:
+    """Verifies typing '--vertex-location ' suggests location slugs with global first."""
+    completions = resolve_cli_completions(
+        ["erb", "review", ".", "--vertex-location"], 4, ""
+    )
+    assert len(completions) == 23
+    assert completions[0][0] == "global"
+    assert completions[1][0] == "us-central1"
+
+
+def test_resolve_cli_completions_vertex_options_present() -> None:
+    """Verifies review options include vertex flags (--vertex-ai, --vertex, etc.)."""
+    completions = resolve_cli_completions(["erb", "review", ".", "-"], 3, "-")
+    opts = [c[0] for c in completions]
+    assert "--vertex-ai" in opts
+    assert "--vertex" in opts
+    assert "--vertex-project" in opts
+    assert "--vertex-location" in opts
+
+
+def test_complete_provider_includes_vertex_ai() -> None:
+    """Verifies provider completions include vertex-ai."""
+    providers = complete_provider(None, "")
+    prov_names = [p[0] for p in providers]
+    assert "vertex-ai" in prov_names
+
+
+def test_complete_model_with_vertex_ai() -> None:
+    """Verifies model completions for vertex-ai offer Gemini models."""
+    mock_ctx = MagicMock()
+    mock_ctx.params = {"vertex_ai": True}
+    models = complete_model(mock_ctx, "")
+    model_names = [m[0] for m in models]
+    assert "gemini-3.5-flash-lite" in model_names

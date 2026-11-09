@@ -21,7 +21,7 @@ flowchart TD
     LoadCheckpoint --> ExecLoop
     InitRunner --> ExecLoop["Execute Specialist Agents Sequentially"]
 
-    ExecLoop --> SpecialistLLM["LLM Service Call with Retry & Rate Pacing<br/>(Gemini / OpenRouter / Ollama)"]
+    ExecLoop --> SpecialistLLM["LLM Service Call with Retry & Rate Pacing<br/>(Gemini / Vertex AI / OpenRouter / Ollama)"]
     SpecialistLLM --> ValidateFindings["Validate Finding Schemas & Category Contracts"]
     ValidateFindings --> SaveCheckpoint["Persist Checkpoint (~/.erb/checkpoints/)"]
     SaveCheckpoint --> MoreAgents{"More Agents in Plan?"}

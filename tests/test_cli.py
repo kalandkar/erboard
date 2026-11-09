@@ -1935,3 +1935,203 @@ def test_cli_evidence_stdout_pipe_safe(tmp_path: Path) -> None:
 
     data = json.loads(result.output)
     assert isinstance(data, dict)
+
+
+def test_cli_setup_non_interactive_vertex_ai_adc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    result = runner.invoke(
+        app,
+        [
+            "setup",
+            "--provider",
+            "vertex-ai",
+            "--vertex-project",
+            "my-gcp-project",
+            "--vertex-location",
+            "europe-west1",
+            "--non-interactive",
+        ],
+    )
+    assert result.exit_code == 0
+    assert "Configuration saved" in result.output
+
+    env_file = tmp_path / ".erb" / ".env"
+    assert env_file.is_file()
+    content = env_file.read_text(encoding="utf-8")
+    assert "ERB_LLM_PROVIDER=vertex-ai" in content
+    assert "ERB_VERTEX_PROJECT=my-gcp-project" in content
+    assert "ERB_VERTEX_LOCATION=europe-west1" in content
+    assert "ERB_LLM_MODEL=gemini-3.5-flash-lite" in content
+
+    # Verify locations file was installed
+    assert (tmp_path / ".erb" / "vertex_locations.json").is_file()
+
+
+def test_cli_setup_non_interactive_vertex_ai_api_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    result = runner.invoke(
+        app,
+        [
+            "setup",
+            "--provider",
+            "vertex-ai",
+            "--api-key",
+            "AQ.my-express-key",
+            "--model",
+            "gemini-custom",
+            "--non-interactive",
+        ],
+    )
+    assert result.exit_code == 0
+    assert "Configuration saved" in result.output
+
+    env_file = tmp_path / ".erb" / ".env"
+    assert env_file.is_file()
+    content = env_file.read_text(encoding="utf-8")
+    assert "ERB_LLM_PROVIDER=vertex-ai" in content
+    assert "ERB_VERTEX_API_KEY=AQ.my-express-key" in content
+    assert "ERB_LLM_MODEL=gemini-custom" in content
+
+
+def test_cli_setup_non_interactive_vertex_ai_missing_args(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    result = runner.invoke(
+        app,
+        [
+            "setup",
+            "--provider",
+            "vertex-ai",
+            "--non-interactive",
+        ],
+    )
+    assert result.exit_code == 2
+    assert "Either --vertex-project or --api-key is required" in result.output
+
+
+def test_cli_setup_interactive_simulated_vertex_ai_project_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    # Simulated input:
+    # 1. Select provider: "2" (vertex-ai)
+    # 2. Select mode: "1" (Project + Location)
+    # 3. Enter project ID: "interactive-gcp-proj"
+    # 4. Location: "2" (us-central1)
+    # 5. Model: press Enter (accepts default)
+    simulated_input = "2\n1\ninteractive-gcp-proj\n2\n\n"
+
+    result = runner.invoke(
+        app,
+        ["setup"],
+        input=simulated_input,
+    )
+    assert result.exit_code == 0
+    assert "Configuration successfully saved" in result.output
+
+    env_file = tmp_path / ".erb" / ".env"
+    assert env_file.is_file()
+    content = env_file.read_text(encoding="utf-8")
+    assert "ERB_LLM_PROVIDER=vertex-ai" in content
+    assert "ERB_VERTEX_PROJECT=interactive-gcp-proj" in content
+    assert "ERB_VERTEX_LOCATION=us-central1" in content
+    assert "ERB_LLM_MODEL=gemini-3.5-flash-lite" in content
+
+
+def test_cli_setup_interactive_simulated_vertex_ai_express_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    # Simulated input:
+    # 1. Select provider: "vertex-ai"
+    # 2. Select mode: "2" (API Key)
+    # 3. Enter API key: "AQ.interactive-token"
+    # 4. Model: press Enter (accepts default)
+    simulated_input = "vertex-ai\n2\nAQ.interactive-token\n\n"
+
+    result = runner.invoke(
+        app,
+        ["setup"],
+        input=simulated_input,
+    )
+    assert result.exit_code == 0
+    assert "Configuration successfully saved" in result.output
+
+    env_file = tmp_path / ".erb" / ".env"
+    assert env_file.is_file()
+    content = env_file.read_text(encoding="utf-8")
+    assert "ERB_LLM_PROVIDER=vertex-ai" in content
+    assert "ERB_VERTEX_API_KEY=AQ.interactive-token" in content
+
+
+def test_cli_review_vertex_ai_flags_resolution(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--vertex-ai",
+                "--vertex-project",
+                "cli-test-proj",
+                "--vertex-location",
+                "us-central1",
+            ],
+        )
+        assert result.exit_code == 0
+
+
+def test_cli_review_gemini_and_vertex_ai_upgrades(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--gemini",
+                "--vertex-ai",
+                "--vertex-project",
+                "upgrade-proj",
+            ],
+        )
+        assert result.exit_code == 0
+
+
+def test_cli_review_vertex_ai_conflicts_with_openrouter(tmp_path: Path) -> None:
+    result = runner.invoke(
+        app,
+        ["review", str(tmp_path), "--vertex-ai", "--openrouter"],
+    )
+    assert result.exit_code == 2
+    assert "Choose only one" in result.output
+
+
+def test_cli_review_vertex_ai_conflicts_with_ollama(tmp_path: Path) -> None:
+    result = runner.invoke(
+        app,
+        ["review", str(tmp_path), "--vertex-ai", "--ollama"],
+    )
+    assert result.exit_code == 2
+    assert "Choose only one" in result.output

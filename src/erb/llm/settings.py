@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import os
+import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from dotenv import dotenv_values
 
@@ -34,6 +36,70 @@ def get_erb_home() -> Path:
 def get_global_env_path() -> Path:
     """Return the absolute path to ~/.erb/.env."""
     return get_erb_home() / ".env"
+
+
+def get_packaged_vertex_locations_path() -> Path:
+    """Return the Path to the packaged vertex_locations.json inside the erb.llm package."""
+    return Path(__file__).resolve().parent / "vertex_locations.json"
+
+
+def ensure_vertex_locations_file() -> Path | None:
+    """Copy the packaged vertex_locations.json to ~/.erb/vertex_locations.json if missing.
+
+    Skips writing to real ~/.erb when PYTEST_CURRENT_TEST is active unless ERB_HOME
+    is explicitly redirected. Gracefully handles read-only filesystems.
+    """
+    if "PYTEST_CURRENT_TEST" in os.environ and "ERB_HOME" not in os.environ:
+        return None
+
+    try:
+        erb_home = get_erb_home()
+        target_path = erb_home / "vertex_locations.json"
+        if target_path.exists():
+            return target_path
+
+        packaged_path = get_packaged_vertex_locations_path()
+        if not packaged_path.is_file():
+            return None
+
+        erb_home.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(packaged_path, target_path)
+        return target_path
+    except OSError:
+        return None
+
+
+def load_vertex_locations() -> list[dict[str, Any]]:
+    """Load Vertex AI locations from ~/.erb/vertex_locations.json or packaged fallback."""
+    target_path = get_erb_home() / "vertex_locations.json"
+    source_path = target_path if target_path.is_file() else get_packaged_vertex_locations_path()
+
+    if source_path.is_file():
+        try:
+            data = json.loads(source_path.read_text(encoding="utf-8"))
+            if (
+                isinstance(data, dict)
+                and "locations" in data
+                and isinstance(data["locations"], list)
+            ):
+                return data["locations"]
+        except Exception:
+            pass
+
+    packaged_path = get_packaged_vertex_locations_path()
+    if packaged_path.is_file():
+        try:
+            data = json.loads(packaged_path.read_text(encoding="utf-8"))
+            if (
+                isinstance(data, dict)
+                and "locations" in data
+                and isinstance(data["locations"], list)
+            ):
+                return data["locations"]
+        except Exception:
+            pass
+
+    return []
 
 
 def load_layered_env(target_repo: Path | str | None = None) -> None:
@@ -148,6 +214,15 @@ def prompt_and_save_api_key(config: LLMConfig) -> LLMConfig:
     if provider_name == LLMProviderName.GEMINI:
         key_name = "ERB_GEMINI_API_KEY"
         prompt_text = "Enter Google Gemini API key (from https://aistudio.google.com)"
+    elif provider_name in (LLMProviderName.VERTEX_AI, "vertex-ai", "vertex", "vertexai"):
+        if (
+            getattr(config, "vertex_project", None)
+            or os.getenv("ERB_VERTEX_PROJECT")
+            or os.getenv("GOOGLE_CLOUD_PROJECT")
+        ):
+            return config
+        key_name = "ERB_VERTEX_API_KEY"
+        prompt_text = "Enter Vertex AI API key"
     elif provider_name == LLMProviderName.OPENROUTER:
         key_name = "ERB_OPENROUTER_API_KEY"
         prompt_text = "Enter OpenRouter API key (from https://openrouter.ai/keys)"
@@ -175,6 +250,13 @@ def get_provider_api_key(
     if provider == LLMProviderName.GEMINI:
         return os.getenv("ERB_GEMINI_API_KEY")
 
+    if provider == LLMProviderName.VERTEX_AI:
+        return os.getenv("ERB_VERTEX_API_KEY") or (
+            os.getenv("ERB_GEMINI_API_KEY")
+            if not (os.getenv("ERB_VERTEX_PROJECT") or os.getenv("GOOGLE_CLOUD_PROJECT"))
+            else None
+        )
+
     if provider == LLMProviderName.OPENROUTER:
         return os.getenv("ERB_OPENROUTER_API_KEY")
 
@@ -186,6 +268,15 @@ def get_provider_model(
 ) -> str:
     if provider == LLMProviderName.GEMINI:
         value = os.getenv("ERB_GEMINI_MODEL") or os.getenv("ERB_LLM_MODEL")
+        if value:
+            return value
+
+    if provider == LLMProviderName.VERTEX_AI:
+        value = (
+            os.getenv("ERB_VERTEX_MODEL")
+            or os.getenv("ERB_GEMINI_MODEL")
+            or os.getenv("ERB_LLM_MODEL")
+        )
         if value:
             return value
 

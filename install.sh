@@ -205,6 +205,12 @@ fi
 # ---- Ensure ~/.erb Directory ------------------------------------------------
 mkdir -p "$ERB_HOME"
 
+if [ "$IS_LOCAL_SOURCE" -eq 1 ] && [ -f "$SCRIPT_DIR/src/erb/llm/vertex_locations.json" ] && [ ! -f "$ERB_HOME/vertex_locations.json" ]; then
+    cp "$SCRIPT_DIR/src/erb/llm/vertex_locations.json" "$ERB_HOME/vertex_locations.json" 2>/dev/null || true
+elif check_cmd erb && [ ! -f "$ERB_HOME/vertex_locations.json" ]; then
+    python3 -c "from erb.llm.settings import ensure_vertex_locations_file; ensure_vertex_locations_file()" 2>/dev/null || true
+fi
+
 # ---- Refresh Existing Project Reports UI Assets & docs.json -----------------
 if [ -d "$ERB_HOME/reports" ] && [ -n "$(ls -A "$ERB_HOME/reports" 2>/dev/null)" ] && check_cmd erb; then
     erb dashboard --all --refresh-ui --no-serve >/dev/null 2>&1 || true
@@ -215,7 +221,7 @@ ENV_FILE="$ERB_HOME/.env"
 if [ ! -f "$ENV_FILE" ]; then
     echo
     info "No ~/.erb/.env file found."
-    info "ERB needs an LLM provider (Google Gemini, OpenRouter, or Ollama) to run reviews."
+    info "ERB needs an LLM provider (Google Gemini, Vertex AI, OpenRouter, or Ollama) to run reviews."
     echo
     if [[ -t 0 ]] && [[ -t 1 ]]; then
         read -r -p "Would you like to run 'erb setup' now to configure credentials? [Y/n] " response || response="y"

@@ -27,6 +27,8 @@ class ReviewConfig(BaseModel):
     repository: Path
     provider: LLMProviderName = LLMProviderName.GEMINI
     model: str | None = None
+    vertex_project: str | None = None
+    vertex_location: str | None = None
     profiles: list[ReviewProfile] = Field(default_factory=lambda: [ReviewProfile.AUTO])
     skip: list[str] = Field(default_factory=list)
     agent_config: Path | None = None
@@ -157,6 +159,8 @@ class ReviewConfig(BaseModel):
         return build_llm_config(
             provider=self.provider,
             model=self.model,
+            vertex_project=self.vertex_project,
+            vertex_location=self.vertex_location,
             debug=self.debug,
         )
 
@@ -168,9 +172,13 @@ def resolve_review_config(
     fail_on: FailureThreshold | str = FailureThreshold.NONE,
     output: Path | str | None = None,
     gemini: bool = False,
+    vertex_ai: bool = False,
+    vertex: bool = False,
     openrouter: bool = False,
     ollama: bool = False,
     provider: LLMProviderName | str | None = None,
+    vertex_project: str | None = None,
+    vertex_location: str | None = None,
     model: str | None = None,
     profile: list[ReviewProfile] | ReviewProfile | Sequence[str] | str | None = None,
     progress: bool = True,
@@ -183,20 +191,30 @@ def resolve_review_config(
     hiring_signals: bool | None = None,
 ) -> ReviewConfig:
     """Resolve and validate raw options into a canonical ReviewConfig."""
-    cmd_providers = [
-        name
-        for enabled, name in (
-            (gemini, LLMProviderName.GEMINI),
-            (openrouter, LLMProviderName.OPENROUTER),
-            (ollama, LLMProviderName.OLLAMA),
-        )
-        if enabled
-    ]
-    if len(cmd_providers) > 1:
+    is_vertex = vertex_ai or vertex
+    if is_vertex and openrouter:
+        raise ValueError("Choose only one of --vertex-ai, --openrouter, or --ollama.")
+    if is_vertex and ollama:
+        raise ValueError("Choose only one of --vertex-ai, --openrouter, or --ollama.")
+    if gemini and openrouter:
+        raise ValueError("Choose only one of --gemini, --openrouter, or --ollama.")
+    if gemini and ollama:
+        raise ValueError("Choose only one of --gemini, --openrouter, or --ollama.")
+    if openrouter and ollama:
         raise ValueError("Choose only one of --gemini, --openrouter, or --ollama.")
 
+    cmd_provider: LLMProviderName | None = None
+    if is_vertex:
+        cmd_provider = LLMProviderName.VERTEX_AI
+    elif gemini:
+        cmd_provider = LLMProviderName.GEMINI
+    elif openrouter:
+        cmd_provider = LLMProviderName.OPENROUTER
+    elif ollama:
+        cmd_provider = LLMProviderName.OLLAMA
+
     selected_provider: LLMProviderName | str = (
-        cmd_providers[0] if cmd_providers else (provider or LLMProviderName.GEMINI)
+        cmd_provider if cmd_provider else (provider or LLMProviderName.GEMINI)
     )
 
     resolved_output = Path(output).resolve() if output is not None else None
@@ -220,6 +238,8 @@ def resolve_review_config(
         repository=repo_path,
         provider=selected_provider,
         model=model,
+        vertex_project=vertex_project,
+        vertex_location=vertex_location,
         profiles=profiles_input if profiles_input is not None else [ReviewProfile.AUTO],
         output_format=format,
         fail_on=fail_on,

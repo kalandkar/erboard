@@ -29,6 +29,7 @@ from erb.completion import (
     complete_profile,
     complete_provider,
     complete_skip_agents,
+    complete_vertex_location,
     generate_bash_completion,
     generate_fish_completion,
     generate_zsh_completion,
@@ -85,6 +86,12 @@ def main(
         "--gemini",
         help="Use Google Gemini.",
     ),
+    vertex_ai: bool = typer.Option(
+        False,
+        "--vertex-ai",
+        "--vertex",
+        help="Use Google Cloud Vertex AI.",
+    ),
     openrouter: bool = typer.Option(
         False,
         "--openrouter",
@@ -114,23 +121,39 @@ def main(
         help="Enable developer debug output (e.g. Ollama thinking traces).",
     ),
 ) -> None:
-    selected_providers = [
-        name
-        for enabled, name in (
-            (gemini, LLMProviderName.GEMINI),
-            (openrouter, LLMProviderName.OPENROUTER),
-            (ollama, LLMProviderName.OLLAMA),
+    if vertex_ai and openrouter:
+        raise typer.BadParameter(
+            "Choose only one of --vertex-ai, --openrouter, or --ollama.",
         )
-        if enabled
-    ]
-
-    if len(selected_providers) > 1:
+    if vertex_ai and ollama:
+        raise typer.BadParameter(
+            "Choose only one of --vertex-ai, --openrouter, or --ollama.",
+        )
+    if gemini and openrouter:
+        raise typer.BadParameter(
+            "Choose only one of --gemini, --openrouter, or --ollama.",
+        )
+    if gemini and ollama:
+        raise typer.BadParameter(
+            "Choose only one of --gemini, --openrouter, or --ollama.",
+        )
+    if openrouter and ollama:
         raise typer.BadParameter(
             "Choose only one of --gemini, --openrouter, or --ollama.",
         )
 
+    selected_provider = None
+    if vertex_ai:
+        selected_provider = LLMProviderName.VERTEX_AI
+    elif gemini:
+        selected_provider = LLMProviderName.GEMINI
+    elif openrouter:
+        selected_provider = LLMProviderName.OPENROUTER
+    elif ollama:
+        selected_provider = LLMProviderName.OLLAMA
+
     ctx.ensure_object(dict)
-    ctx.obj["provider"] = selected_providers[0] if selected_providers else None
+    ctx.obj["provider"] = selected_provider
     ctx.obj["model"] = model
     ctx.obj["format"] = format
     ctx.obj["debug"] = debug
@@ -160,7 +183,7 @@ def setup(
         None,
         "--provider",
         "-p",
-        help="LLM provider to configure (gemini, openrouter, ollama).",
+        help="LLM provider to configure (gemini, vertex-ai, openrouter, ollama).",
         autocompletion=complete_provider,
     ),
     api_key: str | None = typer.Option(
@@ -176,6 +199,17 @@ def setup(
         help="Model name override.",
         autocompletion=complete_model,
     ),
+    vertex_project: str | None = typer.Option(
+        None,
+        "--vertex-project",
+        help="Google Cloud Project ID for Vertex AI.",
+    ),
+    vertex_location: str | None = typer.Option(
+        None,
+        "--vertex-location",
+        help="Vertex AI region / location (e.g. global, us-central1).",
+        autocompletion=complete_vertex_location,
+    ),
     non_interactive: bool = typer.Option(
         False,
         "--non-interactive",
@@ -184,21 +218,53 @@ def setup(
 ) -> None:
     """Interactively configure ~/.erb/.env with provider credentials and defaults."""
     from erb.llm.defaults import DEFAULT_MODELS
-    from erb.llm.settings import get_global_env_path, save_global_env_vars
+    from erb.llm.settings import (
+        ensure_vertex_locations_file,
+        get_global_env_path,
+        load_vertex_locations,
+        save_global_env_vars,
+    )
 
     env_path = get_global_env_path()
 
     if non_interactive:
-        chosen_provider = (provider or "gemini").lower()
-        if chosen_provider not in ("gemini", "openrouter", "ollama"):
+        raw_prov = (provider or "gemini").lower().replace("_", "-")
+        if raw_prov in ("vertex", "vertexai", "vertex-ai"):
+            chosen_provider = "vertex-ai"
+        else:
+            chosen_provider = raw_prov
+
+        if chosen_provider not in ("gemini", "vertex-ai", "openrouter", "ollama"):
             err_console = Console(stderr=True)
             err_console.print(
                 f"Error: Invalid provider '{chosen_provider}'. "
-                "Choose gemini, openrouter, or ollama."
+                "Choose gemini, vertex-ai, openrouter, or ollama."
             )
             raise typer.Exit(code=2)
 
         to_save: dict[str, str] = {}
+        if chosen_provider == "vertex-ai":
+            ensure_vertex_locations_file()
+            to_save["ERB_LLM_PROVIDER"] = "vertex-ai"
+            if vertex_project:
+                to_save["ERB_VERTEX_PROJECT"] = vertex_project
+                to_save["ERB_VERTEX_LOCATION"] = vertex_location or "global"
+            elif api_key:
+                to_save["ERB_VERTEX_API_KEY"] = api_key
+            else:
+                err_console = Console(stderr=True)
+                err_console.print(
+                    "Error: Either --vertex-project or --api-key is required in non-interactive "
+                    "mode for vertex-ai."
+                )
+                raise typer.Exit(code=2)
+
+            model_to_use = model or DEFAULT_MODELS[LLMProviderName.VERTEX_AI]
+            to_save["ERB_LLM_MODEL"] = model_to_use
+            save_global_env_vars(to_save)
+            console.print(f"Configuration saved to {env_path}")
+            return
+
         if chosen_provider in ("gemini", "openrouter"):
             if not api_key:
                 err_console = Console(stderr=True)
@@ -233,34 +299,157 @@ def setup(
         )
         console.print(f"Global configuration: [bold]{env_path}[/bold]\n")
 
-        default_prov = (provider or "gemini").lower()
+        raw_prov = (provider or "gemini").lower().replace("_", "-")
+        if raw_prov in ("vertex", "vertexai", "vertex-ai"):
+            default_prov = "vertex-ai"
+        else:
+            default_prov = raw_prov
+
         console.print("Supported Providers:")
         console.print("  [bold]1. gemini[/bold]      (Google Gemini - Recommended)")
-        console.print("  [bold]2. openrouter[/bold]  (OpenRouter - Multi-provider)")
-        console.print("  [bold]3. ollama[/bold]      (Local Ollama - Offline/Private)\n")
+        console.print("  [bold]2. vertex-ai[/bold]   (Google Cloud Vertex AI - Enterprise)")
+        console.print("  [bold]3. openrouter[/bold]  (OpenRouter - Multi-provider)")
+        console.print("  [bold]4. ollama[/bold]      (Local Ollama - Offline/Private)\n")
 
         prov_input = typer.prompt(
-            "Select provider [gemini/openrouter/ollama]",
+            "Select provider [gemini/vertex-ai/openrouter/ollama]",
             default=default_prov,
         )
-        prov_cleaned = prov_input.strip().lower()
+        prov_cleaned = prov_input.strip().lower().replace("_", "-")
         if prov_cleaned in ("1", "gemini"):
             prov = "gemini"
-        elif prov_cleaned in ("2", "openrouter"):
+        elif prov_cleaned in ("2", "vertex-ai", "vertex", "vertexai"):
+            prov = "vertex-ai"
+        elif prov_cleaned in ("3", "openrouter"):
             prov = "openrouter"
-        elif prov_cleaned in ("3", "ollama"):
+        elif prov_cleaned in ("4", "ollama"):
             prov = "ollama"
         else:
             prov = prov_cleaned
 
-        if prov not in ("gemini", "openrouter", "ollama"):
+        if prov not in ("gemini", "vertex-ai", "openrouter", "ollama"):
             err_console = Console(stderr=True)
             err_console.print(f"Error: Unknown provider '{prov}'.")
             raise typer.Exit(code=2)
 
         to_save = {}
 
-        if prov == "gemini":
+        if prov == "vertex-ai":
+            ensure_vertex_locations_file()
+            console.print("\n[bold blue]Vertex AI Authentication Mode:[/bold blue]")
+            console.print(
+                "  [bold][1][/bold] Google Cloud Project + Location "
+                "(ADC / IAM - Recommended for Enterprise & Data Residency)"
+            )
+            console.print("  [bold][2][/bold] Vertex AI API Key (Express Mode)\n")
+            mode_choice = typer.prompt(
+                "Select authentication mode [1/2]", default="1"
+            ).strip().lower()
+
+            if mode_choice in ("2", "api-key", "key", "express"):
+                key_val = api_key
+                if not key_val:
+                    key_val = typer.prompt(
+                        "Enter Vertex AI API Key",
+                        hide_input=True,
+                        default="",
+                    ).strip()
+                    while not key_val:
+                        console.print("[red]API key is required for Vertex AI API Key Mode.[/red]")
+                        key_val = typer.prompt(
+                            "Enter Vertex AI API Key",
+                            hide_input=True,
+                            default="",
+                        ).strip()
+
+                default_model = DEFAULT_MODELS[LLMProviderName.VERTEX_AI]
+                model_input = model
+                if model_input is None:
+                    model_prompt = typer.prompt(
+                        "Default model for vertex-ai",
+                        default=default_model,
+                    )
+                    model_input = model_prompt.strip() or default_model
+
+                to_save["ERB_LLM_PROVIDER"] = "vertex-ai"
+                to_save["ERB_VERTEX_API_KEY"] = key_val
+                to_save["ERB_LLM_MODEL"] = model_input
+
+            else:
+                proj = vertex_project
+                if not proj:
+                    proj = typer.prompt(
+                        "Enter Google Cloud Project ID (ERB_VERTEX_PROJECT)",
+                        default="",
+                    ).strip()
+                    while not proj:
+                        console.print(
+                            "[red]GCP project ID is required for Vertex AI project mode.[/red]"
+                        )
+                        proj = typer.prompt(
+                            "Enter Google Cloud Project ID (ERB_VERTEX_PROJECT)",
+                            default="",
+                        ).strip()
+
+                locations = load_vertex_locations()
+                from rich import box
+                from rich.table import Table
+
+                table = Table(
+                    title=(
+                        "Select ERB_VERTEX_LOCATION (Vertex AI Region from "
+                        "~/.erb/vertex_locations.json):"
+                    ),
+                    box=box.ROUNDED,
+                    border_style="blue",
+                    header_style="bold blue",
+                    show_header=True,
+                )
+                table.add_column("#", justify="right", style="cyan", no_wrap=True)
+                table.add_column("Location Slug", style="bold blue", no_wrap=True)
+                table.add_column("Region / Description", style="bright_white")
+
+                for idx, loc_item in enumerate(locations, start=1):
+                    slug = loc_item.get("slug", "")
+                    name = loc_item.get("name", "")
+                    is_rec = loc_item.get("recommended", False)
+                    if idx == 1:
+                        num_str = "▸1"
+                    elif is_rec:
+                        num_str = f"★{idx}"
+                    else:
+                        num_str = f" {idx}"
+                    desc_str = f"{name}    ★" if is_rec else name
+                    table.add_row(num_str, slug, desc_str)
+
+                console.print(table)
+                loc_input = typer.prompt(
+                    "Select location [1-23 / slug]",
+                    default=vertex_location or "global",
+                ).strip()
+
+                if not loc_input:
+                    loc = "global"
+                elif loc_input.isdigit() and 1 <= int(loc_input) <= len(locations):
+                    loc = locations[int(loc_input) - 1]["slug"]
+                else:
+                    loc = loc_input
+
+                default_model = DEFAULT_MODELS[LLMProviderName.VERTEX_AI]
+                model_input = model
+                if model_input is None:
+                    model_prompt = typer.prompt(
+                        "Default model for vertex-ai",
+                        default=default_model,
+                    )
+                    model_input = model_prompt.strip() or default_model
+
+                to_save["ERB_LLM_PROVIDER"] = "vertex-ai"
+                to_save["ERB_VERTEX_PROJECT"] = proj
+                to_save["ERB_VERTEX_LOCATION"] = loc
+                to_save["ERB_LLM_MODEL"] = model_input
+
+        elif prov == "gemini":
             key_val = api_key
             if not key_val:
                 key_val = typer.prompt(
@@ -282,21 +471,22 @@ def setup(
             if key_val.strip():
                 to_save["ERB_OPENROUTER_API_KEY"] = key_val.strip()
 
-        default_model = DEFAULT_MODELS[LLMProviderName(prov)]
-        model_input = model
-        if model_input is None:
-            model_prompt = typer.prompt(
-                f"Default model for {prov}",
-                default=default_model,
-            )
-            model_input = model_prompt.strip() or default_model
+        if prov in ("gemini", "openrouter", "ollama"):
+            default_model = DEFAULT_MODELS[LLMProviderName(prov)]
+            model_input = model
+            if model_input is None:
+                model_prompt = typer.prompt(
+                    f"Default model for {prov}",
+                    default=default_model,
+                )
+                model_input = model_prompt.strip() or default_model
 
-        if prov == "gemini":
-            to_save["ERB_LLM_MODEL"] = model_input
-        elif prov == "openrouter":
-            to_save["ERB_OPENROUTER_MODEL"] = model_input
-        elif prov == "ollama":
-            to_save["ERB_OLLAMA_MODEL"] = model_input
+            if prov == "gemini":
+                to_save["ERB_LLM_MODEL"] = model_input
+            elif prov == "openrouter":
+                to_save["ERB_OPENROUTER_MODEL"] = model_input
+            elif prov == "ollama":
+                to_save["ERB_OLLAMA_MODEL"] = model_input
 
         save_global_env_vars(to_save)
         console.print(f"\n[green]✓ Configuration successfully saved to {env_path}[/green]")
@@ -318,6 +508,8 @@ def configure(
     provider: str | None = typer.Option(None, "--provider", "-p"),
     api_key: str | None = typer.Option(None, "--api-key", "-k"),
     model: str | None = typer.Option(None, "--model", "-m"),
+    vertex_project: str | None = typer.Option(None, "--vertex-project"),
+    vertex_location: str | None = typer.Option(None, "--vertex-location"),
     non_interactive: bool = typer.Option(False, "--non-interactive"),
 ) -> None:
     """Alias for erb setup."""
@@ -325,6 +517,8 @@ def configure(
         provider=provider,
         api_key=api_key,
         model=model,
+        vertex_project=vertex_project,
+        vertex_location=vertex_location,
         non_interactive=non_interactive,
     )
 
@@ -434,6 +628,12 @@ def review(
         "--gemini",
         help="Use Google Gemini.",
     ),
+    vertex_ai: bool = typer.Option(
+        False,
+        "--vertex-ai",
+        "--vertex",
+        help="Use Google Cloud Vertex AI.",
+    ),
     openrouter: bool = typer.Option(
         False,
         "--openrouter",
@@ -443,6 +643,17 @@ def review(
         False,
         "--ollama",
         help="Use local Ollama.",
+    ),
+    vertex_project: str | None = typer.Option(
+        None,
+        "--vertex-project",
+        help="Google Cloud Project ID for Vertex AI.",
+    ),
+    vertex_location: str | None = typer.Option(
+        None,
+        "--vertex-location",
+        help="Vertex AI region / location (e.g. global, us-central1).",
+        autocompletion=complete_vertex_location,
     ),
     model: str | None = typer.Option(
         None,
@@ -510,23 +721,39 @@ def review(
 ) -> None:
     """Run an AI engineering review."""
 
-    cmd_providers = [
-        name
-        for enabled, name in (
-            (gemini, LLMProviderName.GEMINI),
-            (openrouter, LLMProviderName.OPENROUTER),
-            (ollama, LLMProviderName.OLLAMA),
+    if vertex_ai and openrouter:
+        raise typer.BadParameter(
+            "Choose only one of --vertex-ai, --openrouter, or --ollama.",
         )
-        if enabled
-    ]
-
-    if len(cmd_providers) > 1:
+    if vertex_ai and ollama:
+        raise typer.BadParameter(
+            "Choose only one of --vertex-ai, --openrouter, or --ollama.",
+        )
+    if gemini and openrouter:
+        raise typer.BadParameter(
+            "Choose only one of --gemini, --openrouter, or --ollama.",
+        )
+    if gemini and ollama:
+        raise typer.BadParameter(
+            "Choose only one of --gemini, --openrouter, or --ollama.",
+        )
+    if openrouter and ollama:
         raise typer.BadParameter(
             "Choose only one of --gemini, --openrouter, or --ollama.",
         )
 
+    cmd_provider = None
+    if vertex_ai:
+        cmd_provider = LLMProviderName.VERTEX_AI
+    elif gemini:
+        cmd_provider = LLMProviderName.GEMINI
+    elif openrouter:
+        cmd_provider = LLMProviderName.OPENROUTER
+    elif ollama:
+        cmd_provider = LLMProviderName.OLLAMA
+
     root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
-    selected_provider = cmd_providers[0] if cmd_providers else root_state.get("provider")
+    selected_provider = cmd_provider if cmd_provider else root_state.get("provider")
     selected_model = model or root_state.get("model")
     selected_debug = debug or bool(root_state.get("debug", False))
     selected_format = format or root_state.get("format") or OutputFormat.TERMINAL
@@ -538,6 +765,8 @@ def review(
             fail_on=fail_on,
             output=output,
             provider=selected_provider,
+            vertex_project=vertex_project,
+            vertex_location=vertex_location,
             model=selected_model,
             profile=profile,
             progress=True,
@@ -565,7 +794,15 @@ def review(
 
         config = review_config.build_llm_config()
         if (
-            config.provider in (LLMProviderName.GEMINI, LLMProviderName.OPENROUTER)
+            (
+                config.provider in (LLMProviderName.GEMINI, LLMProviderName.OPENROUTER)
+                or (
+                    config.provider == LLMProviderName.VERTEX_AI
+                    and not config.vertex_project
+                    and not os.getenv("ERB_VERTEX_PROJECT")
+                    and not os.getenv("GOOGLE_CLOUD_PROJECT")
+                )
+            )
             and not config.api_key
             and sys.stdin.isatty()
             and sys.stdout.isatty()

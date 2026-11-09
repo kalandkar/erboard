@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from copy import deepcopy
 from typing import Any, TypeVar
@@ -37,8 +38,37 @@ from erb.llm.structured import parse_structured_output
 T = TypeVar("T", bound=BaseModel)
 
 
+def _format_gemini_error(exc: Exception) -> str:
+    msg = str(exc)
+    err_text = msg.upper()
+    if (
+        "API_KEY_SERVICE_BLOCKED" in err_text
+        or "SERVICE_DISABLED" in err_text
+        or "PERMISSION_DENIED" in err_text
+        or "CREDENTIALS MISMATCH" in err_text
+        or (
+            "403" in err_text
+            and ("API KEY" in err_text or "CREDENTIAL" in err_text or "PERMISSION" in err_text)
+        )
+        or (
+            "400" in err_text
+            and (
+                "API KEY" in err_text
+                or "CREDENTIAL" in err_text
+                or "INVALID_ARGUMENT" in err_text
+            )
+        )
+    ):
+        hint = (
+            "\nHint: If you are using Google Cloud Vertex AI, pass '--vertex-ai' or configure "
+            "ERB_LLM_PROVIDER=vertex-ai. Use '--gemini' for Google AI Studio API keys."
+        )
+        return f"{msg}{hint}"
+    return msg
+
+
 class GeminiProvider(LLMProvider):
-    """Google Gemini implementation of the LLM provider contract."""
+    """Google Gemini / Vertex AI implementation of the LLM provider contract."""
 
     model: str = ""
     timeout: float | None = None
@@ -46,6 +76,10 @@ class GeminiProvider(LLMProvider):
     debug: bool = False
     debug_sink: Callable[[str], None] | None = None
     active_agent: str | None = None
+    vertexai: bool = False
+    project: str | None = None
+    location: str | None = None
+    api_key: str | None = None
 
     def __init__(
         self,
@@ -55,13 +89,68 @@ class GeminiProvider(LLMProvider):
         max_retries: int | None = None,
         debug: bool = False,
         debug_sink: Callable[[str], None] | None = None,
+        vertexai: bool = False,
+        project: str | None = None,
+        location: str | None = None,
         **kwargs: Any,
     ) -> None:
         key = api_key or kwargs.get("api_key")
         chosen_model = model or kwargs.get("model", "")
+        is_vertex = vertexai or kwargs.get("vertexai", False)
 
-        if not key:
-            raise LLMConfigurationError("ERB_GEMINI_API_KEY is required when using Gemini.")
+        # Smart Key Detection: keys starting with "AQ." are Vertex AI Express mode tokens
+        if not is_vertex and key and key.startswith("AQ."):
+            is_vertex = True
+
+        if is_vertex:
+            # Mode A vs Mode B resolution
+            proj = (
+                project
+                or kwargs.get("project")
+                or os.getenv("ERB_VERTEX_PROJECT")
+            )
+            if (
+                not proj
+                and not key
+                and not os.getenv("ERB_VERTEX_API_KEY")
+                and os.getenv("GOOGLE_CLOUD_PROJECT")
+            ):
+                proj = os.getenv("GOOGLE_CLOUD_PROJECT")
+
+            if proj:
+                self.vertexai = True
+                self.project = proj
+                self.location = (
+                    location
+                    or kwargs.get("location")
+                    or os.getenv("ERB_VERTEX_LOCATION")
+                    or os.getenv("GOOGLE_CLOUD_LOCATION")
+                    or "global"
+                )
+                self.api_key = None
+            else:
+                key = (
+                    key
+                    or os.getenv("ERB_VERTEX_API_KEY")
+                    or os.getenv("ERB_GEMINI_API_KEY")
+                )
+                if not key:
+                    raise ValueError(
+                        "Vertex AI requires either a GCP project ID (ERB_VERTEX_PROJECT / "
+                        "--vertex-project with ADC) or a Vertex AI API key (ERB_VERTEX_API_KEY). "
+                        "Run 'erb setup --provider vertex-ai' to configure."
+                    )
+                self.vertexai = True
+                self.project = None
+                self.location = None
+                self.api_key = key
+        else:
+            if not key:
+                raise LLMConfigurationError("ERB_GEMINI_API_KEY is required when using Gemini.")
+            self.vertexai = False
+            self.project = None
+            self.location = None
+            self.api_key = key
 
         if not chosen_model:
             raise LLMConfigurationError("ERB_LLM_MODEL is not configured.")
@@ -71,17 +160,33 @@ class GeminiProvider(LLMProvider):
         self.max_retries = max_retries if max_retries is not None else DEFAULT_MAX_RETRIES
         self.debug = debug
         self.debug_sink = debug_sink
-        self.active_agent: str | None = None
+        self.active_agent = None
 
         # SDK retries disabled (attempts=1) so ERB owns retries and observability.
         http_options = types.HttpOptions(
             timeout=int(timeout * 1000) if timeout is not None else None,
             retry_options=types.HttpRetryOptions(attempts=1),
         )
-        self.client = genai.Client(
-            api_key=key,
-            http_options=http_options,
-        )
+
+        if self.vertexai:
+            if self.project:
+                self.client = genai.Client(
+                    vertexai=True,
+                    project=self.project,
+                    location=self.location,
+                    http_options=http_options,
+                )
+            else:
+                self.client = genai.Client(
+                    vertexai=True,
+                    api_key=self.api_key,
+                    http_options=http_options,
+                )
+        else:
+            self.client = genai.Client(
+                api_key=self.api_key,
+                http_options=http_options,
+            )
 
     def generate(
         self,
@@ -109,7 +214,7 @@ class GeminiProvider(LLMProvider):
             return LLMResponse(
                 content=content,
                 model=request.model or self.model,
-                provider=LLMProviderEnum.GEMINI,
+                provider=LLMProviderEnum.VERTEX_AI if self.vertexai else LLMProviderEnum.GEMINI,
                 usage=usage,
                 raw_response=response,
             )
@@ -143,7 +248,7 @@ class GeminiProvider(LLMProvider):
                 debug_sink=self.debug_sink,
             )
         except Exception as exc:
-            raise LLMProviderError(f"Gemini request failed: {exc}") from exc
+            raise LLMProviderError(f"Gemini request failed: {_format_gemini_error(exc)}") from exc
 
         self.last_usage = self._extract_usage(response)
 
@@ -270,7 +375,8 @@ class GeminiProvider(LLMProvider):
                         validation_error=exc if isinstance(exc, ValidationError) else None,
                     ) from exc
             except Exception as exc:
-                raise LLMProviderError(f"Gemini request failed: {exc}") from exc
+                err_text = _format_gemini_error(exc)
+                raise LLMProviderError(f"Gemini request failed: {err_text}") from exc
 
         if last_error is not None:
             if isinstance(last_error, StructuredOutputError):
@@ -304,7 +410,7 @@ class GeminiProvider(LLMProvider):
                 debug_sink=self.debug_sink,
             )
         except Exception as exc:
-            raise LLMProviderError(f"Gemini request failed: {exc}") from exc
+            raise LLMProviderError(f"Gemini request failed: {_format_gemini_error(exc)}") from exc
 
     def _build_config(
         self,

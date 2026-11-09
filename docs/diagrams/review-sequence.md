@@ -16,7 +16,7 @@ sequenceDiagram
     participant Runner as ReviewRunner
     participant Registry as AgentRegistry
     participant Agents as Specialist Agents
-    participant LLM as LLMService (Gemini/OpenRouter/Ollama)
+    participant LLM as LLMService (Gemini/Vertex AI/OpenRouter/Ollama)
     participant Synthesizer as ReviewSynthesisAgent
     participant Policy as ReviewPolicyEvaluator
     participant Formatter as ReportFormatter & Server

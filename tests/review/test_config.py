@@ -237,3 +237,33 @@ def test_terminal_and_json_output_consistency(tmp_path: Path) -> None:
     assert data["findings"][0]["title"] == "Timeout issue"
     assert data["findings"][0]["severity"] == "high"
     assert data["findings"][0]["finding_ids"] == ["rel:1"]
+
+
+def test_resolve_review_config_vertex_ai_flags(tmp_path: Path) -> None:
+    config = resolve_review_config(
+        repository=tmp_path,
+        vertex_ai=True,
+        vertex_project="my-proj",
+        vertex_location="europe-west1",
+    )
+    assert config.provider == LLMProviderName.VERTEX_AI
+    assert config.vertex_project == "my-proj"
+    assert config.vertex_location == "europe-west1"
+
+
+def test_resolve_review_config_gemini_and_vertex_ai_upgrades(tmp_path: Path) -> None:
+    config = resolve_review_config(
+        repository=tmp_path,
+        gemini=True,
+        vertex_ai=True,
+        vertex_project="upgraded-proj",
+    )
+    assert config.provider == LLMProviderName.VERTEX_AI
+    assert config.vertex_project == "upgraded-proj"
+
+
+def test_resolve_review_config_vertex_ai_conflicts(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Choose only one"):
+        resolve_review_config(repository=tmp_path, vertex_ai=True, openrouter=True)
+    with pytest.raises(ValueError, match="Choose only one"):
+        resolve_review_config(repository=tmp_path, vertex_ai=True, ollama=True)

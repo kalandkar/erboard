@@ -97,3 +97,75 @@ def test_factory_rejects_unknown_provider() -> None:
         match="Unsupported LLM provider",
     ):
         create_llm_provider(config)
+
+
+def test_factory_creates_vertex_ai_provider_adc(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import patch
+
+    config = LLMConfig(
+        provider=LLMProviderName.VERTEX_AI,
+        model="gemini-3.5-flash-lite",
+        vertex_project="my-vertex-proj",
+        vertex_location="europe-west1",
+    )
+
+    with patch("google.genai.Client") as mock_client:
+        provider = create_llm_provider(config)
+        assert isinstance(provider, GeminiProvider)
+        assert provider.vertexai is True
+        assert provider.project == "my-vertex-proj"
+        assert provider.location == "europe-west1"
+        assert provider.api_key is None
+        mock_client.assert_called_once()
+        kwargs = mock_client.call_args.kwargs
+        assert kwargs.get("vertexai") is True
+        assert kwargs.get("project") == "my-vertex-proj"
+        assert kwargs.get("location") == "europe-west1"
+        assert kwargs.get("api_key") is None
+
+
+def test_factory_creates_vertex_ai_provider_express_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import patch
+
+    monkeypatch.delenv("ERB_VERTEX_PROJECT", raising=False)
+    monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
+
+    config = LLMConfig(
+        provider="vertex",
+        model="gemini-3.5-flash-lite",
+        api_key="AQ.express-key",
+    )
+
+    with patch("google.genai.Client") as mock_client:
+        provider = create_llm_provider(config)
+        assert isinstance(provider, GeminiProvider)
+        assert provider.vertexai is True
+        assert provider.api_key == "AQ.express-key"
+        assert provider.project is None
+        mock_client.assert_called_once()
+        kwargs = mock_client.call_args.kwargs
+        assert kwargs.get("vertexai") is True
+        assert kwargs.get("api_key") == "AQ.express-key"
+        assert kwargs.get("project") is None
+
+
+def test_factory_vertex_ai_missing_credentials_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("ERB_VERTEX_PROJECT", raising=False)
+    monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
+    monkeypatch.delenv("ERB_VERTEX_API_KEY", raising=False)
+    monkeypatch.delenv("ERB_GEMINI_API_KEY", raising=False)
+
+    config = LLMConfig(
+        provider=LLMProviderName.VERTEX_AI,
+        model="gemini-3.5-flash-lite",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Vertex AI requires either a GCP project ID",
+    ):
+        create_llm_provider(config)

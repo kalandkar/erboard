@@ -32,6 +32,10 @@ REVIEW_OPTION_SPECS: list[tuple[str, str]] = [
     ("--output", "Write report to file path instead of stdout"),
     ("--model", "Override the default LLM model name"),
     ("--gemini", "Use Google Gemini provider (default)"),
+    ("--vertex-ai", "Use Google Cloud Vertex AI provider"),
+    ("--vertex", "Alias for --vertex-ai"),
+    ("--vertex-project", "Google Cloud Project ID for Vertex AI"),
+    ("--vertex-location", "Vertex AI region / location (e.g. global, us-central1)"),
     ("--openrouter", "Use OpenRouter provider"),
     ("--ollama", "Use local Ollama provider"),
     ("--serve", "Serve HTML dashboard locally and open in browser"),
@@ -43,6 +47,8 @@ REVIEW_OPTION_SPECS: list[tuple[str, str]] = [
     ("--agent-config", "Path to a custom agent_config.json file"),
     ("--debug", "Emit provider timing, retry events, and diagnostics to stderr"),
 ]
+
+REVIEW_OPTIONS_ORDERED = REVIEW_OPTION_SPECS
 
 PROFILE_SPECS: list[tuple[str, str]] = [
     ("auto", "Default context-aware dynamic agent selection"),
@@ -115,6 +121,7 @@ OUTPUT_FORMAT_SPECS: list[tuple[str, str]] = [
 
 PROVIDER_SPECS: list[tuple[str, str]] = [
     ("gemini", "Google Gemini cloud inference (default)"),
+    ("vertex-ai", "Google Cloud Vertex AI enterprise inference"),
     ("openrouter", "OpenRouter multi-model inference"),
     ("ollama", "Local Ollama inference"),
 ]
@@ -159,12 +166,14 @@ DASHBOARD_OPTION_SPECS: list[tuple[str, str]] = [
 ]
 
 SETUP_OPTION_SPECS: list[tuple[str, str]] = [
-    ("--provider", "LLM provider to configure (gemini, openrouter, ollama)"),
+    ("--provider", "LLM provider to configure (gemini, vertex-ai, openrouter, ollama)"),
     ("-p", "Short alias for --provider"),
     ("--api-key", "API key for chosen provider"),
     ("-k", "Short alias for --api-key"),
     ("--model", "Default model override"),
     ("-m", "Short alias for --model"),
+    ("--vertex-project", "Google Cloud Project ID for Vertex AI"),
+    ("--vertex-location", "Vertex AI region / location (e.g. global, us-central1)"),
 ]
 
 
@@ -290,6 +299,31 @@ def complete_provider(
     return [(val, desc) for val, desc in PROVIDER_SPECS if val.lower().startswith(inc_lower)]
 
 
+def complete_vertex_location(
+    ctx: Any = None,
+    incomplete: str = "",
+) -> list[tuple[str, str]]:
+    """Complete Vertex AI region / location slugs ordered by recommendation priority."""
+    if isinstance(ctx, str) and not incomplete:
+        incomplete = ctx
+    inc_lower = incomplete.lower()
+
+    from erb.llm.settings import load_vertex_locations
+
+    locations = load_vertex_locations()
+    results: list[tuple[str, str]] = []
+    for loc in locations:
+        slug = str(loc.get("slug", "")).strip()
+        name = str(loc.get("name", "")).strip()
+        if not slug:
+            continue
+        # Ensure pure ASCII descriptions for terminal autocompletion compatibility
+        ascii_name = name.replace("é", "e").encode("ascii", "ignore").decode("ascii").strip()
+        if slug.lower().startswith(inc_lower):
+            results.append((slug, ascii_name))
+    return results
+
+
 def complete_model(
     ctx: Any = None,
     incomplete: str = "",
@@ -306,6 +340,11 @@ def complete_model(
 
     provider_name = str(params.get("provider", "")).lower()
     is_gemini = params.get("gemini") or provider_name == "gemini"
+    is_vertex = (
+        params.get("vertex_ai")
+        or params.get("vertex")
+        or provider_name in ("vertex-ai", "vertex", "vertexai")
+    )
     is_openrouter = params.get("openrouter") or provider_name == "openrouter"
     is_ollama = params.get("ollama") or provider_name == "ollama"
 
@@ -313,7 +352,7 @@ def complete_model(
         specs = MODEL_SPECS_OLLAMA
     elif is_openrouter:
         specs = MODEL_SPECS_OPENROUTER
-    elif is_gemini:
+    elif is_gemini or is_vertex:
         specs = MODEL_SPECS_GEMINI
     else:
         specs = MODEL_SPECS_ALL
@@ -443,15 +482,18 @@ def resolve_cli_completions(
         return complete_output_format(incomplete=incomplete)
     if prev_word in ("--provider", "-p"):
         return complete_provider(incomplete=incomplete)
+    if prev_word == "--vertex-location":
+        return complete_vertex_location(incomplete=incomplete)
     if prev_word in ("--model", "-m"):
         is_gemini = "--gemini" in clean_words
+        is_vertex = "--vertex-ai" in clean_words or "--vertex" in clean_words
         is_openrouter = "--openrouter" in clean_words
         is_ollama = "--ollama" in clean_words
         if is_ollama:
             specs = MODEL_SPECS_OLLAMA
         elif is_openrouter:
             specs = MODEL_SPECS_OPENROUTER
-        elif is_gemini:
+        elif is_gemini or is_vertex:
             specs = MODEL_SPECS_GEMINI
         else:
             specs = MODEL_SPECS_ALL
@@ -629,8 +671,8 @@ compdef _erb erb 2>/dev/null || true
 _erb_magic_space() {
   zle self-insert
   local flag_pat="^[[:space:]]*erb[[:space:]]+(--profile|--skip|--fail-on|"
-  flag_pat+="--format|--output-format|--provider|--model|dashboard|reports|"
-  flag_pat+="setup|configure|completion)[[:space:]]+$"
+  flag_pat+="--format|--output-format|--provider|--model|--vertex-location|"
+  flag_pat+="dashboard|reports|setup|configure|completion)[[:space:]]+$"
   if [[ "$LBUFFER" =~ ^[[:space:]]*erb[[:space:]]+$ ]] || \
      [[ "$LBUFFER" =~ $flag_pat ]] || \
      [[ "$LBUFFER" =~ ^[[:space:]]*erb[[:space:]]+.*[[:space:]]+$ ]]; then

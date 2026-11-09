@@ -7,6 +7,7 @@ import tomllib
 from importlib.metadata import entry_points, metadata, version
 from pathlib import Path
 
+import pytest
 import typer
 
 import erb
@@ -262,3 +263,44 @@ def test_uninstall_script_keep_data_preserves_erb_directory(tmp_path: Path) -> N
     assert not mock_binary.exists()
     assert mock_erb.is_dir()
     assert (mock_erb / ".env").is_file()
+
+
+def test_vertex_locations_packaged_and_valid() -> None:
+    """Verify vertex_locations.json exists, is valid JSON, and has global default."""
+    import json
+
+    from erb.llm.settings import get_packaged_vertex_locations_path
+
+    root = _get_project_root()
+    pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    pkg_data = pyproject.get("tool", {}).get("setuptools", {}).get("package-data", {})
+    assert "erb.llm" in pkg_data
+    assert "*.json" in pkg_data["erb.llm"]
+
+    packaged_path = get_packaged_vertex_locations_path()
+    assert packaged_path.is_file()
+    data = json.loads(packaged_path.read_text(encoding="utf-8"))
+    assert data["default_location"] == "global"
+    assert "locations" in data
+    assert len(data["locations"]) == 23
+    assert data["locations"][0]["slug"] == "global"
+    assert data["locations"][1]["slug"] == "us-central1"
+
+
+def test_ensure_vertex_locations_file_copies_to_erb_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify ensure_vertex_locations_file() installs ~/.erb/vertex_locations.json cleanly."""
+    import json
+
+    from erb.llm.settings import ensure_vertex_locations_file
+
+    mock_erb_home = tmp_path / "custom_home"
+    monkeypatch.setenv("ERB_HOME", str(mock_erb_home))
+
+    target = ensure_vertex_locations_file()
+    assert target is not None
+    assert target.is_file()
+    assert target == mock_erb_home / ".erb" / "vertex_locations.json"
+    data = json.loads(target.read_text(encoding="utf-8"))
+    assert data["default_location"] == "global"

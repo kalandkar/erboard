@@ -36,6 +36,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "erb.reporting.templates" = ["*.html", "*.js", "*.css", "*.json"]
+"erb.llm" = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

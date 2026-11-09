@@ -9,6 +9,15 @@ class LLMProvider(StrEnum):
     GEMINI = "gemini"
     OPENAI = "openai"
     OLLAMA = "ollama"
+    VERTEX_AI = "vertex-ai"
+
+    @classmethod
+    def _missing_(cls, value: object) -> LLMProvider | None:
+        if isinstance(value, str):
+            normalized = value.lower().replace("_", "-")
+            if normalized in ("vertex", "vertexai", "vertex-ai"):
+                return cls.VERTEX_AI
+        return None
 
 
 class LLMMessageRole(StrEnum):

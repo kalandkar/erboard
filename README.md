@@ -31,7 +31,7 @@ flowchart TD
     subgraph Agents["Specialist Review Agents"]
         Foundation["repository-analyst\n(Foundation Context)"]
         DefectAgents["24 Defect Specialist Agents\n(Architecture, Security, Reliability, etc.)"]
-        LLM["LLM Provider Abstraction\n(Gemini, OpenRouter, Ollama)"]
+        LLM["LLM Provider Abstraction\n(Gemini, Vertex AI, OpenRouter, Ollama)"]
     end
 
     subgraph SynthesisLayer["Consolidation & Quality Gate"]
@@ -207,10 +207,27 @@ Run the interactive setup wizard to configure your default LLM provider, API key
 erb setup
 ```
 
-You can also run setup non-interactively in scripts or CI:
+#### Non-Interactive Setup for Scripts & CI/CD
+
+Configure any provider non-interactively in automated CI/CD pipelines, container entrypoints, or headless developer environments using `--non-interactive`:
 
 ```bash
+# 1. Google Gemini (Google AI Studio)
 erb setup --provider gemini --api-key "$GEMINI_API_KEY" --non-interactive
+
+# 2. Google Cloud Vertex AI (Mode A - ADC / IAM with GCP Project & Location)
+erb setup --provider vertex-ai --vertex-project "$GOOGLE_CLOUD_PROJECT" --vertex-location global --non-interactive
+
+# 3. Google Cloud Vertex AI (Mode B - Vertex AI Express API Key)
+erb setup --provider vertex-ai --api-key "$VERTEX_API_KEY" --non-interactive
+
+# 4. OpenRouter (Multi-Provider Cloud Inference)
+erb setup --provider openrouter --api-key "$OPENROUTER_API_KEY" --model "anthropic/claude-3.5-sonnet" --non-interactive
+
+# 5. Ollama (Local / Offline Inference)
+erb setup --provider ollama --model "qwen3.5:9b" --non-interactive
+# Note: To direct Ollama to an external or LAN server, set ERB_OLLAMA_BASE_URL:
+# export ERB_OLLAMA_BASE_URL="http://ollama-server.internal:11434"
 ```
 
 ---
@@ -326,8 +343,11 @@ uv run erb review [OPTIONS] {repository}
 | **Format** | `--format`, `--output-format` | `terminal`, `json`, `text` | `terminal` | Output report format. |
 | **Output File** | `--output`, `-o` | File path | *stdout* | Write report to file instead of standard output. |
 | **Provider** | `--gemini` | *Flag* | *Default* | Use Google Gemini provider. |
+| | `--vertex-ai`, `--vertex` | *Flag* | *False* | Use Google Cloud Vertex AI enterprise provider. |
 | | `--openrouter` | *Flag* | *False* | Use OpenRouter provider. |
 | | `--ollama` | *Flag* | *False* | Use local Ollama provider. |
+| **Vertex Options** | `--vertex-project` | GCP project ID | *None* | Google Cloud Project ID for Vertex AI (ADC authentication). |
+| | `--vertex-location` | Region slug | `global` | Vertex AI regional endpoint (e.g., `global`, `us-central1`, `eu`). |
 | **Model** | `--model` | String | *Provider default* | Override the default LLM model name. |
 | **Serve Dashboard** | `--serve`, `--open` / `--no-serve`, `--no-open` | *Flag* | *Interactive terminal* | Serve the HTML dashboard locally via HTTP and open in the default browser. |
 | **Refresh UI** | `--refresh-ui` | *Flag* | `False` | Run LLM review and overwrite dashboard UI templates (`report.html`, `style.css`, `main.js`, `docs.json`) with latest packaged versions. |
@@ -347,35 +367,116 @@ ERB includes a configuration-driven provider layer supporting cloud and local in
 | Provider | CLI Selection | Default Model | Required API Key | Optional Environment Variables |
 | :--- | :--- | :--- | :--- | :--- |
 | **Google Gemini** | `--gemini` *(default)* | `gemini-3.5-flash-lite` | `ERB_GEMINI_API_KEY` | `ERB_GEMINI_MODEL`, `ERB_LLM_MODEL` |
+| **Google Cloud Vertex AI** | `--vertex-ai`, `--vertex` | `gemini-3.5-flash-lite` | *None (ADC / IAM)* or `ERB_VERTEX_API_KEY` | `ERB_VERTEX_PROJECT`, `ERB_VERTEX_LOCATION`, `ERB_VERTEX_API_KEY`, `~/.erb/vertex_locations.json` |
 | **OpenRouter** | `--openrouter` | `cohere/north-mini-code:free` | `ERB_OPENROUTER_API_KEY` | `ERB_OPENROUTER_MODEL`, `ERB_OPENROUTER_BASE_URL` |
 | **Ollama** | `--ollama` | `qwen3.5:9b` (local), `gemma4:31b-cloud` (cloud) | *None (Local or signed-in `ollama signin`)* | `ERB_OLLAMA_MODEL`, `ERB_OLLAMA_BASE_URL` |
 
-### Provider Examples
+### Ready-to-Use Provider Command Recipes & Cheatsheet
 
-Using Google Gemini with default model:
+ERB supports direct inline execution one-liners, persistent shell environment configurations, and task-oriented workflow combinations.
+
+#### 1. Google Gemini (Google AI Studio)
+- **Default Model**: `gemini-3.5-flash-lite`
+- **Authentication**: `ERB_GEMINI_API_KEY` or `GEMINI_API_KEY` (from [Google AI Studio](https://aistudio.google.com/apikey))
+
 ```bash
-export ERB_GEMINI_API_KEY="..."
-uv run erb review .
+# Self-contained one-liner with model override:
+ERB_GEMINI_API_KEY="AIza..." erb review . --model gemini-2.5-pro
+
+# Shell environment workflow:
+export ERB_GEMINI_API_KEY="your-api-key"
+erb review .
 ```
 
-Using OpenRouter with a custom model:
+#### 2. Google Cloud Vertex AI (`--vertex-ai` / `--vertex`)
+- **Default Model**: `gemini-3.5-flash-lite`
+- **Default Location**: `global` (supported by `~/.erb/vertex_locations.json`)
+- **Authentication**: Dual Auth Modes (IAM / ADC Mode A or Express API Key Mode B)
+
 ```bash
-export ERB_OPENROUTER_API_KEY="..."
-uv run erb --openrouter --model anthropic/claude-3.5-sonnet review .
+# Mode A: Enterprise ADC / IAM (Recommended - Zero Data Retention & Regional Residency)
+gcloud auth application-default login
+erb review . --vertex-ai --vertex-project "your-gcp-project-id" --vertex-location global
+
+# Mode A via Shell Environment:
+export ERB_VERTEX_PROJECT="your-gcp-project-id"
+export ERB_VERTEX_LOCATION="us-central1"
+erb review . --vertex-ai
+
+# Mode B: Vertex AI Express Mode (API Key without GCP Project ID)
+ERB_VERTEX_API_KEY="AQ..." erb review . --vertex-ai
+
+# Upgrading Gemini Mode: Passing --gemini with --vertex-ai seamlessly upgrades to Vertex AI:
+erb review . --gemini --vertex-ai --vertex-project "your-gcp-project-id"
 ```
 
-Using Ollama (Local and Cloud):
-```bash
-# Local Ollama inference (100% offline on your machine):
-# Ensure ollama is running locally: ollama serve
-erb review . --ollama --model qwen3.5:9b
+> [!IMPORTANT]
+> **Vertex AI Dual Auth Modes are Mutually Exclusive:**
+> - **Mode A (Enterprise ADC / IAM)**: Activated when a GCP project ID is supplied (`--vertex-project`, `ERB_VERTEX_PROJECT`, or `GOOGLE_CLOUD_PROJECT`). In this mode, ERB uses `gcloud auth application-default login` or service account credentials and strictly sets `api_key=None`.
+> - **Mode B (Express API Key Mode)**: Activated when `ERB_VERTEX_API_KEY` is provided without a GCP project ID.
+> Supplying both an API key and a project ID simultaneously will raise an SDK configuration conflict.
 
-# Ollama Cloud inference (via your signed-in local Ollama daemon, no API key env var needed):
+> [!TIP]
+> - **Smart Key Auto-Detection**: If you pass an API key starting with `AQ.` (the Vertex AI Express token prefix) while running `--gemini`, ERB automatically upgrades the connection to Vertex AI Express mode.
+> - **Terminal Autocomplete**: Press `<Tab>` or `<Space>` on `--vertex-location` to dynamically search and select from all 23 global regions loaded from `~/.erb/vertex_locations.json`.
+
+#### 3. OpenRouter (`--openrouter`)
+- **Default Model**: `cohere/north-mini-code:free`
+- **Authentication**: `ERB_OPENROUTER_API_KEY` or `OPENROUTER_API_KEY` (from [openrouter.ai/keys](https://openrouter.ai/keys))
+
+```bash
+# Self-contained one-liner with custom frontier model:
+ERB_OPENROUTER_API_KEY="sk-or-..." erb review . --openrouter --model "anthropic/claude-3.5-sonnet"
+
+# DeepSeek Reasoning Model via OpenRouter:
+ERB_OPENROUTER_API_KEY="sk-or-..." erb review . --openrouter --model "deepseek/deepseek-r1"
+
+# Shell environment workflow:
+export ERB_OPENROUTER_API_KEY="your-api-key"
+erb review . --openrouter --model "meta-llama/llama-3.3-70b-instruct"
+```
+
+#### 4. Ollama Local & Remote LAN (`--ollama`)
+- **Default Model**: `qwen3.5:9b` (local), `gemma4:31b-cloud` (cloud)
+- **Authentication**: None required for local; `ollama signin` for Ollama Cloud
+
+```bash
+# 100% Offline Local Inference (Zero data leaves your machine):
+erb review . --ollama --model "qwen3.5:9b"
+
+# Ollama Cloud Inference (Proxied via local daemon, no API key needed):
 ollama signin
-erb review . --ollama --model gemma4:31b-cloud
+erb review . --ollama --model "gemma4:31b-cloud"
+
+# Remote / LAN Ollama Server:
+ERB_OLLAMA_BASE_URL="http://192.168.1.100:11434" erb review . --ollama --model "llama3.3:70b"
 ```
 
+> [!NOTE]
 > When using an Ollama `-cloud` or `:cloud` model, your local Ollama daemon proxies the request to Ollama's cloud servers.
+
+---
+
+#### 5. Production Task & Workflow Recipes
+
+Pair any provider with ERB workflow options for automated CI/CD enforcement, web reporting, or evaluations:
+
+```bash
+# CI/CD Quality Gate (Fail pipeline with exit code 1 if HIGH or CRITICAL issues exist):
+erb review . --vertex-ai --vertex-project "$GOOGLE_CLOUD_PROJECT" \
+  --fail-on high --format json -o erb-report.json
+
+# Interactive HTML Report Dashboard (Serve locally and automatically open default browser):
+erb review . --gemini --serve
+
+# Focused Security & Architecture Audit (Execute specific agent clusters):
+erb review . --openrouter --model "anthropic/claude-3.5-sonnet" \
+  --profile security,architecture
+
+# Offline Candidate Code Evaluation (Run isolated hiring assessment & generate markdown report):
+erb review ./candidate-submission --ollama --model "qwen3.5:9b" \
+  --hiring-signals -o candidate-eval.md
+```
 
 ---
 
@@ -391,7 +492,8 @@ erb review . --ollama --model gemma4:31b-cloud
 
 | Rank | Provider & Mode | Data Retention & Training Policy | Recommendation for Private Repos |
 | :--- | :--- | :--- | :--- |
-| **1 (Strictest)** | **Local Ollama** (`--ollama`, e.g., `qwen3.5:9b`) | **100% Local / Offline.** Zero code or metadata ever leaves your machine. | **Best for strict private, proprietary, or air-gapped repos.** |
+| **1 (Strictest Local)** | **Local Ollama** (`--ollama`, e.g., `qwen3.5:9b`) | **100% Local / Offline.** Zero code or metadata ever leaves your machine. | **Best for strict private, proprietary, or air-gapped repos.** |
+| **1 (Premier Enterprise Cloud)** | **Google Cloud Vertex AI** (`--vertex-ai`) | **Enterprise Zero Data Retention (ZDR) & Data Residency.** Prompts and generated code are **never** logged, retained, or used to train Google models under Google Cloud Customer Data Protection terms. Supports explicit regional data residency boundaries (`global`, `us`, `eu`, `asia-south1`, etc.) and enterprise IAM/ADC credentials. | **Premier choice for enterprise, proprietary, and compliance-sensitive private repos.** |
 | **2** | **Ollama Cloud** (`--ollama --model gemma4:31b-cloud`) | Proxied via local Ollama to Ollama Cloud; per Ollama's policy, code is not stored, logged, or used for model training. | **Recommended** when you want large cloud model capability without training/retention. |
 | **3** | **Google Gemini (Paid / Billing-Enabled Tier)** (`--gemini`) | Prompts/code are **not** used to train Google models under Paid API terms; abuse-monitoring logs are retained temporarily (configurable in Google Cloud/AI Studio). | **Safe for private repos** when using a billing-enabled project API key. |
 | **4** | **OpenRouter (Paid Models with ZDR Enabled)** (`--openrouter`) | Depends on upstream provider; enable **Zero Data Retention (ZDR)** and disable prompt logging in `openrouter.ai/settings/privacy`. | **Safe for private repos only with Paid ZDR endpoints enabled.** |
@@ -914,7 +1016,10 @@ ERB is configured via CLI arguments and environment variables (loaded automatica
 | :--- | :--- | :--- |
 | `ERB_GEMINI_API_KEY` | API key for Google Gemini inference. | *None* |
 | `ERB_GEMINI_MODEL` | Model override for Google Gemini. | `gemini-3.1-flash-lite` |
-| `ERB_LLM_MODEL` | Fallback model name for Google Gemini. | *None* |
+| `ERB_VERTEX_PROJECT` | Google Cloud project ID for Vertex AI (enables ADC/IAM mode). | *None* (or `GOOGLE_CLOUD_PROJECT`) |
+| `ERB_VERTEX_LOCATION` | Region / location for Vertex AI (configured in `~/.erb/vertex_locations.json`). | `global` (or `GOOGLE_CLOUD_LOCATION`) |
+| `ERB_VERTEX_API_KEY` | API key for Vertex AI Express Mode (alternative to ADC). | *None* |
+| `ERB_LLM_MODEL` | Fallback model name for Google Gemini and Vertex AI. | *None* |
 | `ERB_LLM_TIMEOUT_SECONDS` | Maximum timeout in seconds per provider request. | `60.0` (Gemini, OpenRouter), `300.0` (Ollama) |
 | `ERB_LLM_MAX_RETRIES` | Maximum retry attempts for failed provider requests. | `2` |
 | `ERB_OPENROUTER_API_KEY` | API key for OpenRouter inference. | *None* |
@@ -923,6 +1028,8 @@ ERB is configured via CLI arguments and environment variables (loaded automatica
 | `ERB_OLLAMA_MODEL` | Model override for local Ollama. | `qwen3.5:9b` |
 | `ERB_OLLAMA_BASE_URL` | Base API URL for local Ollama service. | `http://localhost:11434` |
 | `ERB_OLLAMA_REASONING_EFFORT` | Optional reasoning effort for Ollama (e.g., `none`, `low`, `medium`, `high`). | *None* |
+
+Regional Vertex AI endpoints and recommendation metadata are packaged and installed to `~/.erb/vertex_locations.json` for interactive region selection and autocompletion.
 
 ---
 

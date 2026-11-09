@@ -1,0 +1,144 @@
+{
+  "default_location": "global",
+  "locations": [
+    {
+      "slug": "global",
+      "name": "Global Endpoint (Recommended - Highest Quota & Dynamic Routing)",
+      "type": "pseudo-region",
+      "recommended": true
+    },
+    {
+      "slug": "us-central1",
+      "name": "Iowa, USA (Recommended Primary US Region)",
+      "type": "region",
+      "recommended": true
+    },
+    {
+      "slug": "us",
+      "name": "United States (Multi-Region Boundary)",
+      "type": "multi-region",
+      "recommended": false
+    },
+    {
+      "slug": "eu",
+      "name": "European Union (Multi-Region Boundary)",
+      "type": "multi-region",
+      "recommended": false
+    },
+    {
+      "slug": "us-east1",
+      "name": "South Carolina, USA",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "us-east4",
+      "name": "Northern Virginia, USA",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "us-west1",
+      "name": "Oregon, USA",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "northamerica-northeast1",
+      "name": "Montréal, Canada",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "southamerica-east1",
+      "name": "São Paulo, Brazil",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "europe-west1",
+      "name": "Belgium (Primary EU Region)",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "europe-west2",
+      "name": "London, UK",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "europe-west3",
+      "name": "Frankfurt, Germany",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "europe-west4",
+      "name": "Netherlands",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "europe-west6",
+      "name": "Zurich, Switzerland",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "europe-west8",
+      "name": "Milan, Italy",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "europe-southwest1",
+      "name": "Madrid, Spain",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "asia-south1",
+      "name": "Mumbai, India",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "asia-southeast1",
+      "name": "Singapore",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "asia-northeast1",
+      "name": "Tokyo, Japan",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "asia-northeast3",
+      "name": "Seoul, South Korea",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "asia-east1",
+      "name": "Taiwan",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "australia-southeast2",
+      "name": "Melbourne, Australia",
+      "type": "region",
+      "recommended": false
+    },
+    {
+      "slug": "me-west1",
+      "name": "Tel Aviv, Israel",
+      "type": "region",
+      "recommended": false
+    }
+  ]
+}
+
