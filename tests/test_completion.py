@@ -104,6 +104,35 @@ def test_complete_profile_relevance_and_deduplication() -> None:
     assert sec_matches[0][0] == "security"
 
 
+def test_complete_profile_supports_comma_separated_lists() -> None:
+    """Verifies complete_profile supports comma-separated <Tab> completion."""
+    # Complete second profile
+    res = complete_profile(None, "quality,sec")
+    assert len(res) == 1
+    assert res[0][0] == "quality,security"
+
+    # Verify already chosen profile in comma list is excluded from next completion
+    res_next = complete_profile(None, "quality,")
+    next_names = [r[0] for r in res_next]
+    assert "quality,quality" not in next_names
+    assert "quality,security" in next_names
+    assert "quality,architecture" in next_names
+
+    # Multiple flags and comma lists in resolve_cli_completions
+    cli_res = resolve_cli_completions(
+        ["erb", "review", ".", "--profile", "quality,sec"], 4, "quality,sec"
+    )
+    assert len(cli_res) == 1
+    assert cli_res[0][0] == "quality,security"
+
+    # Multiple --profile flags
+    multi_res = resolve_cli_completions(
+        ["erb", "review", ".", "--profile", "quality", "--profile", "sec"], 6, "sec"
+    )
+    assert len(multi_res) == 1
+    assert multi_res[0][0] == "security"
+
+
 def test_complete_skip_agents_excludes_repository_analyst_and_supports_comma_lists() -> None:
     """Verifies repository-analyst is not suggested, and --skip devops,ca completes caching."""
     all_skip = complete_skip_agents(None, "")

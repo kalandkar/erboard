@@ -332,6 +332,12 @@ def configure(
 @app.command()
 def analyze(
     repository: Path = REPOSITORY_ARGUMENT,
+    output: Path | None = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Write JSON output to file instead of stdout.",
+    ),
 ) -> None:
     """Analyze repository structure."""
 
@@ -339,18 +345,32 @@ def analyze(
         repository,
     ).analyze()
 
-    console.print(
-        JSON(
-            intelligence.model_dump_json(
-                indent=2,
+    json_str = intelligence.model_dump_json(
+        indent=2,
+    )
+
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json_str + "\n", encoding="utf-8")
+    elif not sys.stdout.isatty():
+        typer.echo(json_str)
+    else:
+        console.print(
+            JSON(
+                json_str
             )
         )
-    )
 
 
 @app.command()
 def evidence(
     repository: Path = REPOSITORY_ARGUMENT,
+    output: Path | None = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Write JSON output to file instead of stdout.",
+    ),
 ) -> None:
     """Display selected repository evidence."""
 
@@ -364,13 +384,21 @@ def evidence(
         intelligence,
     )
 
-    console.print(
-        JSON(
-            context.model_dump_json(
-                indent=2,
+    json_str = context.model_dump_json(
+        indent=2,
+    )
+
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json_str + "\n", encoding="utf-8")
+    elif not sys.stdout.isatty():
+        typer.echo(json_str)
+    else:
+        console.print(
+            JSON(
+                json_str
             )
         )
-    )
 
 
 @app.command(
@@ -422,12 +450,13 @@ def review(
         help="LLM model override.",
         autocompletion=complete_model,
     ),
-    profile: list[ReviewProfile] = typer.Option(
-        [ReviewProfile.AUTO],
+    profile: list[str] = typer.Option(
+        [ReviewProfile.AUTO.value],
         "--profile",
         help=(
             "Review profile to execute ('auto' selects context-appropriate agents; "
-            "'hiring-signals' is optional unless enabled via prompt or --hiring-signals)."
+            "'hiring-signals' is a dedicated workflow enabled via "
+            "--hiring-signals or --profile hiring-signals)."
         ),
         autocompletion=complete_profile,
     ),
@@ -473,9 +502,9 @@ def review(
         "--fail-fast",
         help="Abort review immediately if any specialist agent fails.",
     ),
-    hiring_signals: bool | None = typer.Option(
+    hiring_signals: bool = typer.Option(
         False,
-        "--hiring-signals/--no-hiring-signals",
+        "--hiring-signals",
         help="Run the isolated full-repository Hiring Signals assessment workflow.",
     ),
 ) -> None:

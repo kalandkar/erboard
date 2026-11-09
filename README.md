@@ -10,21 +10,63 @@ AI-powered engineering review system for evaluating software repositories across
 
 Specialist findings are consolidated and synthesized by a dedicated synthesis agent to eliminate duplicates, identify cross-cutting architectural themes, and derive actionable priorities. The resulting findings can then be evaluated against deterministic quality gates (`--fail-on`) to enforce engineering standards in local development and continuous integration.
 
-```text
-Repository
-    ↓
-Static Analysis & Evidence Selection
-    ↓
-Profile Resolution & Dependency Ordering
-    ↓
-Specialist Agent Execution
-    ↓
-Finding Synthesis & Theme Consolidation
-    ↓
-Review Policy Quality Gate Evaluation
-    ↓
-Terminal Display or Machine-Readable JSON
+```mermaid
+flowchart TD
+    subgraph Input["Repository & Input"]
+        Repo["Target Repository"]
+        Config["Configuration & Signals\n(~/.erb, .env, agent_config.json)"]
+    end
+
+    subgraph StaticAnalysis["Static Repository Intelligence"]
+        Analyzer["RepositoryAnalyzer\n(Languages, Frameworks, Context)"]
+        Selector["EvidenceSelector\n(Targeted File & Manifest Slices)"]
+    end
+
+    subgraph Orchestration["Review Orchestration Engine"]
+        Profile["Profile Resolver\n(auto, full, quality, domain)"]
+        Scheduler["Dependency Resolver\n(Topological Agent Ordering)"]
+        Runner["AgentRunner & Checkpoint Manager"]
+    end
+
+    subgraph Agents["Specialist Review Agents"]
+        Foundation["repository-analyst\n(Foundation Context)"]
+        DefectAgents["24 Defect Specialist Agents\n(Architecture, Security, Reliability, etc.)"]
+        LLM["LLM Provider Abstraction\n(Gemini, OpenRouter, Ollama)"]
+    end
+
+    subgraph SynthesisLayer["Consolidation & Quality Gate"]
+        Synthesizer["ReviewSynthesisAgent\n(Deduplication & Cross-Cutting Themes)"]
+        Priority["Priority Derivation\n(P0 - P3 Urgency)"]
+        Policy["ReviewPolicyEvaluator\n(--fail-on Quality Gate)"]
+    end
+
+    subgraph Outputs["Reporting & Dashboards"]
+        TerminalUI["Rich Terminal Display"]
+        JsonReport["Machine-Readable JSON"]
+        Dashboard["Interactive HTML Dashboard\n(Offline, Delta Diff, Triage, PDF)"]
+    end
+
+    Repo --> Analyzer
+    Config --> Profile
+    Analyzer --> Selector
+    Analyzer --> Profile
+    Selector --> Foundation
+    Profile --> Scheduler
+    Scheduler --> Runner
+    Runner --> Foundation
+    Foundation --> DefectAgents
+    DefectAgents <--> LLM
+    DefectAgents --> Synthesizer
+    Synthesizer --> Priority
+    Priority --> Policy
+    Policy --> TerminalUI
+    Policy --> JsonReport
+    Policy --> Dashboard
 ```
+
+> For comprehensive execution flows and sequence diagrams, see the [Documentation Index](docs/README.md):
+> - [System Flow Diagram](docs/diagrams/system-flow.md)
+> - [Review Sequence Diagram](docs/diagrams/review-sequence.md)
 
 ---
 
@@ -34,22 +76,47 @@ Terminal Display or Machine-Readable JSON
 - **Context-Aware Auto Profile**: Default `--profile auto` detects project type (service, CLI, worker, frontend, library, …) and selects only the relevant agents, eliminating noise and reducing token costs.
 - **Configurable Agent Selection**: `~/.erb/agent_config.json` (auto-created on first run) defines which agents run per project type and under which signals (CI/infra, AI/LLM, database, event-messaging). Supports a 4-tier fallback hierarchy: CLI override → target-repo config → user global config → built-in defaults.
 - **Dependency-First Execution**: Automatic topological ordering of agents ensures foundation analysis precedes specialist evaluation.
-- **Profile-Aware Execution**: Target specific engineering concerns (`--profile security`, `--profile quality`) or force all 25 agents (`--profile full`).
+- **Profile-Aware Execution**: Target specific engineering concerns (`--profile security`, `--profile quality`) or run all 24 Engineering Defect Review agents (1 foundation `repository-analyst` + 23 defect specialists) via `--profile full`, while `--hiring-signals` runs the dedicated full-repository Hiring Signals workflow.
 - **Multi-Profile Support**: Combine multiple profiles with automatic agent deduplication and unified reporting.
 - **Agent Skip**: Exclude individual agents at runtime with `--skip <name>` without changing your profile.
 - **Evidence-Based Findings**: Findings are grounded in repository evidence keys, paths, and content slices.
 - **Finding Synthesis**: Deduplicates overlapping specialist findings across agents and preserves provenance (`finding_ids`) using the review synthesis agent.
 - **Objective Priority Derivation**: Deterministically calculates finding priorities (`P0` through `P3`) based on severity and evidence confidence.
 - **CI/CD Quality Gates**: Configurable failure thresholds (`--fail-on <severity>`) with deterministic exit codes.
-- **Multiple Providers**: Built-in support for Google Gemini, OpenRouter, and local Ollama inference.
+- **Multiple Providers**: Built-in support for Google Gemini, OpenRouter, and local/cloud Ollama inference.
 - **Live Progress & Clean Cancellation**: Real-time terminal progress indicators with graceful `Ctrl+C` cancellation and terminal restoration.
 - **Unified Reporting**: Dual-mode reporting with identical review models across Rich terminal output and structured JSON.
+
+---
+
+## Tech Stack
+
+- **Runtime & Language**: Python `>= 3.13` (strict typing, modern standard library features)
+- **CLI & Formatting**: [Typer](https://typer.tiangolo.com/) with [Rich](https://github.com/Textualize/rich) terminal styling and live progress indicators
+- **Data Validation & Schemas**: [Pydantic v2](https://docs.pydantic.dev/latest/) for models, telemetry, and configuration contracts
+- **LLM Integration**: Google GenAI SDK (`google-genai`), OpenAI SDK (`openai`), and Ollama REST client
+- **Package & Dependency Management**: [uv](https://docs.astral.sh/uv/) and standard PEP 621 metadata
+- **Quality & Testing**: [pytest](https://docs.pytest.org/), [pytest-cov](https://pytest-cov.readthedocs.io/), and [Ruff](https://docs.astral.sh/ruff/) (linter & code formatter)
 
 ---
 
 ## Installation
 
 ERB can be installed globally as a standalone CLI tool or set up locally for development.
+
+### Prerequisites
+
+Before installing ERB, ensure your environment meets the following requirements:
+
+- **Operating System**: Linux (x86_64, aarch64), macOS (Intel, Apple Silicon), or Windows via WSL.
+- **Python**: Version `3.13` or newer (required by core dependencies and typing constructs).
+- **Package Manager (Optional but recommended)**: [`uv`](https://docs.astral.sh/uv/) or [`pipx`](https://pipx.pypa.io/) for isolated standalone tool installation.
+- **LLM Access**:
+  - Cloud: Google Gemini API key (`ERB_GEMINI_API_KEY`) or OpenRouter API key (`ERB_OPENROUTER_API_KEY`).
+  - Local: [Ollama](https://ollama.ai/) running locally (`http://localhost:11434`) with supported models (e.g., `qwen3.5:9b`).
+
+> [!IMPORTANT]
+> ERB strictly requires **Python 3.13 or newer**. Standalone tool installations via `uv tool` or `pipx` must be configured with a Python 3.13+ runtime (e.g., `uv python install 3.13`).
 
 ### Option A: One-Line Installer (Recommended)
 
@@ -99,6 +166,9 @@ erb review .
 ### Uninstallation
 
 To cleanly remove ERB from your system:
+
+> [!CAUTION]
+> Running `./uninstall.sh --purge` permanently deletes `~/.erb`, removing all saved LLM provider API credentials, custom `agent_config.json` files, and historical HTML/JSON review reports.
 
 ```bash
 # One-line uninstaller (handles uv tool, pipx, standalone venv, and binary cleanup)
@@ -160,6 +230,7 @@ Once installed globally, you can run `erb` from any directory without `uv run`:
 2. **Run a review on any repository or directory**:
 
    ```bash
+   # From within the target repository:
    erb review .
    # Or review any specific path:
    erb review /path/to/my-project
@@ -188,10 +259,10 @@ The ERB CLI entry point is `erb` (run with `uv run erb` or installed directly).
 | Command | Arguments | Description |
 | :--- | :--- | :--- |
 | `erb review` | `<repository>` | Execute an AI engineering review on the target directory. |
-| `erb dashboard` | `[repository]` | Open or serve the local HTML report dashboard (`report.html` or `hiring-signals-report.html`). |
-| `erb reports` | `[repository]` | Alias for `erb dashboard` — view and compare historical evaluation reports. |
-| `erb analyze` | `<repository>` | Perform static repository analysis and output structure intelligence as JSON. |
-| `erb evidence` | `<repository>` | Extract and display structured repository evidence items as JSON. |
+| `erb dashboard` | `[repository_or_project]` | Open or serve local HTML dashboard (`report.html` by default, or `hiring-signals-report.html` with `--hiring-signals`). Omit target to choose interactively, pass `--refresh-ui` to rebuild UI templates without LLM calls, or pass `--all` to refresh all projects. |
+| `erb reports` | `[repository_or_project]` | Alias for `erb dashboard` — view, serve, or refresh historical evaluation reports (`--hiring-signals`, `--refresh-ui`, `--all`). |
+| `erb analyze` | `<repository>` | Perform static repository analysis and output structure intelligence as JSON (supports `-o` / `--output <file>`). |
+| `erb evidence` | `<repository>` | Extract and display structured repository evidence items as JSON (supports `-o` / `--output <file>`). |
 | `erb setup` | *None* | Interactive first-time setup for LLM provider API keys and default models. |
 | `erb completion` | `[install\|show\|uninstall]` | Install, display, or manage terminal autocomplete scripts (bash, zsh, fish). |
 | `erb hello` | *None* | Verify CLI availability and configuration. |
@@ -201,12 +272,12 @@ The ERB CLI entry point is `erb` (run with `uv run erb` or installed directly).
 
 ### Terminal Autocomplete (<Space> & <Tab>)
 
-ERB includes a zero-latency terminal autocomplete experience for `bash`, `zsh`, and `fish` triggered on `<Space>` and `<Tab>`, featuring a Royal Blue highlight theme and commands ordered by practical relevance:
+ERB includes a zero-latency terminal autocomplete experience for `bash`, `zsh`, and `fish` triggered on `<Space>` and `<Tab>`, featuring a highlight theme and commands ordered by practical relevance:
 
 ```text
 $ erb █
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ ▸ review      Execute an AI engineering review on the target directory   │ ← Highlighted in Royal Blue (#2563eb)
+│ ▸ review      Execute an AI engineering review on the target directory   │ ← Highlighted
 │   dashboard   Open or serve the local HTML report dashboard              │
 │   reports     View and compare historical evaluation reports             │
 │   setup       Interactive setup for LLM provider API keys and models     │
@@ -247,8 +318,8 @@ uv run erb review [OPTIONS] {repository}
 
 | Option | Flag(s) | Allowed Values | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| **Profile** | `--profile` | `auto`, `full`, `quality`, or domain profile | `auto` | Review profile to execute. `auto` selects agents based on repository context. `full` runs all 24 defect specialist agents. |
-| **Hiring Signals** | `--hiring-signals`, `--no-hiring-signals` | *Flag* | *Disabled by default* | Run the isolated full-repository Hiring Signals assessment workflow (generates `context.md`, chunked analysis, and opens `hiring-signals-report.html`). |
+| **Profile** | `--profile` | `auto`, `full`, `quality`, or domain profile (accepts comma-separated list or repeatable flag) | `auto` | Review profile(s) to execute. `auto` selects agents based on repository context. `full` runs all 24 defect specialist agents. |
+| **Hiring Signals** | `--hiring-signals` | *Flag* | *Disabled by default* | Run the isolated full-repository Hiring Signals assessment workflow (generates `context.md`, chunked analysis, and opens `hiring-signals-report.html`). |
 | **Skip Agents** | `--skip` | Agent name(s) | *None* | Skip individual agents. Accepts a comma-separated list or repeatable flag (e.g., `--skip devops --skip caching`). |
 | **Agent Config** | `--agent-config` | File path | *See hierarchy* | Path to a custom `agent_config.json`. Overrides the automatic config lookup hierarchy. |
 | **Quality Gate** | `--fail-on` | `none`, `info`, `low`, `medium`, `high`, `critical` | `none` | Fail with exit code 1 when findings meet or exceed this severity. |
@@ -259,7 +330,7 @@ uv run erb review [OPTIONS] {repository}
 | | `--ollama` | *Flag* | *False* | Use local Ollama provider. |
 | **Model** | `--model` | String | *Provider default* | Override the default LLM model name. |
 | **Serve Dashboard** | `--serve`, `--open` / `--no-serve`, `--no-open` | *Flag* | *Interactive terminal* | Serve the HTML dashboard locally via HTTP and open in the default browser. |
-| **Refresh UI** | `--refresh-ui` | *Flag* | `False` | Force regenerate HTML/CSS/JS dashboard assets without re-running LLM review. |
+| **Refresh UI** | `--refresh-ui` | *Flag* | `False` | Run LLM review and overwrite dashboard UI templates (`report.html`, `style.css`, `main.js`, `docs.json`) with latest packaged versions. |
 | **Resume Checkpoint**| `--resume` / `--no-resume` | *Flag* | `True` | Resume review from a previous checkpoint if available. |
 | **Fresh Start** | `--fresh` | *Flag* | `False` | Discard existing checkpoint and start a completely fresh review. |
 | **Fail Fast** | `--fail-fast` | *Flag* | `False` | Abort review immediately if any specialist agent fails. |
@@ -275,9 +346,9 @@ ERB includes a configuration-driven provider layer supporting cloud and local in
 
 | Provider | CLI Selection | Default Model | Required API Key | Optional Environment Variables |
 | :--- | :--- | :--- | :--- | :--- |
-| **Google Gemini** | `--gemini` *(default)* | `gemini-3.1-flash-lite` | `ERB_GEMINI_API_KEY` | `ERB_GEMINI_MODEL`, `ERB_LLM_MODEL` |
-| **OpenRouter** | `--openrouter` | `google/gemini-2.5-flash` | `ERB_OPENROUTER_API_KEY` | `ERB_OPENROUTER_MODEL`, `ERB_OPENROUTER_BASE_URL` |
-| **Ollama** | `--ollama` | `qwen3.5:9b` | *None (Local)* | `ERB_OLLAMA_MODEL`, `ERB_OLLAMA_BASE_URL` |
+| **Google Gemini** | `--gemini` *(default)* | `gemini-3.5-flash-lite` | `ERB_GEMINI_API_KEY` | `ERB_GEMINI_MODEL`, `ERB_LLM_MODEL` |
+| **OpenRouter** | `--openrouter` | `cohere/north-mini-code:free` | `ERB_OPENROUTER_API_KEY` | `ERB_OPENROUTER_MODEL`, `ERB_OPENROUTER_BASE_URL` |
+| **Ollama** | `--ollama` | `qwen3.5:9b` (local), `gemma4:31b-cloud` (cloud) | *None (Local or signed-in `ollama signin`)* | `ERB_OLLAMA_MODEL`, `ERB_OLLAMA_BASE_URL` |
 
 ### Provider Examples
 
@@ -293,10 +364,45 @@ export ERB_OPENROUTER_API_KEY="..."
 uv run erb --openrouter --model anthropic/claude-3.5-sonnet review .
 ```
 
-Using local Ollama:
+Using Ollama (Local and Cloud):
 ```bash
+# Local Ollama inference (100% offline on your machine):
 # Ensure ollama is running locally: ollama serve
-uv run erb --ollama review .
+erb review . --ollama --model qwen3.5:9b
+
+# Ollama Cloud inference (via your signed-in local Ollama daemon, no API key env var needed):
+ollama signin
+erb review . --ollama --model gemma4:31b-cloud
+```
+
+> When using an Ollama `-cloud` or `:cloud` model, your local Ollama daemon proxies the request to Ollama's cloud servers.
+
+---
+
+## Data Privacy & Security for Private Repositories
+
+### How ERB Handles Your Code
+
+- **Targeted Code Transmission**: During `erb review`, ERB sends selected file excerpts or chunked repository text (`--hiring-signals`) to your chosen LLM provider.
+- **Automatic Secret & Key Exclusion**: Sensitive secret and credential files (`.env`, `.env.*` except safe templates like `.env.example`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`, `*.tfvars`, `.npmrc`, `.pypirc`, `.netrc`, `credentials.json`, `.aws/`, and `.ssh/`) are automatically excluded from scanning and context dumps.
+- **Provider-Level Data Retention**: Prompts cannot instruct a cloud LLM provider to delete server-side logs after processing; data retention and training policies are governed strictly by the provider and tier you select.
+
+### Provider Privacy Comparison & Recommendations for Private Code
+
+| Rank | Provider & Mode | Data Retention & Training Policy | Recommendation for Private Repos |
+| :--- | :--- | :--- | :--- |
+| **1 (Strictest)** | **Local Ollama** (`--ollama`, e.g., `qwen3.5:9b`) | **100% Local / Offline.** Zero code or metadata ever leaves your machine. | **Best for strict private, proprietary, or air-gapped repos.** |
+| **2** | **Ollama Cloud** (`--ollama --model gemma4:31b-cloud`) | Proxied via local Ollama to Ollama Cloud; per Ollama's policy, code is not stored, logged, or used for model training. | **Recommended** when you want large cloud model capability without training/retention. |
+| **3** | **Google Gemini (Paid / Billing-Enabled Tier)** (`--gemini`) | Prompts/code are **not** used to train Google models under Paid API terms; abuse-monitoring logs are retained temporarily (configurable in Google Cloud/AI Studio). | **Safe for private repos** when using a billing-enabled project API key. |
+| **4** | **OpenRouter (Paid Models with ZDR Enabled)** (`--openrouter`) | Depends on upstream provider; enable **Zero Data Retention (ZDR)** and disable prompt logging in `openrouter.ai/settings/privacy`. | **Safe for private repos only with Paid ZDR endpoints enabled.** |
+| **5 (Public Only)** | **Free Tiers** (Gemini Free Tier & OpenRouter `:free` models like `cohere/north-mini-code:free`) | Free-tier endpoints are outside ZDR catalogs and may log prompts/completions or use them for model evaluation and training. | **Do NOT use for private/proprietary code.** Use for public or open-source repositories only. |
+
+### Local Network Dashboard Security Note
+
+By default, `erb dashboard` binds to `0.0.0.0` so reports can be viewed across your local network/WSL, and users on shared networks can pass `--host 127.0.0.1` to restrict access strictly to `localhost`:
+
+```bash
+erb dashboard . --host 127.0.0.1
 ```
 
 ---
@@ -313,7 +419,7 @@ uv run erb --ollama review .
 | Profile | Category / Scope | Resolved Agents |
 | :--- | :--- | :--- |
 | `auto` *(default)* | Context-Aware | Detects project type and signals; selects only the relevant agents automatically. |
-| `full` | Comprehensive | Executes all 25 registered agents unconditionally. |
+| `full` | Comprehensive Defect Review | Executes all 24 Engineering Defect Review agents (1 foundation `repository-analyst` + 23 defect specialists), excluding the dedicated hiring-signals workflow. |
 | `quality` | Composite Quality | `architecture`, `code-quality`, `maintainability`, `api-design` |
 | `architecture` | Architecture Group | `architecture`, `api-design` |
 | `performance` | Performance Group | `performance`, `scalability` |
@@ -407,9 +513,39 @@ The configuration file structure:
 
 ---
 
-## Implemented Agents
+## Implemented Agents & Execution Intents
 
-ERB currently implements **25 review agents** registered in the default registry. Every specialist agent depends on and consumes the structured context generated by `repository-analyst`:
+ERB is architected around two fundamentally distinct execution intents. Because their goals differ, their underlying repository ingestion, token budgeting, and multi-agent coordination strategies are deliberately designed differently:
+
+### Why Two Architectures? (Breadth via Narrow Slices vs. Depth via Full-Repo Chunking)
+
+1. **Intent 1 — Engineering Defect Review (24 Agents = Breadth via Narrow Slices)**:
+   - **Goal**: Uncover concrete bugs, security vulnerabilities, edge-case regressions, and operational hazards.
+   - **Strategy**: Running 24 specialized agents across a multi-thousand-file repository all at once would rapidly overwhelm context windows and token quotas. Instead, `EvidenceSelector` extracts a high-signal slice of **12 to 24 targeted files and manifests** relevant to each discipline.
+   - **Execution**: Specialist agents execute in topological order (with `repository-analyst` providing foundation context), each focusing deeply on its narrow evidence slice without blowing token limits. Overlapping findings are then consolidated by `ReviewSynthesisAgent`.
+
+2. **Intent 2 — Hiring Signals Assessment (`hiring-signals` = Depth via 100% Full-Repo Chunking across 18 Dimensions)**:
+   - **Goal**: Evaluate engineering craft, architectural maturity, documentation credibility, and work-sample completeness across the *entire* codebase.
+   - **Strategy**: Evaluating hiring maturity from a 24-file sample produces misleading results—an author might have excellent testing in un-sampled directories or critical edge-case handling in omitted files. Therefore, `hiring-signals` requires **100% full-repository coverage**.
+   - **Why a Consolidated Single Engine?**: If ERB launched 18 separate agents to inspect the full repository dump, the entire codebase would be transmitted **18 separate times**—generating an `18x` token expenditure and severe API rate-limit delays. Instead, `HiringSignalAgent` consolidates all 18 evaluation dimensions, 4 evidence states, and 3 stakeholder lenses into a single, unified execution engine. It walks the entire codebase (`context.md`), partitions it into sequential `<= 175k`-token chunks along file boundaries, and analyzes 100% of the repository at **1x token cost**.
+
+### Execution Intent Comparison
+
+| Dimension | Intent 1: Engineering Defect Review | Intent 2: Hiring Signals Assessment |
+| :--- | :--- | :--- |
+| **CLI Command** | `erb review <repo>` (or `--profile <name>`) | `erb review <repo> --hiring-signals` |
+| **Execution Model** | 24 independent specialist agents executed via topological dependency graph | 1 unified full-repo engine (`HiringSignalAgent`) analyzing sequential chunks |
+| **Repository Ingestion** | High-signal sample of 12–24 files & manifests selected by `EvidenceSelector` | 100% repository context dump (`context.md`), safely chunked at `<= 175k` tokens |
+| **Evaluation Scope** | Defect hunting within specific engineering boundaries (Architecture, Security, etc.) | 18 dimensions, 4 evidence states, and 3 stakeholder evaluation lenses |
+| **Consolidation & Pacing**| `ReviewSynthesisAgent` deduplicates findings across specialists | Sequential chunk evaluation with `AdaptiveRatePacer` & signal forwarding |
+| **Token Efficiency** | Narrow discipline slices prevent context explosion across 24 agents | 18 dimensions consolidated into 1 chunked pass (`1x` vs `18x` token cost) |
+| **Output Dashboard** | Defect Review Dashboard (`report.html`) with triage, file grouping & delta diffs | Stakeholder Dossier (`hiring-signals-report.html`) with KPI scorecard & markdown export |
+
+---
+
+### 1. Intent: Engineering Defect Review (`erb review <repo>`) — 24 Agents
+
+The Defect Review suite consists of **24 specialized agents** (1 foundation agent + 23 defect specialists). Every specialist agent depends on and consumes the structured intelligence produced by `repository-analyst`:
 
 | Agent Name | Group | Dependencies | Focus Area |
 | :--- | :--- | :--- | :--- |
@@ -437,7 +573,21 @@ ERB currently implements **25 review agents** registered in the default registry
 | `product-engineering`| `product-engineering`| `repository-analyst` | Domain rules, workflow completeness, edge cases, and state machines. |
 | `frontend-engineering`| `frontend-engineering`| `repository-analyst` | Component architecture, state management, bundle size, and web performance. |
 | `ai-llm-engineering` | `ai-llm-engineering`| `repository-analyst` | Prompt injection, output validation, token usage, and model fallbacks. |
-| `hiring-signals` | `hiring-signals` | `repository-analyst` | Engineering professionalism, code organization, and craft signals (dedicated workflow triggered via `--hiring-signals` or `--profile hiring-signals`). |
+
+---
+
+### 2. Intent: Hiring Signals Assessment (`erb review <repo> --hiring-signals`) — Full-Repository 18-Dimension Engine
+
+The Hiring Signals engine (`HiringSignalAgent`) runs as a dedicated, isolated assessment workflow that evaluates the repository as an engineering portfolio piece across 100% of its codebase:
+
+| Component / Layer | Specification | Details |
+| :--- | :--- | :--- |
+| **Agent Name** | `hiring-signals` (`HiringSignalAgent`) | Full-repository engineering portfolio and craft evaluation engine. |
+| **Execution Mode** | Chunked Sequential Pipeline | Analyzes full repository dump (`context.md`) in partitioned chunks (`<= 175k` tokens). |
+| **Rate Pacing** | `AdaptiveRatePacer` | 0s delay for paid keys; dynamic rolling 60s window pacing on quota discovery/rate limits. |
+| **18 Evaluated Dimensions** | Comprehensive Portfolio Matrix | 1. Code Craft & Professionalism<br>2. Repository Organization & Hygiene<br>3. Architecture & Technical Decision-Making<br>4. Testing & Verification Discipline<br>5. Tooling, Automation & DevEx<br>6. CI/CD & Delivery Maturity<br>7. Reliability & Operational Readiness<br>8. Security & Privacy Maturity<br>9. Documentation & Technical Communication<br>10. API, Integration & Interoperability<br>11. Data Engineering, Persistence & Messaging<br>12. Performance & Resource Efficiency<br>13. Product Thinking & Workflow Completeness<br>14. Collaboration & Team-Readiness Signals<br>15. Ownership & Engineering Judgment<br>16. Project Completeness & Portfolio Presentation<br>17. Evidence Quality & Traceable Claims<br>18. Project-Specific Signals (adapted to CLI, Service, Worker, etc.) |
+| **4 Evidence States** | Calibrated Signal Categorization | - **Demonstrated Strengths** (emerald): Concrete, verifiable evidence of sound engineering.<br>- **Potential Signals** (cyan/indigo): Emerging strengths with minor areas to confirm.<br>- **Actionable Polish Gaps** (amber/rose): Definite gaps or omissions easily remediated.<br>- **Unknowns** (slate): Areas lacking positive evidence to evaluate. |
+| **3 Stakeholder Lenses** | Multi-Audience Synthesis | - **🎯 Executive Brief**: High-level candidate maturity for engineering leadership.<br>- **🤝 Recruiter & Hiring Manager Lens**: Non-technical clarity, purpose, and work-sample readiness.<br>- **⚙️ Senior Engineer & Architect Lens**: Modularity, test rigor, error safety, and code craft. |
 
 ---
 
@@ -587,9 +737,20 @@ erb reports .
 # Specify port or host
 erb dashboard . --port 9000
 
-# Refresh UI assets (report.html, main.js, style.css) to latest templates
+# Refresh UI assets (report.html, main.js, style.css, docs.json) to latest templates
 erb dashboard . --refresh-ui
+
+# Refresh all historical project dashboards at once
+erb dashboard --all --refresh-ui
 ```
+
+### When & Why to Run `--refresh-ui`
+
+Running `erb dashboard . --refresh-ui` (or across all projects with `--all`) rebuilds UI assets directly from packaged templates:
+
+- **Zero Token Cost (< 1s)**: Overwrites `report.html`, `style.css`, `main.js`, and `docs.json` in `< 1` second without invoking any LLM providers or spending tokens.
+- **Post-Upgrade Feature Sync**: Run after upgrading ERB to instantly upgrade existing review and hiring signals reports with the latest dashboard features, triage filters, and styling enhancements.
+- **Report Manifest Refresh**: Automatically re-indexes `~/.erb/reports/<project>/` whenever you manually add, move, or clean up historical report JSON files, updating the dashboard dropdown immediately.
 
 ---
 
@@ -801,17 +962,20 @@ engineering-review-board/
 │   │   ├── code_quality/
 │   │   └── ...
 │   ├── cli.py                # Typer CLI entrypoint and commands
+│   ├── completion.py         # Zero-latency terminal autocomplete (bash, zsh, fish)
 │   ├── context/              # Context assembly for agent execution
 │   ├── core/                 # Findings, priorities, severities, agent contracts
 │   ├── evidence/             # Evidence selector and models
 │   ├── llm/                  # Providers (Gemini, OpenRouter, Ollama) and factories
 │   ├── policy/               # Quality gates, thresholds, and policy evaluation
 │   ├── progress/             # Rich live terminal progress reporting
-│   ├── reporting/            # Terminal and JSON formatters, report models
+│   ├── report/               # Report models, renderers, text and JSON builders
+│   ├── reporting/            # HTML dashboard server, templates, and formatting
 │   ├── repository/           # Static repository analysis and intelligence
 │   ├── review/               # ReviewConfig, ReviewRunner, profiles, AgentConfig, auto-selection
 │   └── synthesis/            # Multi-agent synthesis, deduplication, and themes
-├── tests/                    # 800+ automated unit, regression, and CLI tests
+├── tests/                    # 1,120+ automated unit, regression, and CLI tests
+├── docs/                     # Technical documentation and architecture diagrams
 ├── pyproject.toml            # Project specification, dependencies, tool configurations
 └── README.md                 # Primary documentation
 ```
@@ -849,28 +1013,3 @@ To automatically format and fix lint issues:
 uv run ruff format .
 uv run ruff check --fix .
 ```
-
----
-
-## Roadmap
-
-### Completed Milestones
-- [x] Static repository intelligence & evidence selection
-- [x] LLM provider abstraction (Gemini, OpenRouter, Ollama)
-- [x] 25 Specialized engineering review agents
-- [x] Topological dependency-first agent execution graph
-- [x] Multi-agent finding synthesis and cross-cutting themes
-- [x] Objective finding priority derivation (`P0`–`P3`)
-- [x] Live Rich terminal review progress and cancellation (`Ctrl+C` / exit code 130)
-- [x] Standardized dual reporting (Terminal & JSON)
-- [x] Deterministic review policy quality gates (`--fail-on`)
-- [x] Multi-profile resolution and filtering
-- [x] Formalized review configuration contract (`ReviewConfig`)
-- [x] Context-aware `auto` profile — project-type detection, conditional signals, `always_include`
-- [x] Configurable `agent_config.json` with 4-tier fallback hierarchy (CLI → repo → user global → built-in)
-- [x] `--skip` flag for runtime agent exclusion without profile changes
-- [x] Auto-creation of `~/.erb/agent_config.json` with defaults on first run
-
-### Next Directions
-- Incremental review caching for large repositories
-- GitHub Pull Request automated comment integration

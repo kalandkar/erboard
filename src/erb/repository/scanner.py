@@ -14,12 +14,56 @@ DEFAULT_IGNORED_DIRECTORIES = {
     "target",
     ".idea",
     ".vscode",
+    ".aws",
+    ".ssh",
 }
 
 DEFAULT_IGNORED_PATH_PATTERNS = {
     "evals/fixtures/**",
     "evals/results/**",
 }
+
+SAFE_ENV_TEMPLATES = {
+    ".env.example",
+    ".env.sample",
+    ".env.template",
+}
+
+SECRET_EXTENSIONS = {
+    ".pem",
+    ".key",
+    ".p12",
+    ".pfx",
+    ".jks",
+    ".keystore",
+    ".tfvars",
+}
+
+SECRET_FILE_PATTERNS = (
+    ".env",
+    ".env.*",
+    "id_rsa",
+    "id_rsa.*",
+    "id_ed25519",
+    "id_ed25519.*",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    "credentials.json",
+)
+
+
+def is_secret_or_credential_file(name: str) -> bool:
+    """Determine whether a file is a sensitive secret, credential, or key file."""
+    name_lower = name.lower()
+    if name_lower in SAFE_ENV_TEMPLATES:
+        return False
+    if name_lower == ".env" or name_lower.startswith(".env."):
+        return True
+    for ext in SECRET_EXTENSIONS:
+        if name_lower.endswith(ext):
+            return True
+    return any(fnmatch.fnmatch(name_lower, pat) for pat in SECRET_FILE_PATTERNS)
 
 
 class RepositoryScanner:
@@ -28,6 +72,7 @@ class RepositoryScanner:
         repository_path: Path,
         ignored_directories: set[str] | None = None,
         ignored_path_patterns: set[str] | None = None,
+        exclude_secrets: bool = True,
     ) -> None:
         self.repository_path = repository_path.resolve()
         if ignored_directories is None:
@@ -39,6 +84,8 @@ class RepositoryScanner:
             self.ignored_path_patterns = DEFAULT_IGNORED_PATH_PATTERNS
         else:
             self.ignored_path_patterns = ignored_path_patterns
+
+        self.exclude_secrets = exclude_secrets
 
     @staticmethod
     def _matches_path_pattern(path_posix: str, pattern: str) -> bool:
@@ -71,6 +118,9 @@ class RepositoryScanner:
                 self._matches_path_pattern(relative_posix, pattern)
                 for pattern in self.ignored_path_patterns
             ):
+                continue
+
+            if self.exclude_secrets and is_secret_or_credential_file(path.name):
                 continue
 
             files.append(path)

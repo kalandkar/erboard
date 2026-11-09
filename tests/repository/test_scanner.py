@@ -165,3 +165,60 @@ def test_scanner_respects_explicit_configuration(tmp_path: Path) -> None:
     assert ".git/config" in files_custom
     assert "custom_ignored/skip.py" not in files_custom
     assert "evals/fixtures/test.py" not in files_custom
+
+
+def test_scanner_excludes_secrets_and_preserves_templates(tmp_path: Path) -> None:
+    # Create allowed files
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("pass")
+    (tmp_path / ".env.example").write_text("KEY=example")
+    (tmp_path / ".env.sample").write_text("KEY=sample")
+    (tmp_path / ".env.template").write_text("KEY=template")
+
+    # Create secret and key files that must be excluded
+    (tmp_path / ".env").write_text("SECRET=real")
+    (tmp_path / ".env.production").write_text("SECRET=prod")
+    (tmp_path / ".env.local").write_text("SECRET=local")
+    (tmp_path / "private.key").write_text("KEY")
+    (tmp_path / "cert.pem").write_text("CERT")
+    (tmp_path / "keystore.p12").write_text("P12")
+    (tmp_path / "id_rsa").write_text("RSA")
+    (tmp_path / "id_rsa.pub").write_text("RSA_PUB")
+    (tmp_path / "id_ed25519").write_text("ED25519")
+    (tmp_path / "credentials.json").write_text("{}")
+    (tmp_path / ".npmrc").write_text("//registry.npmjs.org/:_authToken=secret")
+    (tmp_path / "terraform.tfvars").write_text("secret_var=1")
+
+    # Secret directories
+    aws_dir = tmp_path / ".aws"
+    aws_dir.mkdir()
+    (aws_dir / "credentials").write_text("aws_key")
+
+    ssh_dir = tmp_path / ".ssh"
+    ssh_dir.mkdir()
+    (ssh_dir / "known_hosts").write_text("hosts")
+
+    scanner = RepositoryScanner(tmp_path)
+    files = scanner.relative_files()
+
+    # Allowed files must be present
+    assert "src/app.py" in files
+    assert ".env.example" in files
+    assert ".env.sample" in files
+    assert ".env.template" in files
+
+    # Secret files and directories must be excluded
+    assert ".env" not in files
+    assert ".env.production" not in files
+    assert ".env.local" not in files
+    assert "private.key" not in files
+    assert "cert.pem" not in files
+    assert "keystore.p12" not in files
+    assert "id_rsa" not in files
+    assert "id_rsa.pub" not in files
+    assert "id_ed25519" not in files
+    assert "credentials.json" not in files
+    assert ".npmrc" not in files
+    assert "terraform.tfvars" not in files
+    assert not any(f.startswith(".aws/") for f in files)
+    assert not any(f.startswith(".ssh/") for f in files)

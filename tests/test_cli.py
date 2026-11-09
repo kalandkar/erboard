@@ -490,10 +490,10 @@ def test_cli_review_hiring_signals_explicit_disable(tmp_path: Path) -> None:
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
 
-        # Even with --profile full, --no-hiring-signals explicitly disables it
+        # Even with --profile full, hiring-signals is excluded by default
         result = runner.invoke(
             app,
-            ["review", str(tmp_path), "--profile", "full", "--no-hiring-signals"],
+            ["review", str(tmp_path), "--profile", "full"],
         )
 
         assert result.exit_code == 0
@@ -1847,7 +1847,7 @@ def test_rich_help_suggestion_style() -> None:
 
 
 def test_cli_review_help_documents_hiring_signals() -> None:
-    """Verify erb review --help explicitly documents --hiring-signals as an optional agent."""
+    """Verify erb review --help explicitly documents --hiring-signals as an isolated agent."""
     import re
 
     wide_runner = CliRunner(env={"COLUMNS": "160"})
@@ -1858,5 +1858,80 @@ def test_cli_review_help_documents_hiring_signals() -> None:
     plain = ansi_escape.sub("", result.output)
 
     assert "--hiring-signals" in plain
-    assert "--no-hiring-signals" in plain
-    assert "optional" in plain.lower()
+    assert "hiring signals" in plain.lower()
+
+
+def test_cli_review_comma_separated_profiles(tmp_path: Path) -> None:
+    mock_state = _mock_review_state(tmp_path)
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_instance = mock_runner_cls.return_value
+        mock_runner_instance.run_review.return_value = mock_state
+
+        result = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--profile", "quality,security,testing"],
+        )
+
+        assert result.exit_code == 0
+        passed_agents = mock_runner_cls.call_args[1].get("agents")
+        passed_names = [a.name for a in passed_agents]
+        for expected in ("architecture", "code-quality", "security", "testing"):
+            assert expected in passed_names
+
+
+def test_cli_review_invalid_comma_profile_exits_2(tmp_path: Path) -> None:
+    result = runner.invoke(
+        app,
+        ["review", str(tmp_path), "--profile", "quality,invalid_profile_name"],
+    )
+    assert result.exit_code == 2
+    assert "Unknown review profile 'invalid_profile_name'" in result.output
+
+
+def test_cli_analyze_output_file(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("print('hello')", encoding="utf-8")
+    out_file = tmp_path / "output" / "analysis.json"
+
+    result = runner.invoke(app, ["analyze", str(tmp_path), "-o", str(out_file)])
+    assert result.exit_code == 0
+    assert out_file.is_file()
+
+    data = json.loads(out_file.read_text(encoding="utf-8"))
+    assert "languages" in data
+    assert "frameworks" in data
+
+
+def test_cli_analyze_stdout_pipe_safe(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("print('hello')", encoding="utf-8")
+
+    result = runner.invoke(app, ["analyze", str(tmp_path)])
+    assert result.exit_code == 0
+
+    data = json.loads(result.output)
+    assert "languages" in data
+    assert "frameworks" in data
+
+
+def test_cli_evidence_output_file(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("print('hello')", encoding="utf-8")
+    out_file = tmp_path / "output" / "evidence.json"
+
+    result = runner.invoke(app, ["evidence", str(tmp_path), "--output", str(out_file)])
+    assert result.exit_code == 0
+    assert out_file.is_file()
+
+    data = json.loads(out_file.read_text(encoding="utf-8"))
+    assert "items" in data or "evidence" in data or isinstance(data, dict)
+
+
+def test_cli_evidence_stdout_pipe_safe(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("print('hello')", encoding="utf-8")
+
+    result = runner.invoke(app, ["evidence", str(tmp_path)])
+    assert result.exit_code == 0
+
+    data = json.loads(result.output)
+    assert isinstance(data, dict)

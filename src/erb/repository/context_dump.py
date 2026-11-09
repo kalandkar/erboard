@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from erb.evidence.models import EvidenceItem, EvidenceType
 from erb.evidence.provenance import build_evidence_id
+from erb.repository.scanner import is_secret_or_credential_file
 
 SKIP_DIRS = {
     ".git",
@@ -52,6 +53,8 @@ SKIP_DIRS = {
     ".agents",
     ".opencode",
     ".gemini",
+    ".aws",
+    ".ssh",
 }
 
 SKIP_FILES = {
@@ -153,6 +156,8 @@ def should_skip_directory(path: Path) -> bool:
 
 def should_skip_file(name: str, size: int | None = None) -> bool:
     """Check if a filename is noise, binary/media/data bloat, or generated artifact."""
+    if is_secret_or_credential_file(name):
+        return True
     if name in SKIP_FILES:
         return True
     name_lower = name.lower()

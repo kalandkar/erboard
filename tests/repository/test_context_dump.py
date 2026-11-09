@@ -211,3 +211,42 @@ def test_generate_repo_context_dump_skips_bloat_dirs_and_large_files(tmp_path: P
     assert "src/huge_data.txt" not in file_paths
     for d in ("uploads", "data", "artifacts", "logs", ".playwright-mcp", ".clinerules"):
         assert not any(f.startswith(d) for f in file_paths)
+
+
+def test_generate_repo_context_dump_excludes_secrets_and_preserves_templates(tmp_path: Path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "app.py").write_text("print('safe')", encoding="utf-8")
+    (tmp_path / ".env.example").write_text("KEY=template", encoding="utf-8")
+
+    # Sensitive files that must be excluded
+    (tmp_path / ".env").write_text("SECRET=real", encoding="utf-8")
+    (tmp_path / ".env.production").write_text("SECRET=prod", encoding="utf-8")
+    (tmp_path / "private.key").write_text("PRIVATE_KEY", encoding="utf-8")
+    (tmp_path / "cert.pem").write_text("CERTIFICATE", encoding="utf-8")
+    (tmp_path / "id_rsa").write_text("RSA_KEY", encoding="utf-8")
+    (tmp_path / "credentials.json").write_text('{"token": "secret"}', encoding="utf-8")
+
+    # Sensitive directories
+    aws_dir = tmp_path / ".aws"
+    aws_dir.mkdir()
+    (aws_dir / "credentials").write_text("aws_key", encoding="utf-8")
+
+    ssh_dir = tmp_path / ".ssh"
+    ssh_dir.mkdir()
+    (ssh_dir / "id_ed25519").write_text("key", encoding="utf-8")
+
+    dump = generate_repo_context_dump(tmp_path)
+    file_paths = [b.relative_path for b in dump.file_blocks]
+
+    assert "src/app.py" in file_paths
+    assert ".env.example" in file_paths
+
+    assert ".env" not in file_paths
+    assert ".env.production" not in file_paths
+    assert "private.key" not in file_paths
+    assert "cert.pem" not in file_paths
+    assert "id_rsa" not in file_paths
+    assert "credentials.json" not in file_paths
+    assert not any(f.startswith(".aws/") for f in file_paths)
+    assert not any(f.startswith(".ssh/") for f in file_paths)

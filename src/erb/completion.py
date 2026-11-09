@@ -187,17 +187,31 @@ def complete_profile(
         existing = ctx.params.get("profile")
         if isinstance(existing, (list, tuple, set)):
             for p in existing:
-                val = getattr(p, "value", p)
-                already_selected.add(str(val).lower())
+                for item in str(getattr(p, "value", p)).split(","):
+                    if item.strip():
+                        already_selected.add(item.strip().lower())
         elif isinstance(existing, str):
-            already_selected.add(existing.lower())
+            for item in existing.split(","):
+                if item.strip():
+                    already_selected.add(item.strip().lower())
 
-    inc_lower = incomplete.lower()
-    return [
-        (val, desc)
-        for val, desc in PROFILE_SPECS
-        if val.lower() not in already_selected and val.lower().startswith(inc_lower)
-    ]
+    prefix = ""
+    frag = incomplete
+    if "," in incomplete:
+        prefix, frag = incomplete.rsplit(",", 1)
+        for item in prefix.split(","):
+            if item.strip():
+                already_selected.add(item.strip().lower())
+
+    frag_lower = frag.lower()
+    results: list[tuple[str, str]] = []
+    for val, desc in PROFILE_SPECS:
+        if val.lower() in already_selected:
+            continue
+        if val.lower().startswith(frag_lower):
+            full_val = f"{prefix},{val}" if prefix else val
+            results.append((full_val, desc))
+    return results
 
 
 def complete_skip_agents(
@@ -404,9 +418,25 @@ def resolve_cli_completions(
 
     # Option value completions based on previous flag
     if prev_word == "--profile":
-        return complete_profile(incomplete=incomplete)
+        existing_profiles: list[str] = []
+        for i in range(1, cword - 1):
+            if clean_words[i] == "--profile" and i + 1 < len(clean_words):
+                existing_profiles.append(clean_words[i + 1])
+
+        class _ProfileCtx:
+            params = {"profile": existing_profiles}
+
+        return complete_profile(ctx=_ProfileCtx(), incomplete=incomplete)
     if prev_word == "--skip":
-        return complete_skip_agents(incomplete=incomplete)
+        existing_skips: list[str] = []
+        for i in range(1, cword - 1):
+            if clean_words[i] == "--skip" and i + 1 < len(clean_words):
+                existing_skips.append(clean_words[i + 1])
+
+        class _SkipCtx:
+            params = {"skip": existing_skips}
+
+        return complete_skip_agents(ctx=_SkipCtx(), incomplete=incomplete)
     if prev_word == "--fail-on":
         return complete_fail_on(incomplete=incomplete)
     if prev_word in ("--format", "--output-format"):

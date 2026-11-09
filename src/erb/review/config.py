@@ -72,18 +72,34 @@ class ReviewConfig(BaseModel):
         if v is None:
             return [ReviewProfile.AUTO]
         if isinstance(v, (ReviewProfile, str)):
-            v = [v]
+            raw_items = [v]
+        elif isinstance(v, Sequence):
+            raw_items = list(v)
+        else:
+            raise ValueError(f"Invalid profile type: {type(v)}")
+
         resolved: list[ReviewProfile] = []
-        for p in v:
-            if isinstance(p, str):
-                try:
-                    resolved.append(ReviewProfile(p.lower()))
-                except ValueError:
-                    raise ValueError(f"Unknown review profile '{p}'.") from None
-            elif isinstance(p, ReviewProfile):
-                resolved.append(p)
+        for item in raw_items:
+            if isinstance(item, ReviewProfile):
+                if item not in resolved:
+                    resolved.append(item)
+            elif isinstance(item, str):
+                for part in item.split(","):
+                    cleaned = part.strip()
+                    if not cleaned:
+                        continue
+                    try:
+                        p = ReviewProfile(cleaned.lower())
+                    except ValueError:
+                        valid = ", ".join(rp.value for rp in ReviewProfile)
+                        raise ValueError(
+                            f"Unknown review profile '{cleaned}'. Valid profiles are: {valid}"
+                        ) from None
+                    if p not in resolved:
+                        resolved.append(p)
             else:
-                raise ValueError(f"Invalid profile type: {type(p)}")
+                raise ValueError(f"Invalid profile type: {type(item)}")
+
         if not resolved:
             return [ReviewProfile.AUTO]
         return resolved
