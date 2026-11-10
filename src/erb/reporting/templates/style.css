@@ -6261,4 +6261,51 @@ html.dark .pdf-item-sub {
   .contributors-modal-backdrop {
     display: none !important;
   }
+
+  .partial-review-banner:not(.hidden) {
+    display: block !important;
+    border: 1px solid #d97706 !important;
+    background: #fffbeb !important;
+    color: #78350f !important;
+    margin-bottom: 12px !important;
+  }
+
+  .partial-review-copy-btn {
+    display: none !important;
+  }
+}
+
+.partial-review-banner {
+  background: linear-gradient(135deg, rgba(254, 243, 199, 0.9), rgba(255, 251, 235, 0.95));
+  border-color: #f59e0b;
+  color: #78350f;
+}
+
+html.dark .partial-review-banner {
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.35), rgba(30, 41, 59, 0.9));
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fde68a;
+}
+
+.partial-review-cmd {
+  background: rgba(120, 53, 15, 0.08);
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  color: #78350f;
+}
+
+html.dark .partial-review-cmd {
+  background: rgba(15, 23, 42, 0.75);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fef3c7;
+}
+
+.partial-review-copy-btn {
+  background: #d97706;
+  color: #ffffff;
+  border: 1px solid #b45309;
+  cursor: pointer;
+}
+
+.partial-review-copy-btn:hover {
+  background: #b45309;
 }

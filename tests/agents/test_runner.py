@@ -617,3 +617,257 @@ def test_runner_checkpoint_preserved_on_synthesis_failure(tmp_path: Path) -> Non
     chk_file = get_checkpoint_path(tmp_path.name, base_dir=chk_dir)
     assert chk_file.is_file()
 
+
+def test_runner_recovery_pass_heals_transient_503_specialist_before_synthesis(
+    tmp_path: Path,
+) -> None:
+    """Transient LLMProviderError on a specialist triggers end-of-loop recovery before synthesis."""
+    from unittest.mock import patch
+
+    from erb.core.agent_group import AgentGroup
+    from erb.llm.errors import LLMProviderError
+    from erb.llm.models import LLMUsage
+    from erb.progress import AgentRecoveryStarted, ReviewCompleted
+    from erb.synthesis.models import ReviewSynthesis
+
+    class Transient503Agent(Agent):
+        def __init__(self) -> None:
+            self.name = "scalability"
+            self.description = "Scalability reviewer"
+            self.call_count = 0
+
+        @property
+        def group(self) -> AgentGroup:
+            return AgentGroup.PERFORMANCE
+
+        def should_run(self, context: AgentContext) -> bool:
+            return True
+
+        def run(self, context: AgentContext) -> AgentResult:
+            self.call_count += 1
+            if self.call_count == 1:
+                raise LLMProviderError(
+                    "Gemini request failed: 503 UNAVAILABLE. High demand."
+                )
+            return AgentResult(
+                agent_name=self.name,
+                summary="Recovered cleanly",
+                findings=[],
+                usage=LLMUsage(input_tokens=40, output_tokens=20, total_tokens=60),
+            )
+
+    (tmp_path / "app.py").write_text("print('ok')", encoding="utf-8")
+    chk_dir = tmp_path / "chk_reports"
+    events: list[object] = []
+
+    class CaptureProgress:
+        def on_event(self, event: object) -> None:
+            events.append(event)
+
+    c1 = CountedAgent(name="repository-analyst")
+    transient = Transient503Agent()
+    c2 = CountedAgent(name="security")
+
+    runner = AgentRunner(
+        agents=[c1, transient, c2],
+        progress=CaptureProgress(),
+        fail_fast=False,
+    )
+    with patch(
+        "erb.synthesis.agent.ReviewSynthesisAgent.synthesize",
+        return_value=ReviewSynthesis(executive_summary="Clean synthesis"),
+    ):
+        state = runner.run_review(tmp_path, checkpoint_dir=chk_dir, cleanup_checkpoint=True)
+
+    assert transient.call_count == 2
+    assert any(
+        isinstance(ev, AgentRecoveryStarted) and ev.agent_names == ("scalability",)
+        for ev in events
+    )
+    completed_ev = next(ev for ev in events if isinstance(ev, ReviewCompleted))
+    assert completed_ev.successful_agents == 3
+    assert completed_ev.failed_agents == 0
+
+    scal_exec = next(ex for ex in state.execution.agents if ex.agent_name == "scalability")
+    assert scal_exec.status == AgentExecutionStatus.COMPLETED
+    assert scal_exec.error is None
+    assert scal_exec.usage is not None
+    assert scal_exec.usage.total_tokens == 60
+    assert state.metadata.get("incomplete_review") is False
+    # Clean recovery deletes checkpoint
+    assert not get_checkpoint_path(tmp_path.name, base_dir=chk_dir).exists()
+
+
+def test_runner_partial_completion_retains_checkpoint_and_resumes_only_failed_agent(
+    tmp_path: Path,
+) -> None:
+    """When a specialist fails, retain checkpoint.json and resume only the missing agent."""
+    from unittest.mock import patch
+
+    from erb.core.agent_group import AgentGroup
+    from erb.llm.errors import LLMProviderError
+    from erb.synthesis.models import ReviewSynthesis
+
+    class ToggleFailingAgent(Agent):
+        def __init__(self, should_fail: bool = True) -> None:
+            self.name = "scalability"
+            self.description = "Scalability reviewer"
+            self.should_fail = should_fail
+            self.call_count = 0
+
+        @property
+        def group(self) -> AgentGroup:
+            return AgentGroup.PERFORMANCE
+
+        def should_run(self, context: AgentContext) -> bool:
+            return True
+
+        def run(self, context: AgentContext) -> AgentResult:
+            self.call_count += 1
+            if self.should_fail:
+                raise LLMProviderError("503 UNAVAILABLE persistent outage")
+            return AgentResult(agent_name=self.name, summary="Succeeded on resume", findings=[])
+
+    (tmp_path / "app.py").write_text("print('ok')", encoding="utf-8")
+    chk_dir = tmp_path / "chk_reports"
+
+    a1 = CountedAgent(name="repository-analyst")
+    a2 = CountedAgent(name="security")
+    toggle = ToggleFailingAgent(should_fail=True)
+
+    runner = AgentRunner(agents=[a1, a2, toggle], fail_fast=False)
+    with patch(
+        "erb.synthesis.agent.ReviewSynthesisAgent.synthesize",
+        return_value=ReviewSynthesis(executive_summary="Partial synthesis"),
+    ):
+        partial_state = runner.run_review(
+            tmp_path, checkpoint_dir=chk_dir, resume=True, cleanup_checkpoint=True
+        )
+
+    chk_file = get_checkpoint_path(tmp_path.name, base_dir=chk_dir)
+    assert chk_file.is_file()
+    assert partial_state.metadata["incomplete_review"] is True
+    assert partial_state.metadata["failed_agent_names"] == ["scalability"]
+    assert partial_state.metadata["checkpoint_retained"] is True
+    assert a1.call_count == 1
+    assert a2.call_count == 1
+
+    # Re-run with scalability now healed: completed agents are skipped, checkpoint deleted
+    toggle.should_fail = False
+    toggle.call_count = 0
+    with patch(
+        "erb.synthesis.agent.ReviewSynthesisAgent.synthesize",
+        return_value=ReviewSynthesis(executive_summary="Full synthesis"),
+    ):
+        clean_state = runner.run_review(
+            tmp_path, checkpoint_dir=chk_dir, resume=True, cleanup_checkpoint=True
+        )
+
+    assert a1.call_count == 1  # Not re-run
+    assert a2.call_count == 1  # Not re-run
+    assert toggle.call_count == 1  # Only missing/failed agent ran
+    assert clean_state.metadata["incomplete_review"] is False
+    assert not chk_file.exists()
+
+
+def test_runner_synthesis_fallback_retains_checkpoint_and_retries_only_synthesis(
+    tmp_path: Path,
+) -> None:
+    """When synthesis falls back on LLM error, retain checkpoint.json and retry synthesis."""
+    from erb.llm.errors import LLMProviderError
+    from erb.synthesis.models import ReviewSynthesis, SynthesizedFinding
+
+    (tmp_path / "app.py").write_text("print('ok')", encoding="utf-8")
+    chk_dir = tmp_path / "chk_reports"
+
+    class ArchitectureWithFindingAgent(CountedAgent):
+        def run(self, context: AgentContext) -> AgentResult:
+            self.call_count += 1
+            ev = EvidenceItem(
+                evidence_id="ev-0000000000000001",
+                path="app.py",
+                evidence_type=EvidenceType.SOURCE,
+                content="print('ok')",
+                line_start=1,
+                line_end=1,
+                relevance=0.9,
+                reason="entry",
+            )
+            assert context.review_state is not None
+            context.review_state.register_evidence(self.name, [ev])
+            finding = Finding(
+                category=FindingCategory.ARCHITECTURE,
+                severity=FindingSeverity.MEDIUM,
+                title="Sample architectural issue",
+                description="Coupling observed",
+                impact="Harder to evolve",
+                recommendation="Decouple module",
+                confidence=0.9,
+                evidence_ids=[ev.evidence_id],
+            )
+            return AgentResult(agent_name=self.name, summary="1 finding", findings=[finding])
+
+    a1 = CountedAgent(name="repository-analyst")
+    a2 = ArchitectureWithFindingAgent(name="architecture")
+
+    class FailingSynthesisLLM:
+        debug = False
+        last_usage = None
+
+        def generate_structured(self, *args: object, **kwargs: object) -> object:
+            raise LLMProviderError("503 UNAVAILABLE during synthesis")
+
+    runner1 = AgentRunner(agents=[a1, a2], llm=FailingSynthesisLLM(), fail_fast=False)
+    state1 = runner1.run_review(
+        tmp_path, checkpoint_dir=chk_dir, resume=True, cleanup_checkpoint=True
+    )
+
+    chk_file = get_checkpoint_path(tmp_path.name, base_dir=chk_dir)
+    assert chk_file.is_file()
+    assert state1.synthesis is not None
+    assert state1.synthesis.used_deterministic_fallback is True
+    assert state1.metadata["synthesis_fallback"] is True
+    assert state1.metadata["incomplete_review"] is True
+    assert state1.metadata["checkpoint_retained"] is True
+    assert a1.call_count == 1
+    assert a2.call_count == 1
+
+    # Re-run: specialists restore from checkpoint (0 calls); primary synthesis heals & cleans up
+    class WorkingSynthesisLLM:
+        debug = False
+        last_usage = None
+
+        def reset_usage(self) -> None:
+            pass
+
+        def generate_structured(self, *args: object, **kwargs: object) -> ReviewSynthesis:
+            return ReviewSynthesis(
+                executive_summary="Healed LLM synthesis",
+                findings=[
+                    SynthesizedFinding(
+                        title="Sample architectural issue",
+                        summary="Coupling observed",
+                        impact="Harder to evolve",
+                        recommendation="Decouple module",
+                        category=FindingCategory.ARCHITECTURE,
+                        severity=FindingSeverity.MEDIUM,
+                        confidence=0.9,
+                        finding_ids=["architecture:0"],
+                        evidence_ids=["ev-0000000000000001"],
+                    )
+                ],
+            )
+
+    runner2 = AgentRunner(agents=[a1, a2], llm=WorkingSynthesisLLM(), fail_fast=False)
+    state2 = runner2.run_review(
+        tmp_path, checkpoint_dir=chk_dir, resume=True, cleanup_checkpoint=True
+    )
+
+    assert a1.call_count == 1
+    assert a2.call_count == 1
+    assert state2.synthesis is not None
+    assert state2.synthesis.used_deterministic_fallback is False
+    assert state2.metadata["incomplete_review"] is False
+    assert not chk_file.exists()
+
+

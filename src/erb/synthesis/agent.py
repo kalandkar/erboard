@@ -106,6 +106,8 @@ class ReviewSynthesisAgent:
             if hasattr(self.llm, "get_last_usage"):
                 synthesis_usage = self.llm.get_last_usage() or synthesis_usage
             fallback.usage = synthesis_usage
+            fallback.used_deterministic_fallback = True
+            fallback.fallback_reason = str(exc) or exc.__class__.__name__
             return fallback
 
     def _normalize_findings(

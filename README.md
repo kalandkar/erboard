@@ -417,7 +417,6 @@ erb review . --gemini --vertex-ai --vertex-project "your-gcp-project-id"
 > Supplying both an API key and a project ID simultaneously will raise an SDK configuration conflict.
 
 > [!TIP]
-> - **Vertex AI Express Key Detection**: If you provide an API key starting with `AQ.` (the Vertex Express prefix) while running `--gemini`, ERB rejects it with a configuration error and instructs you to use `--vertex-ai` instead of silently auto-upgrading.
 > - **Terminal Autocomplete**: Press `<Tab>` or `<Space>` on `--vertex-location` to dynamically search and select from all 23 global regions loaded from `~/.erb/vertex_locations.json`.
 
 ##### Configuring Zero Data Retention (ZDR) on Vertex AI

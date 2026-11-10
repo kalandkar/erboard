@@ -3,7 +3,7 @@ name = "engineering-review-board"
 version = "0.1.0"
 description = "AI-powered engineering review system for software repositories"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.13,<3.14"
 license = { text = "MIT" }
 dependencies = [
     "pydantic>=2.11,<3",

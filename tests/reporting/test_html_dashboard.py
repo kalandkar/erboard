@@ -3066,6 +3066,81 @@ def test_mobile_view_switcher_and_contributor_modal_restructuring() -> None:
     assert '<span class="prov-sep"> • </span>' in portfolio_js
 
 
+def test_html_dashboard_partial_review_metadata_and_warning_banner(tmp_path: Path) -> None:
+    """Verify partial-review fields serialize and UI templates include offline warning banner."""
+    from datetime import UTC, datetime
+
+    from erb.core.agent import AgentResult
+    from erb.review.execution import AgentExecution, AgentExecutionStatus, ReviewExecution
+    from erb.review.state import ReviewState
+    from erb.synthesis.models import ReviewSynthesis
+
+    state = ReviewState()
+    state.add_result(AgentResult(agent_name="repository-analyst", summary="Repo ok", findings=[]))
+    state.execution = ReviewExecution(
+        repository_name="partial-app",
+        repository_path=str(tmp_path),
+        provider="gemini",
+        model="gemini-3.1-flash-lite",
+        started_at=datetime.now(UTC),
+        agents=[
+            AgentExecution(agent_name="repository-analyst", status=AgentExecutionStatus.COMPLETED),
+            AgentExecution(
+                agent_name="scalability",
+                status=AgentExecutionStatus.FAILED,
+                error="503 UNAVAILABLE",
+            ),
+        ],
+    )
+    state.synthesis = ReviewSynthesis(
+        executive_summary="Deterministic fallback summary",
+        used_deterministic_fallback=True,
+        fallback_reason="503 UNAVAILABLE",
+    )
+    state.metadata["failed_agent_names"] = ["scalability"]
+    state.metadata["synthesis_fallback"] = True
+    state.metadata["synthesis_fallback_reason"] = "503 UNAVAILABLE"
+    state.metadata["incomplete_review"] = True
+    state.metadata["checkpoint_retained"] = True
+    state.metadata["recovery_command"] = "erb review ."
+
+    report = FinalReviewReport.from_review_state(state)
+    assert report.incomplete_review is True
+    assert report.failed_agent_names == ["scalability"]
+    assert report.synthesis_fallback is True
+    assert report.checkpoint_retained is True
+    assert report.recovery_command == "erb review ."
+
+    base_reports_dir = tmp_path / "reports"
+    review_cfg = resolve_review_config(repository=tmp_path)
+    target_dir, json_file = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=base_reports_dir,
+        refresh_ui=True,
+    )
+    assert target_dir is not None and json_file is not None
+
+    persisted = json.loads(json_file.read_text(encoding="utf-8"))
+    assert persisted["incomplete_review"] is True
+    assert persisted["failed_agent_names"] == ["scalability"]
+    assert persisted["synthesis_fallback"] is True
+    assert persisted["checkpoint_retained"] is True
+    assert persisted["recovery_command"] == "erb review ."
+
+    html_content = (target_dir / "report.html").read_text(encoding="utf-8")
+    js_content = (target_dir / "main.js").read_text(encoding="utf-8")
+    css_content = (target_dir / "style.css").read_text(encoding="utf-8")
+
+    assert 'id="partial-review-banner"' in html_content
+    assert 'id="partial-review-command"' in html_content
+    assert "renderPartialReviewBanner" in js_content
+    assert "synthesis used deterministic fallback" in js_content
+    assert ".partial-review-banner" in css_content
+    assert "https://" not in html_content
+
+
+
 
 
 

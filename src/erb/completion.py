@@ -165,6 +165,14 @@ DASHBOARD_OPTION_SPECS: list[tuple[str, str]] = [
     ("--port", "Port for local report dashboard HTTP server (default: 8765)"),
 ]
 
+ANALYZE_OPTION_SPECS: list[tuple[str, str]] = [
+    ("--output", "Write JSON output to file instead of stdout"),
+]
+
+EVIDENCE_OPTION_SPECS: list[tuple[str, str]] = [
+    ("--output", "Write JSON output to file instead of stdout"),
+]
+
 SETUP_OPTION_SPECS: list[tuple[str, str]] = [
     ("--provider", "LLM provider to configure (gemini, vertex-ai, openrouter, ollama)"),
     ("-p", "Short alias for --provider"),
@@ -364,7 +372,7 @@ def complete_dashboard_target(
     ctx: Any = None,
     incomplete: str = "",
 ) -> list[tuple[str, str]]:
-    """Complete dashboard target: '.' cwd, saved projects, 'all', or local directories."""
+    """Complete dashboard target: '.' cwd, saved projects, or 'all'."""
     if isinstance(ctx, str) and not incomplete:
         incomplete = ctx
 
@@ -374,7 +382,7 @@ def complete_dashboard_target(
 
     # 1. Current directory
     if ".".startswith(inc_lower):
-        results.append((".", "Open dashboard for current working directory repository"))
+        results.append((".", "Current working directory repository"))
         seen.add(".")
 
     # 2. Saved projects in ~/.erb/reports/
@@ -394,23 +402,76 @@ def complete_dashboard_target(
         results.append(("all", "Target all saved projects (use with --refresh-ui)"))
         seen.add("all")
 
-    # 4. Local subdirectories
-    try:
-        cwd = Path.cwd()
-        for item in sorted(cwd.iterdir()):
-            if item.is_dir() and not item.name.startswith("."):
-                if item.name not in seen and item.name.lower().startswith(inc_lower):
-                    results.append((item.name, f"Local directory: {item.name}/"))
-                    seen.add(item.name)
-    except Exception:
-        pass
-
     return results
 
 
 # ---------------------------------------------------------------------------
 # CLI Fast Completion Resolver
 # ---------------------------------------------------------------------------
+
+_VALUE_TAKING_OPTIONS: frozenset[str] = frozenset({
+    "--profile",
+    "--skip",
+    "--fail-on",
+    "--format",
+    "--output-format",
+    "--output",
+    "-o",
+    "--model",
+    "-m",
+    "--provider",
+    "-p",
+    "--api-key",
+    "-k",
+    "--vertex-project",
+    "--vertex-location",
+    "--agent-config",
+    "--host",
+    "--port",
+})
+
+
+def _has_positional_target(words: list[str], start_idx: int, end_idx: int) -> bool:
+    """Return True if a positional target argument has already been provided."""
+    skip_next = False
+    for word in words[start_idx:end_idx]:
+        if skip_next:
+            skip_next = False
+            continue
+        if not word or not word.strip():
+            continue
+        if word.startswith("-"):
+            if word in _VALUE_TAKING_OPTIONS:
+                skip_next = True
+            continue
+        return True
+    return False
+
+
+def _complete_target_and_options(
+    words: list[str],
+    subcmd_idx: int,
+    cword: int,
+    incomplete: str,
+    option_specs: list[tuple[str, str]],
+    *,
+    is_dashboard: bool = False,
+) -> list[tuple[str, str]]:
+    """Return target suggestions (if no positional target yet) followed by matching --options."""
+    if incomplete.startswith("-"):
+        return [(v, d) for v, d in option_specs if v.startswith(incomplete)]
+
+    results: list[tuple[str, str]] = []
+    if not _has_positional_target(words, subcmd_idx + 1, cword):
+        if is_dashboard:
+            results.extend(complete_dashboard_target(incomplete=incomplete))
+        elif ".".startswith(incomplete.lower()):
+            results.append((".", "Current working directory repository"))
+
+    for v, d in option_specs:
+        if v.startswith(incomplete):
+            results.append((v, d))
+    return results
 
 
 def resolve_cli_completions(
@@ -498,40 +559,35 @@ def resolve_cli_completions(
         else:
             specs = MODEL_SPECS_ALL
         return [(v, d) for v, d in specs if v.lower().startswith(inc)]
+    if prev_word in (
+        "--output",
+        "-o",
+        "--agent-config",
+        "--vertex-project",
+        "--host",
+        "--port",
+        "--api-key",
+        "-k",
+    ):
+        return []
 
-    # Review command completions
-    if subcmd == "review":
-        if incomplete.startswith("-"):
-            return [(v, d) for v, d in REVIEW_OPTION_SPECS if v.startswith(incomplete)]
-
-        # Check if repository path has already been provided
-        non_options = [
-            w
-            for i, w in enumerate(clean_words[subcmd_idx + 1 : cword])
-            if not w.startswith("-") and w.strip()
-        ]
-        results: list[tuple[str, str]] = []
-        if not non_options:
-            if ".".startswith(inc):
-                results.append((".", "Current working directory repository"))
-            try:
-                for item in sorted(Path.cwd().iterdir()):
-                    if item.is_dir() and not item.name.startswith("."):
-                        if item.name.lower().startswith(inc):
-                            results.append((item.name, f"Local directory: {item.name}/"))
-            except Exception:
-                pass
-
-        for v, d in REVIEW_OPTION_SPECS:
-            if v.startswith(incomplete):
-                results.append((v, d))
-        return results
-
-    # Dashboard & reports commands completions
-    if subcmd in ("dashboard", "reports"):
-        if incomplete.startswith("-"):
-            return [(v, d) for v, d in DASHBOARD_OPTION_SPECS if v.startswith(incomplete)]
-        return complete_dashboard_target(incomplete=incomplete)
+    target_command_specs: dict[str, tuple[list[tuple[str, str]], bool]] = {
+        "review": (REVIEW_OPTION_SPECS, False),
+        "analyze": (ANALYZE_OPTION_SPECS, False),
+        "evidence": (EVIDENCE_OPTION_SPECS, False),
+        "dashboard": (DASHBOARD_OPTION_SPECS, True),
+        "reports": (DASHBOARD_OPTION_SPECS, True),
+    }
+    if subcmd in target_command_specs:
+        option_specs, is_dashboard = target_command_specs[subcmd]
+        return _complete_target_and_options(
+            clean_words,
+            subcmd_idx,
+            cword,
+            incomplete,
+            option_specs,
+            is_dashboard=is_dashboard,
+        )
 
     # Setup & configure commands completions
     if subcmd in ("setup", "configure"):
@@ -562,22 +618,6 @@ def resolve_cli_completions(
             ]
             return [(v, d) for v, d in shells if v.startswith(inc)]
         return []
-
-    # Analyze & evidence commands completions
-    if subcmd in ("analyze", "evidence"):
-        if incomplete.startswith("-"):
-            return []
-        results = []
-        if ".".startswith(inc):
-            results.append((".", "Current working directory repository"))
-        try:
-            for item in sorted(Path.cwd().iterdir()):
-                if item.is_dir() and not item.name.startswith("."):
-                    if item.name.lower().startswith(inc):
-                        results.append((item.name, f"Local directory: {item.name}/"))
-        except Exception:
-            pass
-        return results
 
     return []
 

@@ -1003,6 +1003,12 @@ class FinalReviewReport(BaseModel):
     agent_executions: list[AgentExecutionReport] = Field(default_factory=list)
     repository_overview: ReportRepositoryOverview | None = None
     hiring_signals: HiringSignalsReport | None = None
+    incomplete_review: bool = False
+    failed_agent_names: list[str] = Field(default_factory=list)
+    synthesis_fallback: bool = False
+    synthesis_fallback_reason: str | None = None
+    checkpoint_retained: bool = False
+    recovery_command: str | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -1028,6 +1034,22 @@ class FinalReviewReport(BaseModel):
             if findings_to_use is not self.findings:
                 object.__setattr__(self, "findings", findings_to_use)
         return self
+
+    def partial_metadata_dict(self) -> dict[str, Any]:
+        """Serialize partial/incomplete review warning metadata when applicable."""
+        if not self.incomplete_review:
+            return {}
+        data: dict[str, Any] = {
+            "incomplete_review": True,
+            "failed_agent_names": list(self.failed_agent_names),
+            "synthesis_fallback": self.synthesis_fallback,
+            "checkpoint_retained": self.checkpoint_retained,
+        }
+        if self.synthesis_fallback_reason:
+            data["synthesis_fallback_reason"] = self.synthesis_fallback_reason
+        if self.recovery_command:
+            data["recovery_command"] = self.recovery_command
+        return data
 
     @classmethod
     def from_review_state(cls, state: ReviewState) -> FinalReviewReport:
@@ -1444,6 +1466,27 @@ class FinalReviewReport(BaseModel):
         )
 
         agent_executions = build_agent_execution_reports(state)
+        meta = getattr(state, "metadata", None) or {}
+        failed_agent_names = list(
+            meta.get("failed_agent_names")
+            or [ae.agent_name for ae in agent_executions if ae.status == "failed"]
+        )
+        synthesis_fallback = bool(
+            meta.get("synthesis_fallback")
+            or getattr(getattr(state, "synthesis", None), "used_deterministic_fallback", False)
+        )
+        raw_reason = meta.get("synthesis_fallback_reason") or getattr(
+            getattr(state, "synthesis", None), "fallback_reason", None
+        )
+        synthesis_fallback_reason = str(raw_reason) if raw_reason else None
+        incomplete_review = bool(
+            meta.get("incomplete_review") or failed_agent_names or synthesis_fallback
+        )
+        checkpoint_retained = bool(meta.get("checkpoint_retained", False))
+        recovery_command = (
+            str(meta["recovery_command"]) if meta.get("recovery_command") else None
+        )
+
         repo_overview = (
             extract_repository_overview(state.repository)
             if hasattr(state, "repository") and state.repository is not None
@@ -1465,6 +1508,12 @@ class FinalReviewReport(BaseModel):
             agent_executions=agent_executions,
             repository_overview=repo_overview,
             hiring_signals=hiring_signals_report,
+            incomplete_review=incomplete_review,
+            failed_agent_names=failed_agent_names,
+            synthesis_fallback=synthesis_fallback,
+            synthesis_fallback_reason=synthesis_fallback_reason,
+            checkpoint_retained=checkpoint_retained,
+            recovery_command=recovery_command,
         )
 
 

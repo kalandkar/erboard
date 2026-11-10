@@ -1,19 +1,16 @@
 from __future__ import annotations
 
-import os
 import subprocess
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
-from dotenv import dotenv_values
 from typer.testing import CliRunner
 
 from erb.cli import app
 from erb.llm.config import LLMConfig, LLMProviderName
 from erb.llm.errors import (
     AuthCircuitBreakerError,
-    LLMConfigurationError,
     VertexConfigurationError,
 )
 from erb.llm.factory import create_llm_provider
@@ -70,41 +67,33 @@ def test_only_gemini_key_set_with_vertex_requested(monkeypatch: pytest.MonkeyPat
         create_llm_provider(config)
 
 
-def _get_aq_key_from_env() -> str:
-    """Return an AQ. key from OS env or repo .env, falling back to a synthetic placeholder."""
-    repo_root = Path(__file__).resolve().parents[2]
-    dotenv_map = dotenv_values(repo_root / ".env")
-    for candidate in (
-        os.getenv("ERB_VERTEX_API_KEY"),
-        os.getenv("ERB_GEMINI_API_KEY"),
-        dotenv_map.get("ERB_VERTEX_API_KEY"),
-        dotenv_map.get("ERB_GEMINI_API_KEY"),
-    ):
-        if candidate and candidate.startswith("AQ."):
-            return candidate
-    return "AQ.dummy-vertex-express-key-1234abcd"
-
-
-# Test 3: --gemini with an AQ. key (no --vertex-ai) => configuration error with Vertex-key hint
-def test_gemini_with_aq_key_raises_config_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    api_key = _get_aq_key_from_env()
+# Test 3: --gemini with an AQ.-prefixed key (no --vertex-ai) => uses AI Studio strictly
+def test_gemini_with_aq_key_uses_ai_studio_strictly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    api_key = "AQ.dummy-key-1234abcd"
     monkeypatch.delenv("ERB_VERTEX_PROJECT", raising=False)
     monkeypatch.delenv("ERB_VERTEX_API_KEY", raising=False)
+    monkeypatch.setenv("ERB_GEMINI_API_KEY", api_key)
 
     config = LLMConfig(
         provider=LLMProviderName.GEMINI,
         api_key=api_key,
+        model="gemini-3.5-flash-lite",
     )
-    with pytest.raises(LLMConfigurationError) as exc_info:
-        GeminiProvider(
-            api_key=config.api_key,
-            model="gemini-3.1-flash-lite",
-            vertexai=False,
-        )
+    with patch("google.genai.Client") as mock_client:
+        provider = create_llm_provider(config)
+        assert isinstance(provider, GeminiProvider)
+        assert provider.vertexai is False
+        assert provider.project is None
+        assert provider.api_key == api_key
+        mock_client.assert_called_once()
+        assert "vertexai" not in mock_client.call_args.kwargs
+        assert mock_client.call_args.kwargs.get("api_key") == api_key
 
-    msg = str(exc_info.value)
-    assert f"This looks like a Vertex AI Express key ({mask_key(api_key)})" in msg
-    assert "Re-run with --vertex-ai" in msg
+    auth_line = format_auth_line("gemini", config=config)
+    assert f"Auth: Gemini · API key {mask_key(api_key)}" in auth_line
+    assert api_key not in auth_line
 
 
 # Test 4: --gemini --vertex-ai => Vertex used, one-line note printed

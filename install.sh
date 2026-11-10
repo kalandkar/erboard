@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # ============================================================================
 #  install.sh — One-line installer for Engineering Review Board (ERB)
-#  Usage: curl -fsSL https://raw.githubusercontent.com/kaustubh-26/engineering-review-board/main/install.sh | bash
+#  Usage: curl -fsSL https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.sh | bash
 # ============================================================================
 set -euo pipefail
 
 # ---- Configuration ---------------------------------------------------------
-REPO_URL="https://github.com/kaustubh-26/engineering-review-board"
+REPO_URL="https://github.com/kalandkar/engineering-review-board"
 PACKAGE_NAME="engineering-review-board"
 BIN_DIR="$HOME/.local/bin"
 ERB_HOME="$HOME/.erb"
@@ -136,12 +136,12 @@ if [ "$INSTALL_METHOD" = "uv" ]; then
     info "Installing globally via uv tool..."
     if [ "$IS_LOCAL_SOURCE" -eq 1 ]; then
         if [ "$EDITABLE" -eq 1 ]; then
-            uv tool install --force --editable "$SCRIPT_DIR"
+            uv tool install --python 3.13 --compile-bytecode --force --editable "$SCRIPT_DIR"
         else
-            uv tool install --force "$SCRIPT_DIR"
+            uv tool install --python 3.13 --compile-bytecode --force "$SCRIPT_DIR"
         fi
     else
-        uv tool install --force "git+${REPO_URL}.git"
+        uv tool install --python 3.13 --compile-bytecode --force "git+${REPO_URL}.git"
     fi
     ok "Installed via uv tool."
 

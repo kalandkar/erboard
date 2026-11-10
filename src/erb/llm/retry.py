@@ -49,6 +49,48 @@ def is_rate_limit_error(exc: Exception) -> bool:
     return False
 
 
+def is_overload_error(exc: Exception) -> bool:
+    """Check if exception represents a transient 503 / capacity / overload server error."""
+    cur: BaseException | None = exc
+    seen: set[int] = set()
+    overload_phrases = (
+        "unavailable",
+        "high demand",
+        "overloaded",
+        "capacity exhausted",
+        "capacity exhaustion",
+        "temporarily overloaded",
+        "service unavailable",
+    )
+
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        status_code = getattr(cur, "status_code", None) or getattr(cur, "code", None)
+        if status_code in (503, 529):
+            return True
+        status_val = getattr(cur, "status", None)
+        if isinstance(status_val, str) and status_val.strip().upper() == "UNAVAILABLE":
+            return True
+
+        parts = [f"{cur.__class__.__name__}: {cur}"]
+        msg = getattr(cur, "message", None)
+        if msg:
+            parts.append(str(msg))
+        details = getattr(cur, "details", None)
+        if details:
+            parts.append(str(details))
+
+        combined = " ".join(parts).lower()
+        if re.search(r"\b503\b", combined) or any(
+            phrase in combined for phrase in overload_phrases
+        ):
+            return True
+
+        cur = cur.__cause__ or cur.__context__
+
+    return False
+
+
 def execute_with_retry[T](
     operation: Callable[[], T],
     *,
@@ -57,6 +99,7 @@ def execute_with_retry[T](
     debug: bool = False,
     debug_sink: Callable[[str], None] | None = None,
     base_delay: float = 2.0,
+    overload_base_delay: float = 15.0,
     max_delay: float = 60.0,
     clock: Callable[[], float] = time.monotonic,
     sleeper: Callable[[float], None] = time.sleep,
@@ -66,6 +109,7 @@ def execute_with_retry[T](
     prefix = f"[{agent_name}]" if agent_name else "[llm]"
     standard_total_attempts = 1 + max(0, max_retries)
     rate_limit_total_attempts = max(standard_total_attempts, 5)
+    overload_total_attempts = max(standard_total_attempts, 4) if max_retries > 0 else 1
 
     attempt = 0
     while True:
@@ -87,7 +131,13 @@ def execute_with_retry[T](
             error_class = exc.__class__.__name__
 
             is_rate_limit = is_rate_limit_error(exc)
-            total_attempts = rate_limit_total_attempts if is_rate_limit else standard_total_attempts
+            is_overload = not is_rate_limit and is_overload_error(exc)
+            if is_rate_limit:
+                total_attempts = rate_limit_total_attempts
+            elif is_overload:
+                total_attempts = overload_total_attempts
+            else:
+                total_attempts = standard_total_attempts
 
             if attempt >= total_attempts:
                 raise
@@ -111,6 +161,12 @@ def execute_with_retry[T](
                     delay = max(math.ceil(suggested_delay) + 2.0, 5.0)
                 else:
                     delay = 65.0
+            elif is_overload:
+                overload_delay = min(overload_base_delay * (2 ** (attempt - 1)), max_delay)
+                if suggested_delay is not None:
+                    delay = max(overload_delay, suggested_delay)
+                else:
+                    delay = overload_delay
             elif suggested_delay is not None:
                 delay = min(max(base_delay, suggested_delay), max_delay)
             else:
@@ -125,16 +181,17 @@ def execute_with_retry[T](
                 )
                 _emit_debug(msg, debug_sink)
 
-            if is_rate_limit and sleeper == time.sleep:
+            if (is_rate_limit or is_overload) and sleeper == time.sleep and delay >= 1.0:
                 from erb.progress import CLIProgressReporter
 
                 active_reporter = CLIProgressReporter.get_active()
                 original_status = getattr(active_reporter, "status_text", "")
+                wait_label = "429 Rate Limit" if is_rate_limit else "503 Server Overloaded"
 
                 total_wait = int(delay)
                 for rem in range(total_wait, 0, -1):
                     status_msg = (
-                        f"⏳ 429 Rate Limit. Retrying in {rem}s... "
+                        f"⏳ {wait_label}. Retrying in {rem}s... "
                         f"(attempt {attempt + 1}/{total_attempts})"
                     )
                     if (

@@ -33,10 +33,11 @@ def test_package_metadata_contract() -> None:
     meta = metadata("engineering-review-board")
     assert meta["Name"] == "engineering-review-board"
     assert meta["Version"] == erb.__version__
-    assert meta["Requires-Python"] == ">=3.13"
+    assert set(meta["Requires-Python"].split(",")) == {">=3.13", "<3.14"}
 
     root = _get_project_root()
     pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproject["project"]["requires-python"] == ">=3.13,<3.14"
     scripts = pyproject["project"]["scripts"]
     assert "erb" in scripts
     assert scripts["erb"] == "erb.cli:app"

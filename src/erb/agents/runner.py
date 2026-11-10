@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from erb.agents.registry import AgentRegistry
@@ -20,6 +21,7 @@ from erb.llm.provider import LLMProvider
 from erb.progress import (
     AgentCompleted,
     AgentFailed,
+    AgentRecoveryStarted,
     AgentSkipped,
     AgentStarted,
     ProgressReporter,
@@ -102,6 +104,79 @@ def _validate_findings_with_rescue(
             allowed_categories=allowed_categories,
             allowed_evidence_ids=allowed_evidence_ids,
         )
+
+
+@dataclass
+class _FailedSpecialistEntry:
+    """Tracks a non-foundation specialist that failed in the primary loop."""
+
+    idx: int
+    agent: Agent
+    execution: AgentExecution
+    error: Exception
+
+
+def _is_recoverable_agent_failure(exc: Exception) -> bool:
+    """Return True for transient LLM/provider failures eligible for end-of-loop recovery."""
+    from erb.llm.errors import (
+        LLMProviderError,
+        LLMResponseError,
+        StructuredOutputError,
+    )
+    from erb.llm.retry import is_overload_error, is_rate_limit_error
+
+    if isinstance(
+        exc,
+        (LLMProviderError, LLMResponseError, StructuredOutputError, ConnectionError, TimeoutError),
+    ):
+        return True
+    return is_overload_error(exc) or is_rate_limit_error(exc)
+
+
+def _execute_and_validate_agent(
+    agent: Agent,
+    context: object,
+    state: ReviewState,
+    validator: FindingValidator,
+    llm: LLMProvider | None,
+) -> tuple[AgentResult, set[str], list[object]]:
+    """Run an agent, coerce evidence IDs, and validate findings."""
+    if llm is not None:
+        if hasattr(llm, "reset_usage"):
+            llm.reset_usage()
+        if hasattr(llm, "active_agent"):
+            llm.active_agent = agent.name
+
+    result = agent.run(context)
+    allowed_evidence_ids = state.evidence_ids_for(agent.name)
+    supplied_items = [
+        item
+        for eid in allowed_evidence_ids
+        if (item := state.get_evidence_item(eid)) is not None
+    ]
+    coerce_finding_evidence_ids(
+        result.findings,
+        supplied_items=supplied_items,
+        allowed_evidence_ids=allowed_evidence_ids,
+    )
+    _validate_findings_with_rescue(
+        validator,
+        result,
+        allowed_categories=agent.allowed_finding_categories,
+        allowed_evidence_ids=allowed_evidence_ids,
+    )
+    return result, allowed_evidence_ids, supplied_items
+
+
+def _resolve_agent_usage(result: AgentResult, llm: LLMProvider | None) -> LLMUsage | None:
+    """Resolve LLMUsage from an AgentResult or provider fallback."""
+    agent_usage: LLMUsage | None = getattr(result, "usage", None)
+    if agent_usage is None and llm is not None:
+        if hasattr(llm, "get_last_usage"):
+            agent_usage = llm.get_last_usage()
+        else:
+            agent_usage = getattr(llm, "last_usage", None)
+    return agent_usage
 
 
 class AgentRunner:
@@ -270,6 +345,8 @@ class AgentRunner:
             validator = FindingValidator()
             specialist_started_monotonic = self.clock.monotonic()
             failed_agents = 0
+            failed_specialists: list[_FailedSpecialistEntry] = []
+            last_successful_specialist_idx = 0
             total_usage: LLMUsage | None = None
 
             for idx, agent in enumerate(ordered_agents, 1):
@@ -302,6 +379,12 @@ class AgentRunner:
                     execution.usage = agent_usage
                     execution.completed_at = self.clock.now()
                     successful_agents += 1
+                    is_foundation_agent = (
+                        getattr(agent, "group", None) == AgentGroup.FOUNDATION
+                        or agent.name == "repository-analyst"
+                    )
+                    if not is_foundation_agent:
+                        last_successful_specialist_idx = idx
 
                     if agent_usage is not None:
                         total_usage = (
@@ -377,30 +460,13 @@ class AgentRunner:
                 current_agent_execution = execution
                 agent_started = self.clock.monotonic()
 
-                if self.llm is not None:
-                    if hasattr(self.llm, "reset_usage"):
-                        self.llm.reset_usage()
-                    if hasattr(self.llm, "active_agent"):
-                        self.llm.active_agent = agent.name
-
                 try:
-                    result = agent.run(context)
-                    allowed_evidence_ids = state.evidence_ids_for(agent.name)
-                    supplied_items = [
-                        state.get_evidence_item(eid)
-                        for eid in allowed_evidence_ids
-                        if state.get_evidence_item(eid) is not None
-                    ]
-                    coerce_finding_evidence_ids(
-                        result.findings,
-                        supplied_items=supplied_items,
-                        allowed_evidence_ids=allowed_evidence_ids,
-                    )
-                    _validate_findings_with_rescue(
+                    result, allowed_evidence_ids, supplied_items = _execute_and_validate_agent(
+                        agent,
+                        context,
+                        state,
                         validator,
-                        result,
-                        allowed_categories=agent.allowed_finding_categories,
-                        allowed_evidence_ids=allowed_evidence_ids,
+                        self.llm,
                     )
                 except Exception as exc:
                     from erb.llm.errors import AuthCircuitBreakerError
@@ -502,6 +568,14 @@ class AgentRunner:
                         or agent.name == "repository-analyst"
                     )
                     if not self.fail_fast and not is_foundation:
+                        failed_specialists.append(
+                            _FailedSpecialistEntry(
+                                idx=idx,
+                                agent=agent,
+                                execution=execution,
+                                error=exc,
+                            )
+                        )
                         current_agent_execution = None
                         agent_started = None
                         continue
@@ -523,16 +597,17 @@ class AgentRunner:
                     raise
 
                 successful_agents += 1
+                is_foundation_agent = (
+                    getattr(agent, "group", None) == AgentGroup.FOUNDATION
+                    or agent.name == "repository-analyst"
+                )
+                if not is_foundation_agent:
+                    last_successful_specialist_idx = idx
                 agent_duration = self.clock.monotonic() - agent_started
                 current_agent_execution = None
                 agent_started = None
 
-                agent_usage: LLMUsage | None = getattr(result, "usage", None)
-                if agent_usage is None and self.llm is not None:
-                    if hasattr(self.llm, "get_last_usage"):
-                        agent_usage = self.llm.get_last_usage()
-                    else:
-                        agent_usage = getattr(self.llm, "last_usage", None)
+                agent_usage = _resolve_agent_usage(result, self.llm)
 
                 if agent_usage is not None:
                     result.usage = agent_usage
@@ -580,6 +655,135 @@ class AgentRunner:
                             usage=agent_usage,
                         )
                     )
+
+            recoverable_entries = [
+                entry for entry in failed_specialists if _is_recoverable_agent_failure(entry.error)
+            ]
+            recovery_targets = [
+                entry
+                for entry in recoverable_entries
+                if entry.idx < last_successful_specialist_idx or len(recoverable_entries) == 1
+            ]
+            if recovery_targets:
+                target_names = tuple(entry.agent.name for entry in recovery_targets)
+                recovery_note = (
+                    f"[recovery] retrying {len(recovery_targets)} failed agent(s) "
+                    f"before synthesis: {', '.join(target_names)}"
+                )
+                if self.progress is not None:
+                    self.progress.on_event(AgentRecoveryStarted(agent_names=target_names))
+                debug_sink = getattr(self.llm, "debug_sink", None)
+                if debug_sink is not None:
+                    debug_sink(recovery_note)
+                elif self.progress is None:
+                    sys.stderr.write(f"{recovery_note}\n")
+                    sys.stderr.flush()
+
+                for entry in recovery_targets:
+                    recovery_context = build_agent_context(
+                        repository_path,
+                        review_state=state,
+                        llm=self.llm,
+                    )
+                    current_agent_execution = entry.execution
+                    recovery_started = self.clock.monotonic()
+                    agent_started = recovery_started
+                    try:
+                        (
+                            rec_result,
+                            rec_allowed_ids,
+                            rec_supplied_items,
+                        ) = _execute_and_validate_agent(
+                            entry.agent,
+                            recovery_context,
+                            state,
+                            validator,
+                            self.llm,
+                        )
+                    except Exception as rec_exc:
+                        recovery_duration = self.clock.monotonic() - recovery_started
+                        current_agent_execution = None
+                        agent_started = None
+                        entry.execution.error = str(rec_exc)
+                        entry.execution.completed_at = self.clock.now()
+                        entry.execution.duration_ms = (entry.execution.duration_ms or 0.0) + (
+                            recovery_duration * 1000.0
+                        )
+                        fail_note = f"[recovery] {entry.agent.name} retry failed: {rec_exc}"
+                        if debug_sink is not None:
+                            debug_sink(fail_note)
+                        elif self.progress is None:
+                            sys.stderr.write(f"{fail_note}\n")
+                            sys.stderr.flush()
+                        continue
+
+                    recovery_duration = self.clock.monotonic() - recovery_started
+                    current_agent_execution = None
+                    agent_started = None
+
+                    rec_usage = _resolve_agent_usage(rec_result, self.llm)
+                    prior_usage = entry.execution.usage
+                    if rec_usage is not None:
+                        combined_usage = (
+                            (prior_usage + rec_usage)
+                            if prior_usage is not None
+                            else rec_usage
+                        )
+                        rec_result.usage = combined_usage
+                        entry.execution.usage = combined_usage
+                        total_usage = (
+                            (total_usage + rec_usage)
+                            if total_usage is not None
+                            else rec_usage.model_copy()
+                        )
+                    else:
+                        combined_usage = prior_usage
+
+                    total_agent_duration_ms = (entry.execution.duration_ms or 0.0) + (
+                        recovery_duration * 1000.0
+                    )
+                    total_agent_duration_s = total_agent_duration_ms / 1000.0
+
+                    state.add_result(rec_result)
+                    entry.execution.result = rec_result
+                    entry.execution.finding_count = len(rec_result.findings)
+                    entry.execution.error = None
+                    entry.execution.completed_at = self.clock.now()
+                    entry.execution.duration_ms = total_agent_duration_ms
+                    entry.execution.status = AgentExecutionStatus.COMPLETED
+                    failed_agents = max(0, failed_agents - 1)
+                    successful_agents += 1
+
+                    if active_checkpoint is None:
+                        active_checkpoint = ReviewCheckpoint(
+                            project_name=project_name,
+                            repository_path=str(repository_path),
+                            agent_plan=[a.name for a in ordered_agents],
+                            provider=self.provider,
+                            model=self.model,
+                        )
+                    record_agent_in_checkpoint(
+                        active_checkpoint,
+                        agent_name=entry.agent.name,
+                        result=rec_result,
+                        duration_seconds=total_agent_duration_s,
+                        usage=combined_usage,
+                        supplied_evidence_ids=rec_allowed_ids,
+                        evidence_items=rec_supplied_items,
+                        base_dir=checkpoint_dir,
+                    )
+
+                    if self.progress is not None:
+                        self.progress.on_event(
+                            AgentCompleted(
+                                agent_name=entry.agent.name,
+                                index=entry.idx,
+                                total=total_agents,
+                                duration=total_agent_duration_s,
+                                finding_count=len(rec_result.findings),
+                                usage=combined_usage,
+                            )
+                        )
 
             specialist_duration = self.clock.monotonic() - specialist_started_monotonic
             if self.progress is not None:
@@ -637,6 +841,8 @@ class AgentRunner:
 
                     synthesis = synthesize_deterministically(source_findings)
                     synthesis.usage = synthesis_usage
+                    synthesis.used_deterministic_fallback = True
+                    synthesis.fallback_reason = str(val_exc) or val_exc.__class__.__name__
                     state.synthesis = synthesis
             except Exception:
                 review_completed_at = self.clock.now()
@@ -655,6 +861,8 @@ class AgentRunner:
                     sys.stderr.flush()
                 raise
 
+            synthesis_fallback = bool(getattr(synthesis, "used_deterministic_fallback", False))
+            synthesis_fallback_reason = getattr(synthesis, "fallback_reason", None)
             synthesis_duration = self.clock.monotonic() - synthesis_started_monotonic
             if self.progress is not None:
                 self.progress.on_event(
@@ -662,6 +870,7 @@ class AgentRunner:
                         duration=synthesis_duration,
                         finding_count=len(synthesis.findings),
                         usage=synthesis_usage,
+                        used_deterministic_fallback=synthesis_fallback,
                     )
                 )
 
@@ -675,9 +884,26 @@ class AgentRunner:
                 review_duration,
             )
 
-            # Review completed successfully - cleanup checkpoint if requested
-            if cleanup_checkpoint:
-                delete_checkpoint(project_name, base_dir=checkpoint_dir)
+            failed_agent_names = [
+                ex.agent_name
+                for ex in state.execution.agents
+                if ex.status == AgentExecutionStatus.FAILED
+            ]
+            is_clean_completion = (failed_agents == 0) and (not synthesis_fallback)
+
+            state.metadata["failed_agent_names"] = list(failed_agent_names)
+            state.metadata["synthesis_fallback"] = synthesis_fallback
+            state.metadata["synthesis_fallback_reason"] = synthesis_fallback_reason
+            state.metadata["incomplete_review"] = not is_clean_completion
+
+            checkpoint_retained = False
+            if is_clean_completion:
+                if cleanup_checkpoint:
+                    delete_checkpoint(project_name, base_dir=checkpoint_dir)
+            elif active_checkpoint is not None and active_checkpoint.completed_agents:
+                save_checkpoint(active_checkpoint, base_dir=checkpoint_dir)
+                checkpoint_retained = True
+            state.metadata["checkpoint_retained"] = checkpoint_retained
 
             if self.progress is not None:
                 self.progress.on_event(
@@ -687,6 +913,10 @@ class AgentRunner:
                         successful_agents=successful_agents,
                         failed_agents=failed_agents,
                         total_usage=total_usage,
+                        synthesis_fallback=synthesis_fallback,
+                        synthesis_fallback_reason=synthesis_fallback_reason,
+                        failed_agent_names=tuple(failed_agent_names),
+                        checkpoint_retained=checkpoint_retained,
                     )
                 )
 

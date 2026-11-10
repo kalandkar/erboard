@@ -270,52 +270,95 @@ def test_gemini_vertex_adc_mode_initialization() -> None:
     with patch("google.genai.Client") as mock_client_cls:
         provider = GeminiProvider(
             vertexai=True,
-            project="my-gcp-proj",
-            location="us-central1",
+            project="my-gcp-project",
+            location="global",
             model="gemini-3.5-flash-lite",
         )
         assert provider.vertexai is True
-        assert provider.project == "my-gcp-proj"
-        assert provider.location == "us-central1"
+        assert provider.project == "my-gcp-project"
+        assert provider.location == "global"
         assert provider.api_key is None
         mock_client_cls.assert_called_once()
         kwargs = mock_client_cls.call_args.kwargs
         assert kwargs.get("vertexai") is True
-        assert kwargs.get("project") == "my-gcp-proj"
-        assert kwargs.get("location") == "us-central1"
+        assert kwargs.get("project") == "my-gcp-project"
+        assert kwargs.get("location") == "global"
         assert kwargs.get("api_key") is None
 
 
-def test_gemini_vertex_express_mode_initialization() -> None:
+def test_gemini_vertex_express_mode_initialization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from unittest.mock import patch
 
-    with patch("google.genai.Client") as mock_client_cls:
+    from erb.llm.errors import LLMProviderError
+
+    monkeypatch.delenv("ERB_VERTEX_PROJECT", raising=False)
+    monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
+
+    vertex_client = Mock()
+    vertex_client.models.generate_content.side_effect = Exception("403 API_KEY_SERVICE_BLOCKED")
+
+    with patch("google.genai.Client", return_value=vertex_client) as mock_client_cls:
         provider = GeminiProvider(
             vertexai=True,
-            api_key="AQ.test",
+            api_key="any-key",
             model="gemini-3.5-flash-lite",
+            max_retries=0,
         )
         assert provider.vertexai is True
-        assert provider.api_key == "AQ.test"
+        assert provider.api_key == "any-key"
         assert provider.project is None
         assert provider.location is None
         mock_client_cls.assert_called_once()
         kwargs = mock_client_cls.call_args.kwargs
         assert kwargs.get("vertexai") is True
-        assert kwargs.get("api_key") == "AQ.test"
+        assert kwargs.get("api_key") == "any-key"
         assert kwargs.get("project") is None
         assert kwargs.get("location") is None
 
+        with pytest.raises(LLMProviderError) as exc_info:
+            provider.generate(user_prompt="Hello")
 
-def test_gemini_rejects_vertex_express_key() -> None:
-    with pytest.raises(
-        LLMConfigurationError,
-        match="This looks like a Vertex AI Express key",
-    ):
-        GeminiProvider(
-            api_key="AQ.auto-detect-vertex",
+        assert provider.vertexai is True
+        mock_client_cls.assert_called_once()
+        assert "--vertex-ai" not in str(exc_info.value)
+
+
+def test_gemini_ai_studio_ignores_key_prefix_and_never_falls_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import patch
+
+    from erb.llm.errors import LLMProviderError
+
+    monkeypatch.setenv("ERB_VERTEX_PROJECT", "unrelated-vertex-project")
+    ai_studio_client = Mock()
+    ai_studio_client.models.generate_content.side_effect = Exception("403 API_KEY_SERVICE_BLOCKED")
+
+    with patch("google.genai.Client", return_value=ai_studio_client) as mock_client_cls:
+        provider = GeminiProvider(
+            api_key="AQ.123-or-any-key",
+            vertexai=False,
             model="gemini-3.5-flash-lite",
+            max_retries=0,
         )
+        assert provider.vertexai is False
+        assert provider.project is None
+        assert provider.location is None
+        assert provider.api_key == "AQ.123-or-any-key"
+        mock_client_cls.assert_called_once()
+        kwargs = mock_client_cls.call_args.kwargs
+        assert "vertexai" not in kwargs
+        assert kwargs.get("api_key") == "AQ.123-or-any-key"
+        assert kwargs.get("project") is None
+
+        with pytest.raises(LLMProviderError) as exc_info:
+            provider.generate(user_prompt="Hello")
+
+        assert provider.vertexai is False
+        mock_client_cls.assert_called_once()
+        assert "--vertex-ai" in str(exc_info.value)
 
 
 def test_gemini_vertex_missing_both_project_and_key_raises(

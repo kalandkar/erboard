@@ -2135,3 +2135,306 @@ def test_cli_review_vertex_ai_conflicts_with_ollama(tmp_path: Path) -> None:
     )
     assert result.exit_code == 2
     assert "Choose only one" in result.output
+
+
+def test_cli_partial_review_retains_checkpoint_writes_report_and_resumes_cleanly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Partial completion keeps checkpoint.json + heal hint; re-running runs failed agent only."""
+    from erb.core.agent import Agent, AgentContext, AgentResult
+    from erb.core.agent_group import AgentGroup
+    from erb.llm.errors import LLMProviderError
+    from erb.llm.mock import MockLLMProvider
+    from erb.reporting.html_dashboard import get_project_reports_dir, sanitize_project_name
+    from erb.review.checkpoint import get_checkpoint_path
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    repo_dir = tmp_path / "partial-cli-repo"
+    repo_dir.mkdir()
+    (repo_dir / "app.py").write_text("def run():\n    return 1\n", encoding="utf-8")
+
+    class StubAgent(Agent):
+        def __init__(self, name: str, group: AgentGroup, *, fail_once: bool = False) -> None:
+            self.name = name
+            self.description = f"Stub {name}"
+            self._group = group
+            self.fail_once = fail_once
+            self.calls = 0
+
+        @property
+        def group(self) -> AgentGroup:
+            return self._group
+
+        def should_run(self, context: AgentContext) -> bool:
+            return True
+
+        def run(self, context: AgentContext) -> AgentResult:
+            self.calls += 1
+            if self.fail_once:
+                raise LLMProviderError("503 UNAVAILABLE high demand")
+            return AgentResult(agent_name=self.name, summary=f"{self.name} ok", findings=[])
+
+    foundation = StubAgent("repository-analyst", AgentGroup.FOUNDATION)
+    security = StubAgent("security", AgentGroup.SECURITY)
+    scalability = StubAgent("scalability", AgentGroup.PERFORMANCE, fail_once=True)
+
+    proj_name = sanitize_project_name(repo_dir.name)
+    chk_path = get_checkpoint_path(proj_name)
+    reports_dir = get_project_reports_dir(proj_name)
+
+    with (
+        patch(
+            "erb.review.dependencies.AgentDependencyResolver.resolve",
+            return_value=[foundation, security, scalability],
+        ),
+        patch("erb.cli.create_llm_provider", return_value=MockLLMProvider()),
+    ):
+        res1 = runner.invoke(
+            app,
+            ["review", str(repo_dir), "--fail-on", "none", "--no-serve"],
+        )
+
+    assert res1.exit_code == 0, res1.output
+    # Report generated and checkpoint retained
+    assert (reports_dir / "report.html").is_file()
+    json_reports = list(reports_dir.glob(f"{proj_name}_report_*.json"))
+    assert len(json_reports) == 1
+    persisted = json.loads(json_reports[0].read_text(encoding="utf-8"))
+    assert persisted["incomplete_review"] is True
+    assert persisted["failed_agent_names"] == ["scalability"]
+    assert chk_path.is_file()
+
+    combined1 = f"{res1.stdout}\n{getattr(res1, 'stderr', '') or ''}\n{res1.output}"
+    assert "Checkpoint retained (2/3 agents saved)" in combined1
+    assert "retry only the failed agent(s) (scalability)" in combined1
+    assert "Incomplete review (1 failed agent: scalability)" in combined1
+    assert "--fresh" in combined1
+
+    assert foundation.calls == 1
+    assert security.calls == 1
+
+    # Re-run with scalability healed: completed agents restored with 0 calls, checkpoint deleted
+    scalability.fail_once = False
+    scalability.calls = 0
+
+    with (
+        patch(
+            "erb.review.dependencies.AgentDependencyResolver.resolve",
+            return_value=[foundation, security, scalability],
+        ),
+        patch("erb.cli.create_llm_provider", return_value=MockLLMProvider()),
+    ):
+        res2 = runner.invoke(
+            app,
+            ["review", str(repo_dir), "--fail-on", "none", "--no-serve"],
+        )
+
+    assert res2.exit_code == 0, res2.output
+    assert foundation.calls == 1
+    assert security.calls == 1
+    assert scalability.calls == 1
+    assert not chk_path.exists()
+
+
+def test_cli_synthesis_fallback_retains_checkpoint_and_skips_agents_on_resume(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deterministic synthesis fallback retains checkpoint.json; re-run runs 0 specialist agents."""
+    from erb.core.agent import Agent, AgentContext, AgentResult
+    from erb.core.agent_group import AgentGroup
+    from erb.core.findings import Finding
+    from erb.evidence.models import EvidenceItem, EvidenceType
+    from erb.llm.errors import LLMProviderError
+    from erb.review.checkpoint import get_checkpoint_path
+    from erb.synthesis.models import ReviewSynthesis, SynthesizedFinding
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    repo_dir = tmp_path / "synth-fallback-repo"
+    repo_dir.mkdir()
+    (repo_dir / "main.py").write_text("x = 1\n", encoding="utf-8")
+
+    class StubAgent(Agent):
+        def __init__(self, name: str, group: AgentGroup, *, emit_finding: bool = False) -> None:
+            self.name = name
+            self.description = f"Stub {name}"
+            self._group = group
+            self.emit_finding = emit_finding
+            self.calls = 0
+
+        @property
+        def group(self) -> AgentGroup:
+            return self._group
+
+        def should_run(self, context: AgentContext) -> bool:
+            return True
+
+        def run(self, context: AgentContext) -> AgentResult:
+            self.calls += 1
+            if not self.emit_finding:
+                return AgentResult(agent_name=self.name, summary=f"{self.name} ok", findings=[])
+            ev = EvidenceItem(
+                evidence_id="ev-0000000000000002",
+                path="main.py",
+                evidence_type=EvidenceType.SOURCE,
+                content="x = 1",
+                line_start=1,
+                line_end=1,
+                relevance=0.9,
+                reason="main module",
+            )
+            assert context.review_state is not None
+            context.review_state.register_evidence(self.name, [ev])
+            finding = Finding(
+                category=FindingCategory.ARCHITECTURE,
+                severity=FindingSeverity.LOW,
+                title="Minor structure note",
+                description="Consider modularization",
+                impact="Minimal",
+                recommendation="Keep tidy",
+                confidence=0.85,
+                evidence_ids=[ev.evidence_id],
+            )
+            return AgentResult(agent_name=self.name, summary="1 finding", findings=[finding])
+
+    foundation = StubAgent("repository-analyst", AgentGroup.FOUNDATION)
+    architecture = StubAgent("architecture", AgentGroup.ARCHITECTURE, emit_finding=True)
+    chk_path = get_checkpoint_path(repo_dir.name)
+
+    class SynthesisToggleLLM:
+        debug = False
+        last_usage = None
+        should_fail_synthesis = True
+
+        def reset_usage(self) -> None:
+            pass
+
+        def generate_structured(self, *args: object, **kwargs: object) -> ReviewSynthesis:
+            if self.should_fail_synthesis:
+                raise LLMProviderError("503 UNAVAILABLE during synthesis")
+            return ReviewSynthesis(
+                executive_summary="Clean LLM synthesis",
+                findings=[
+                    SynthesizedFinding(
+                        title="Minor structure note",
+                        summary="Consider modularization",
+                        impact="Minimal",
+                        recommendation="Keep tidy",
+                        category=FindingCategory.ARCHITECTURE,
+                        severity=FindingSeverity.LOW,
+                        confidence=0.85,
+                        finding_ids=["architecture:0"],
+                        evidence_ids=["ev-0000000000000002"],
+                    )
+                ],
+            )
+
+    fake_llm = SynthesisToggleLLM()
+
+    with (
+        patch(
+            "erb.review.dependencies.AgentDependencyResolver.resolve",
+            return_value=[foundation, architecture],
+        ),
+        patch("erb.cli.create_llm_provider", return_value=fake_llm),
+    ):
+        res1 = runner.invoke(
+            app,
+            ["review", str(repo_dir), "--fail-on", "none", "--no-serve"],
+        )
+
+    assert res1.exit_code == 0, res1.output
+    assert chk_path.is_file()
+    combined1 = f"{res1.stdout}\n{getattr(res1, 'stderr', '') or ''}\n{res1.output}"
+    assert "Checkpoint retained (all 2 agents saved, but synthesis LLM failed)" in combined1
+    assert "retry LLM synthesis in 0s without re-running specialist agents" in combined1
+    assert "Incomplete review (synthesis used deterministic fallback)" in combined1
+    assert foundation.calls == 1
+    assert architecture.calls == 1
+
+    # Heal synthesis LLM and resume: 0 specialist runs, checkpoint deleted
+    fake_llm.should_fail_synthesis = False
+    with (
+        patch(
+            "erb.review.dependencies.AgentDependencyResolver.resolve",
+            return_value=[foundation, architecture],
+        ),
+        patch("erb.cli.create_llm_provider", return_value=fake_llm),
+    ):
+        res2 = runner.invoke(
+            app,
+            ["review", str(repo_dir), "--fail-on", "none", "--no-serve"],
+        )
+
+    assert res2.exit_code == 0, res2.output
+    assert foundation.calls == 1
+    assert architecture.calls == 1
+    assert not chk_path.exists()
+
+
+def test_cli_partial_review_cwd_uses_dot_heal_hint_and_keeps_json_stdout_clean(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Running 'erb review .' emits dot heal hint to stderr while keeping JSON stdout valid."""
+    from erb.core.agent import Agent, AgentContext, AgentResult
+    from erb.core.agent_group import AgentGroup
+    from erb.llm.errors import LLMProviderError
+    from erb.llm.mock import MockLLMProvider
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    repo_dir = tmp_path / "cwd-repo"
+    repo_dir.mkdir()
+    (repo_dir / "app.py").write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.chdir(repo_dir)
+
+    class StubAgent(Agent):
+        def __init__(self, name: str, group: AgentGroup, *, fail: bool = False) -> None:
+            self.name = name
+            self.description = f"Stub {name}"
+            self._group = group
+            self._fail = fail
+
+        @property
+        def group(self) -> AgentGroup:
+            return self._group
+
+        def should_run(self, context: AgentContext) -> bool:
+            return True
+
+        def run(self, context: AgentContext) -> AgentResult:
+            if self._fail:
+                raise LLMProviderError("503 UNAVAILABLE")
+            return AgentResult(agent_name=self.name, summary="ok", findings=[])
+
+    agents = [
+        StubAgent("repository-analyst", AgentGroup.FOUNDATION),
+        StubAgent("scalability", AgentGroup.PERFORMANCE, fail=True),
+    ]
+
+    with (
+        patch(
+            "erb.review.dependencies.AgentDependencyResolver.resolve",
+            return_value=agents,
+        ),
+        patch("erb.cli.create_llm_provider", return_value=MockLLMProvider()),
+    ):
+        res = runner.invoke(
+            app,
+            ["review", ".", "--format", "json", "--fail-on", "none", "--no-serve"],
+        )
+
+    assert res.exit_code == 0, res.output
+    payload = json.loads(res.stdout)
+    assert payload["incomplete_review"] is True
+    assert payload["failed_agent_names"] == ["scalability"]
+    assert payload["recovery_command"] == "erb review ."
+    stderr_text = getattr(res, "stderr", "") or ""
+    assert "run 'erb review .' again to retry only the failed steps" in stderr_text
+    assert "Re-run 'erb review .' to retry only the failed agent(s) (scalability)" in stderr_text
+
+

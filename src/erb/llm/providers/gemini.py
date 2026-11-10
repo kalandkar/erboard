@@ -100,15 +100,6 @@ class GeminiProvider(LLMProvider):
         chosen_model = model or kwargs.get("model", "")
         is_vertex = vertexai or kwargs.get("vertexai", False)
 
-        if not is_vertex and key and key.startswith("AQ."):
-            from erb.llm.vertex_diagnostics import mask_key
-
-            masked = mask_key(key)
-            raise LLMConfigurationError(
-                f"This looks like a Vertex AI Express key ({masked}), not a Google AI Studio key. "
-                "Re-run with --vertex-ai, or provide an AI Studio key for --gemini."
-            )
-
         if is_vertex:
             from erb.llm.errors import VertexConfigurationError
             from erb.llm.vertex_diagnostics import resolve_vertex_auth
@@ -138,15 +129,6 @@ class GeminiProvider(LLMProvider):
         else:
             if not key:
                 raise LLMConfigurationError("ERB_GEMINI_API_KEY is required when using Gemini.")
-            if key.startswith("AQ."):
-                from erb.llm.vertex_diagnostics import mask_key
-
-                masked = mask_key(key)
-                raise LLMConfigurationError(
-                    f"This looks like a Vertex AI Express key ({masked}), "
-                    "not a Google AI Studio key. "
-                    "Re-run with --vertex-ai, or provide an AI Studio key for --gemini."
-                )
             self.vertexai = False
             self.project = None
             self.location = None

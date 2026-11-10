@@ -183,6 +183,33 @@
           </div>
         </div>
 
+        <!-- Partial / Incomplete Review Warning Banner (Shown when agents fail or synthesis falls back) -->
+        <div id="partial-review-banner"
+          class="hidden partial-review-banner p-4 sm:p-5 rounded-xl border shadow-sm space-y-2"
+          role="alert">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <span aria-hidden="true" class="text-amber-600 dark:text-amber-400 font-bold text-base">⚠</span>
+                <span class="text-sm font-bold text-amber-900 dark:text-amber-200 uppercase tracking-wide">
+                  Incomplete Review — Checkpoint Retained
+                </span>
+              </div>
+              <p id="partial-review-summary" class="text-sm text-amber-900/90 dark:text-amber-100/90"></p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <code id="partial-review-command" class="partial-review-cmd px-2.5 py-1.5 rounded-md text-xs font-mono">erb review .</code>
+              <button type="button" id="copy-recovery-cmd-btn"
+                class="partial-review-copy-btn px-2.5 py-1.5 rounded-md text-xs font-semibold transition">
+                Copy heal command
+              </button>
+            </div>
+          </div>
+          <p id="partial-review-hint-note" class="text-xs text-amber-800/80 dark:text-amber-200/80">
+            Re-run the command above to retry only the failed steps, or pass <code>--fresh</code> to start over.
+          </p>
+        </div>
+
         <!-- Run Comparison Delta Banner (Shown only when Compare != None) -->
         <div id="run-comparison-banner"
           class="hidden run-comparison-card p-4 sm:p-5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-gradient-to-r from-indigo-50/80 via-white to-purple-50/80 dark:from-indigo-950/40 dark:via-slate-900 dark:to-purple-950/30 shadow-sm backdrop-blur space-y-3">

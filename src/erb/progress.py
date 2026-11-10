@@ -100,6 +100,13 @@ class AgentSkipped:
 
 
 @dataclass(frozen=True)
+class AgentRecoveryStarted:
+    """Emitted when failed non-foundation agents are retried before synthesis."""
+
+    agent_names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class SpecialistReviewCompleted:
     """Emitted when all specialist agents in the plan have finished."""
 
@@ -118,6 +125,7 @@ class SynthesisCompleted:
     duration: float
     finding_count: int
     usage: LLMUsage | None = None
+    used_deterministic_fallback: bool = False
 
 
 @dataclass(frozen=True)
@@ -131,6 +139,10 @@ class ReviewCompleted:
     total_usage: LLMUsage | None = None
     finding_label: str | None = None
     findings_summary: str | None = None
+    synthesis_fallback: bool = False
+    synthesis_fallback_reason: str | None = None
+    failed_agent_names: tuple[str, ...] = ()
+    checkpoint_retained: bool = False
 
 
 @dataclass(frozen=True)
@@ -335,6 +347,15 @@ class CLIProgressReporter:
                 soft_wrap=True,
             )
 
+        elif isinstance(event, AgentRecoveryStarted):
+            self._stop_status()
+            names = ", ".join(event.agent_names)
+            self.console.print(
+                f"[yellow]\\[recovery][/yellow] retrying {len(event.agent_names)} failed agent(s) "
+                f"before synthesis: {names}",
+                soft_wrap=True,
+            )
+
         elif isinstance(event, SpecialistReviewCompleted):
             self._stop_status()
             self.console.print()
@@ -355,23 +376,35 @@ class CLIProgressReporter:
                 if token_str:
                     token_label = f"  [dim]({token_str})[/dim]"
 
-            self.console.print(
-                f"[green]✓[/green] Synthesis completed                              "
-                f"[dim]{event.duration:.2f}s[/dim]{token_label}",
-                soft_wrap=True,
-            )
+            if event.used_deterministic_fallback:
+                self.console.print(
+                    "[yellow]⚠[/yellow] Synthesis completed (deterministic fallback) "
+                    f"[dim]{event.duration:.2f}s[/dim]{token_label}",
+                    soft_wrap=True,
+                )
+            else:
+                self.console.print(
+                    f"[green]✓[/green] Synthesis completed                              "
+                    f"[dim]{event.duration:.2f}s[/dim]{token_label}",
+                    soft_wrap=True,
+                )
 
         elif isinstance(event, ReviewCompleted):
             self._stop_status()
             self.console.print()
             self.console.print(divider)
-            if event.failed_agents > 0:
+            if event.failed_agents > 0 or event.synthesis_fallback:
                 self.console.print("[yellow]Review completed with warnings[/yellow]", style="bold")
                 total = event.successful_agents + event.failed_agents
                 self.console.print(
                     f"Agents completed: [bold]{event.successful_agents}/{total}[/bold]"
                 )
-                self.console.print(f"Agent failures:   [red]{event.failed_agents}[/red]")
+                if event.failed_agents > 0:
+                    self.console.print(f"Agent failures:   [red]{event.failed_agents}[/red]")
+                if event.synthesis_fallback:
+                    self.console.print(
+                        "Synthesis mode:   [yellow]deterministic fallback (LLM failed)[/yellow]"
+                    )
             else:
                 self.console.print("[bold]Review completed[/bold]")
             if event.finding_label:

@@ -171,6 +171,11 @@
   let activeScorecardFilter = "ALL";
 
   // Phase 4: Run-over-Run Delta & Developer Triage DOM Elements
+  const partialReviewBanner = document.getElementById("partial-review-banner");
+  const partialReviewSummary = document.getElementById("partial-review-summary");
+  const partialReviewCommand = document.getElementById("partial-review-command");
+  const partialReviewHintNote = document.getElementById("partial-review-hint-note");
+  const copyRecoveryCmdBtn = document.getElementById("copy-recovery-cmd-btn");
   const runComparisonBanner = document.getElementById("run-comparison-banner");
   const deltaBaselineLabel = document.getElementById("delta-baseline-label");
   const deltaActiveLabel = document.getElementById("delta-active-label");
@@ -877,6 +882,72 @@
   }
 
   // Render Full Dashboard
+  function renderPartialReviewBanner(data) {
+    if (!partialReviewBanner) return;
+    const failedFromExecutions = Array.isArray(data?.agent_executions)
+      ? data.agent_executions
+          .filter(ae => ae && ae.status === "failed")
+          .map(ae => ae.name)
+          .filter(Boolean)
+      : [];
+    const failedNames =
+      Array.isArray(data?.failed_agent_names) && data.failed_agent_names.length > 0
+        ? data.failed_agent_names
+        : failedFromExecutions;
+    const synthesisFallback = Boolean(data?.synthesis_fallback);
+    const isIncomplete = Boolean(
+      data?.incomplete_review || failedNames.length > 0 || synthesisFallback
+    );
+
+    if (!isIncomplete) {
+      partialReviewBanner.classList.add("hidden");
+      return;
+    }
+
+    const parts = [];
+    if (failedNames.length > 0) {
+      const noun = failedNames.length === 1 ? "failed agent" : "failed agents";
+      parts.push(`${failedNames.length} ${noun}: ${failedNames.join(", ")}`);
+    }
+    if (synthesisFallback) {
+      parts.push("synthesis used deterministic fallback");
+    }
+    if (partialReviewSummary) {
+      partialReviewSummary.textContent =
+        parts.length > 0
+          ? `${parts.join("; ")}.`
+          : "This review completed with warnings; some results may be incomplete.";
+    }
+
+    const cmd = data?.recovery_command || "erb review .";
+    if (partialReviewCommand) {
+      partialReviewCommand.textContent = cmd;
+    }
+    if (partialReviewHintNote) {
+      partialReviewHintNote.textContent =
+        data?.checkpoint_retained === false
+          ? "Re-run the command above to run a clean retry, or pass --fresh to start over."
+          : "Checkpoint retained — run the command above to retry only the failed steps, or pass --fresh to start over.";
+    }
+    if (copyRecoveryCmdBtn && !copyRecoveryCmdBtn.dataset.bound) {
+      copyRecoveryCmdBtn.dataset.bound = "1";
+      copyRecoveryCmdBtn.addEventListener("click", async () => {
+        const currentCmd = partialReviewCommand ? partialReviewCommand.textContent : cmd;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(currentCmd);
+            const orig = copyRecoveryCmdBtn.textContent;
+            copyRecoveryCmdBtn.textContent = "Copied!";
+            setTimeout(() => {
+              copyRecoveryCmdBtn.textContent = orig;
+            }, 1500);
+          }
+        } catch (_) {}
+      });
+    }
+    partialReviewBanner.classList.remove("hidden");
+  }
+
   function renderReport(data, filename) {
     if (!data) return;
 
@@ -898,6 +969,7 @@
     }
 
     currentReportData = data;
+    renderPartialReviewBanner(data);
     currentReportFilename = filename;
     allFindings = data.findings || [];
 

@@ -8,7 +8,9 @@ from typer.testing import CliRunner
 
 from erb.cli import app
 from erb.completion import (
+    ANALYZE_OPTION_SPECS,
     DASHBOARD_OPTION_SPECS,
+    EVIDENCE_OPTION_SPECS,
     FAIL_ON_SPECS,
     MODEL_SPECS_ALL,
     OUTPUT_FORMAT_SPECS,
@@ -204,12 +206,22 @@ def test_complete_model_provider_awareness() -> None:
 
 
 def test_complete_dashboard_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verifies complete_dashboard_target provides '.', saved projects, and 'all'."""
+    """Verifies complete_dashboard_target returns '.', saved projects, and 'all', no cwd dirs."""
+    (tmp_path / "Android").mkdir()
+    (tmp_path / "Documents").mkdir()
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "erb.reporting.html_dashboard.list_available_projects",
+        lambda: [{"project_name": "demo-repo", "dir_name": "demo-repo"}],
+    )
+
     res = complete_dashboard_target(None, "")
     targets = [r[0] for r in res]
-    assert "." in targets
-    assert "all" in targets
+    assert targets == [".", "demo-repo", "all"]
+    assert res[0] == (".", "Current working directory repository")
+    assert res[1] == ("demo-repo", "Saved project report in ~/.erb/reports/")
+    assert res[2] == ("all", "Target all saved projects (use with --refresh-ui)")
+    assert all("Local directory:" not in desc for _, desc in res)
 
 
 def test_zsh_bash_fish_scripts_contain_blue_theme_and_space_trigger() -> None:
@@ -255,6 +267,8 @@ def test_descriptions_are_pure_ascii() -> None:
     all_specs = [
         SUBCOMMAND_SPECS,
         REVIEW_OPTION_SPECS,
+        ANALYZE_OPTION_SPECS,
+        EVIDENCE_OPTION_SPECS,
         PROFILE_SPECS,
         SPECIALIST_AGENT_SPECS,
         FAIL_ON_SPECS,
@@ -430,3 +444,84 @@ def test_complete_model_with_vertex_ai() -> None:
     models = complete_model(mock_ctx, "")
     model_names = [m[0] for m in models]
     assert "gemini-3.5-flash-lite" in model_names
+
+
+@pytest.mark.parametrize("subcmd", ["review", "analyze", "evidence"])
+def test_target_commands_omit_local_directories_and_avoid_repeating_dot(
+    subcmd: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies review/analyze/evidence omit Local directory entries and do not repeat '.'."""
+    (tmp_path / "Android").mkdir()
+    (tmp_path / "Documents").mkdir()
+    monkeypatch.chdir(tmp_path)
+
+    # 1. Before any positional target: '.' first, followed immediately by --options
+    initial = resolve_cli_completions(["erb", subcmd], 2, "")
+    assert initial[0] == (".", "Current working directory repository")
+    vals = [v for v, _ in initial]
+    assert "Android" not in vals
+    assert "Documents" not in vals
+    assert all("Local directory:" not in desc for _, desc in initial)
+
+    expected_first_opt = "--profile" if subcmd == "review" else "--output"
+    assert initial[1][0] == expected_first_opt
+
+    # 2. After positional target '.': only --options, no '.' repeated
+    after_dot = resolve_cli_completions(["erb", subcmd, "."], 3, "")
+    after_vals = [v for v, _ in after_dot]
+    assert "." not in after_vals
+    assert after_dot[0][0] == expected_first_opt
+    assert all(v.startswith("--") for v in after_vals)
+    assert all("Local directory:" not in desc for _, desc in after_dot)
+
+
+def test_review_value_flag_does_not_suppress_dot_target(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies option values like '--profile full' do not masquerade as positional target."""
+    (tmp_path / "Android").mkdir()
+    monkeypatch.chdir(tmp_path)
+
+    completions = resolve_cli_completions(["erb", "review", "--profile", "full"], 4, "")
+    assert completions[0] == (".", "Current working directory repository")
+    assert completions[1][0] == "--profile"
+    assert all("Local directory:" not in desc for _, desc in completions)
+
+    # Value-taking freeform flags like --output wait for filename rather than suggesting options
+    assert resolve_cli_completions(["erb", "review", ".", "--output"], 4, "") == []
+
+
+@pytest.mark.parametrize("subcmd", ["dashboard", "reports"])
+def test_dashboard_and_reports_completions_include_targets_and_options_without_local_dirs(
+    subcmd: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies dashboard/reports suggest '.', saved projects, 'all', and options, no cwd dirs."""
+    (tmp_path / "Android").mkdir()
+    (tmp_path / "Documents").mkdir()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "erb.reporting.html_dashboard.list_available_projects",
+        lambda: [{"project_name": "saved-proj", "dir_name": "saved-proj"}],
+    )
+
+    initial = resolve_cli_completions(["erb", subcmd], 2, "")
+    vals = [v for v, _ in initial]
+    assert vals[:3] == [".", "saved-proj", "all"]
+    assert "--hiring-signals" in vals
+    assert "--refresh-ui" in vals
+    assert "Android" not in vals
+    assert "Documents" not in vals
+    assert all("Local directory:" not in desc for _, desc in initial)
+
+    # Once a target is provided, suggest only dashboard options
+    after_target = resolve_cli_completions(["erb", subcmd, "."], 3, "")
+    after_vals = [v for v, _ in after_target]
+    assert "." not in after_vals
+    assert "saved-proj" not in after_vals
+    assert "all" not in after_vals
+    assert after_vals == [opt for opt, _ in DASHBOARD_OPTION_SPECS]

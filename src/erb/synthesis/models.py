@@ -139,3 +139,5 @@ class ReviewSynthesis(BaseModel):
     themes: list[ReviewTheme] = Field(default_factory=list)
     executive_summary: str = ""
     usage: SkipJsonSchema[LLMUsage | None] = Field(default=None)
+    used_deterministic_fallback: SkipJsonSchema[bool] = Field(default=False)
+    fallback_reason: SkipJsonSchema[str | None] = Field(default=None)

@@ -449,3 +449,38 @@ def test_progress_renders_debug_details_when_debug_enabled() -> None:
     assert "Validation error details:" in rendered2
     assert "- summary: Field required" in rendered2
 
+
+def test_cli_progress_reporter_recovery_and_synthesis_fallback_warnings() -> None:
+    from erb.progress import (
+        AgentRecoveryStarted,
+        CLIProgressReporter,
+        ReviewCompleted,
+        SynthesisCompleted,
+    )
+
+    output_stream = io.StringIO()
+    reporter = CLIProgressReporter(console=Console(file=output_stream, force_terminal=False))
+
+    reporter.on_event(AgentRecoveryStarted(agent_names=("scalability",)))
+    reporter.on_event(
+        SynthesisCompleted(duration=0.4, finding_count=4, used_deterministic_fallback=True)
+    )
+    reporter.on_event(
+        ReviewCompleted(
+            duration=12.5,
+            finding_count=4,
+            successful_agents=23,
+            failed_agents=0,
+            synthesis_fallback=True,
+            checkpoint_retained=True,
+        )
+    )
+
+    rendered = output_stream.getvalue()
+    assert "[recovery] retrying 1 failed agent(s) before synthesis: scalability" in rendered
+    assert "Synthesis completed (deterministic fallback)" in rendered
+    assert "Review completed with warnings" in rendered
+    assert "Agents completed: 23/23" in rendered
+    assert "Synthesis mode:   deterministic fallback (LLM failed)" in rendered
+
+

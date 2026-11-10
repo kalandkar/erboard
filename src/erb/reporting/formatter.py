@@ -389,6 +389,8 @@ class ReportFormatter:
 
         if getattr(report, "hiring_signals", None) is not None:
             payload["hiring_signals"] = report.hiring_signals.model_dump(mode="json")
+        if hasattr(report, "partial_metadata_dict"):
+            payload.update(report.partial_metadata_dict())
 
         return json.dumps(payload, indent=2, sort_keys=True)
 

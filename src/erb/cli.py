@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -974,6 +975,28 @@ def review(
     policy_result = evaluator.evaluate(final_report.findings, policy)
     final_report.policy = policy_result
 
+    raw_repo_path = str(
+        getattr(getattr(state, "execution", None), "repository_path", None)
+        or getattr(review_config, "repository", None)
+        or "."
+    )
+    review_target_arg = _format_cli_review_target(raw_repo_path)
+    recovery_command = f"erb review {review_target_arg}"
+    is_clean_completion = not final_report.incomplete_review
+    if final_report.incomplete_review:
+        final_report.recovery_command = recovery_command
+        try:
+            from erb.review.checkpoint import get_checkpoint_path
+
+            has_chk = get_checkpoint_path(proj_name).is_file()
+        except Exception:
+            has_chk = False
+        final_report.checkpoint_retained = bool(
+            has_chk
+            or final_report.checkpoint_retained
+            or bool(getattr(state, "agent_results", None))
+        )
+
     # 1. Per-project report persistence in ~/.erb/reports/<project-name>/
     report_dir: Path | None = None
     try:
@@ -984,10 +1007,11 @@ def review(
             review_config=review_config,
             refresh_ui=review_config.refresh_ui,
         )
-        # Checkpoint is only deleted after synthesis and report persistence succeed
-        from erb.review.checkpoint import delete_checkpoint
+        # Checkpoint is only deleted when all agents and primary synthesis succeed cleanly
+        if is_clean_completion:
+            from erb.review.checkpoint import delete_checkpoint
 
-        delete_checkpoint(proj_name)
+            delete_checkpoint(proj_name)
     except (OSError, PermissionError):
         pass
     except Exception as exc:
@@ -1032,6 +1056,9 @@ def review(
             if is_interactive:
                 should_serve = True
 
+    if final_report.incomplete_review:
+        _emit_partial_review_warnings(final_report, state, recovery_command=recovery_command)
+
     if should_serve and report_dir is not None and report_dir.is_dir():
         from erb.reporting.server import run_dashboard_server
 
@@ -1039,6 +1066,79 @@ def review(
 
     if not policy_result.passed:
         raise typer.Exit(code=1)
+
+
+def _format_cli_review_target(repo_path: str) -> str:
+    """Return a concise shell-safe repository argument ('.' when matching cwd)."""
+    try:
+        if Path(repo_path).resolve() == Path.cwd().resolve():
+            return "."
+    except OSError:
+        pass
+    return shlex.quote(repo_path)
+
+
+def _emit_partial_review_warnings(
+    report: FinalReviewReport,
+    state: Any,
+    *,
+    recovery_command: str,
+) -> None:
+    """Print actionable stderr hints when checkpoint is retained for partial completion."""
+    from erb.review.execution import AgentExecutionStatus
+
+    execution_agents = getattr(getattr(state, "execution", None), "agents", None) or []
+    if execution_agents:
+        completed_count = sum(
+            1
+            for a in execution_agents
+            if getattr(a, "status", None) == AgentExecutionStatus.COMPLETED
+        )
+        total_count = len(execution_agents)
+    elif report.agent_executions:
+        completed_count = sum(
+            1 for ae in report.agent_executions if ae.status in ("clean", "findings", "completed")
+        )
+        total_count = len(report.agent_executions)
+    else:
+        completed_count = len(getattr(state, "agent_results", None) or {})
+        total_count = completed_count + len(report.failed_agent_names)
+
+    err_console = Console(stderr=True)
+    err_console.print()
+
+    if report.failed_agent_names:
+        failed_names = ", ".join(report.failed_agent_names)
+        hint_line = (
+            f"⚠ Checkpoint retained ({completed_count}/{total_count} agents saved). "
+            f"Re-run '{recovery_command}' to retry only the failed agent(s) ({failed_names}) "
+            "and re-synthesize, or pass '--fresh' to start over."
+        )
+    else:
+        hint_line = (
+            f"⚠ Checkpoint retained (all {total_count} agents saved, but synthesis LLM failed). "
+            f"Re-run '{recovery_command}' to retry LLM synthesis in 0s without re-running "
+            "specialist agents, or pass '--fresh' to start over."
+        )
+
+    issue_parts: list[str] = []
+    if report.failed_agent_names:
+        count_f = len(report.failed_agent_names)
+        noun = "agent" if count_f == 1 else "agents"
+        issue_parts.append(f"{count_f} failed {noun}: {', '.join(report.failed_agent_names)}")
+    if report.synthesis_fallback:
+        issue_parts.append("synthesis used deterministic fallback")
+
+    banner_line = (
+        f"⚠ Incomplete review ({'; '.join(issue_parts)}). "
+        f"Checkpoint retained — run '{recovery_command}' again to retry only "
+        "the failed steps, or '--fresh' to start over."
+    )
+
+    err_console.print(hint_line, style="yellow", markup=False, highlight=False, soft_wrap=True)
+    err_console.print(
+        banner_line, style="bold yellow", markup=False, highlight=False, soft_wrap=True
+    )
 
 
 def _dir_has_reports(d: Path) -> bool:

@@ -374,3 +374,92 @@ def test_adaptive_rate_pacer_zero_wait_when_within_headroom() -> None:
     # Chunk 2: 90,000 tokens. Total = 180,000 <= 230,000 threshold.
     wait = pacer.calculate_wait(estimated_input_tokens=90_000, now=20.0)
     assert wait == 0.0
+
+
+def test_is_overload_error_distinguishes_503_from_429_and_connection_error() -> None:
+    from erb.llm.errors import LLMProviderError
+    from erb.llm.retry import is_overload_error
+
+    class FakeServerError(Exception):
+        def __init__(self, message: str, *, code: int | None = None, status: str | None = None):
+            super().__init__(message)
+            self.code = code
+            self.status = status
+
+    assert is_overload_error(
+        FakeServerError(
+            "503 UNAVAILABLE. This model is currently experiencing high demand.",
+            code=503,
+        )
+    )
+    assert is_overload_error(FakeServerError("temporarily overloaded", status="UNAVAILABLE"))
+
+    cause = FakeServerError("503 UNAVAILABLE", code=503)
+    wrapped = LLMProviderError("Gemini request failed: high demand")
+    wrapped.__cause__ = cause
+    assert is_overload_error(wrapped)
+
+    assert not is_overload_error(ConnectionError("socket hang up"))
+    assert not is_overload_error(FakeServerError("429 RESOURCE_EXHAUSTED", code=429))
+
+
+def test_retry_overload_503_uses_capacity_backoff_and_at_least_3_retries() -> None:
+    class FakeServerError(Exception):
+        def __init__(self, message: str, *, code: int = 503):
+            super().__init__(message)
+            self.code = code
+
+    attempts = 0
+    sleeps: list[float] = []
+    debug_lines: list[str] = []
+
+    def flaky() -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 3:
+            raise FakeServerError(
+                "503 UNAVAILABLE. This model is currently experiencing high demand."
+            )
+        return "healed"
+
+    result = execute_with_retry(
+        flaky,
+        max_retries=1,
+        agent_name="scalability",
+        debug=True,
+        debug_sink=debug_lines.append,
+        clock=lambda: 0.0,
+        sleeper=sleeps.append,
+    )
+
+    assert result == "healed"
+    assert attempts == 4
+    assert sleeps == [15.0, 30.0, 60.0]
+    assert any("retrying in 15s" in line for line in debug_lines)
+    assert any("retrying in 30s" in line for line in debug_lines)
+    assert any("retrying in 60s" in line for line in debug_lines)
+    assert any("attempt 4 succeeded" in line for line in debug_lines)
+
+
+def test_retry_overload_503_exhausts_after_3_retries_with_respect_for_fast_override() -> None:
+    sleeps: list[float] = []
+    attempts = 0
+
+    def always_503() -> str:
+        nonlocal attempts
+        attempts += 1
+        raise RuntimeError("503 UNAVAILABLE: overloaded")
+
+    with pytest.raises(RuntimeError, match="503 UNAVAILABLE"):
+        execute_with_retry(
+            always_503,
+            max_retries=2,
+            overload_base_delay=0.01,
+            max_delay=0.05,
+            clock=lambda: 0.0,
+            sleeper=sleeps.append,
+        )
+
+    assert attempts == 4
+    assert sleeps == [0.01, 0.02, 0.04]
+

@@ -1214,6 +1214,8 @@ def persist_html_dashboard(
             report_payload["repository_overview"] = ov_dict
         if getattr(report, "hiring_signals", None) is not None:
             report_payload["hiring_signals"] = report.hiring_signals.model_dump(mode="json")
+        if hasattr(report, "partial_metadata_dict"):
+            report_payload.update(report.partial_metadata_dict())
 
         # Write current report JSON
         serialized_json = json.dumps(report_payload, indent=2) + "\n"
