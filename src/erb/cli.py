@@ -39,6 +39,11 @@ from erb.completion import (
 )
 from erb.evidence.selector import EvidenceSelector
 from erb.llm.config import LLMProviderName
+from erb.llm.errors import (
+    AuthCircuitBreakerError,
+    LLMConfigurationError,
+    VertexConfigurationError,
+)
 from erb.llm.factory import create_llm_provider
 from erb.policy import (
     FailureThreshold,
@@ -143,7 +148,11 @@ def main(
         )
 
     selected_provider = None
-    if vertex_ai:
+    if vertex_ai and gemini:
+        err_console = Console(stderr=True)
+        err_console.print("Note: --gemini and --vertex-ai both given; using Vertex AI.")
+        selected_provider = LLMProviderName.VERTEX_AI
+    elif vertex_ai:
         selected_provider = LLMProviderName.VERTEX_AI
     elif gemini:
         selected_provider = LLMProviderName.GEMINI
@@ -153,6 +162,8 @@ def main(
         selected_provider = LLMProviderName.OLLAMA
 
     ctx.ensure_object(dict)
+    if vertex_ai and gemini:
+        ctx.obj["_gemini_vertex_note_printed"] = True
     ctx.obj["provider"] = selected_provider
     ctx.obj["model"] = model
     ctx.obj["format"] = format
@@ -742,8 +753,15 @@ def review(
             "Choose only one of --gemini, --openrouter, or --ollama.",
         )
 
+    root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
     cmd_provider = None
-    if vertex_ai:
+    if vertex_ai and gemini:
+        if not root_state.get("_gemini_vertex_note_printed"):
+            err_console = Console(stderr=True)
+            err_console.print("Note: --gemini and --vertex-ai both given; using Vertex AI.")
+            root_state["_gemini_vertex_note_printed"] = True
+        cmd_provider = LLMProviderName.VERTEX_AI
+    elif vertex_ai:
         cmd_provider = LLMProviderName.VERTEX_AI
     elif gemini:
         cmd_provider = LLMProviderName.GEMINI
@@ -751,8 +769,6 @@ def review(
         cmd_provider = LLMProviderName.OPENROUTER
     elif ollama:
         cmd_provider = LLMProviderName.OLLAMA
-
-    root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
     selected_provider = cmd_provider if cmd_provider else root_state.get("provider")
     selected_model = model or root_state.get("model")
     selected_debug = debug or bool(root_state.get("debug", False))
@@ -793,19 +809,38 @@ def review(
         )
 
         config = review_config.build_llm_config()
-        if (
-            (
-                config.provider in (LLMProviderName.GEMINI, LLMProviderName.OPENROUTER)
-                or (
-                    config.provider == LLMProviderName.VERTEX_AI
-                    and not config.vertex_project
-                    and not os.getenv("ERB_VERTEX_PROJECT")
-                    and not os.getenv("GOOGLE_CLOUD_PROJECT")
-                )
+        if config.provider == LLMProviderName.VERTEX_AI:
+            from erb.llm.vertex_diagnostics import (
+                format_vertex_unconfigured_panel,
+                resolve_vertex_auth,
             )
+
+            v_state = resolve_vertex_auth(config)
+            if v_state.mode == "none":
+                is_interactive = (
+                    sys.stdin.isatty()
+                    and sys.stdout.isatty()
+                    and "CI" not in os.environ
+                    and "PYTEST_CURRENT_TEST" not in os.environ
+                )
+                if is_interactive:
+                    from erb.llm.settings import prompt_and_save_api_key
+
+                    config = prompt_and_save_api_key(config)
+                    v_state = resolve_vertex_auth(config)
+
+                if v_state.mode == "none":
+                    msg = format_vertex_unconfigured_panel(
+                        v_state,
+                        target_repo=str(review_config.repository),
+                    )
+                    raise VertexConfigurationError(msg)
+        elif (
+            config.provider in (LLMProviderName.GEMINI, LLMProviderName.OPENROUTER)
             and not config.api_key
             and sys.stdin.isatty()
             and sys.stdout.isatty()
+            and "CI" not in os.environ
             and "PYTEST_CURRENT_TEST" not in os.environ
         ):
             from erb.llm.settings import prompt_and_save_api_key
@@ -901,6 +936,24 @@ def review(
         raise typer.Exit(code=130) from None
     except (typer.Exit, typer.BadParameter):
         raise
+    except AuthCircuitBreakerError:
+        raise typer.Exit(code=2) from None
+    except VertexConfigurationError as exc:
+        err_console = Console(stderr=True)
+        from rich.panel import Panel
+
+        err_console.print(
+            Panel(
+                str(exc),
+                title="[bold red]Vertex AI Configuration Error[/bold red]",
+                border_style="red",
+            )
+        )
+        raise typer.Exit(code=2) from None
+    except LLMConfigurationError as exc:
+        err_console = Console(stderr=True)
+        err_console.print(f"Error: {exc}")
+        raise typer.Exit(code=2) from None
     except ValueError as exc:
         err_console = Console(stderr=True)
         err_console.print(f"Error: {exc}")
@@ -1157,6 +1210,16 @@ def _run_hiring_signals_workflow(
                     t.value if hasattr(t, "value") else str(t) for t in app_ctx.project_types
                 ]
 
+        from erb.llm.vertex_diagnostics import format_auth_line
+
+        auth_line = format_auth_line(
+            str(config.provider),
+            config=config,
+            vertex_project=getattr(provider_instance, "project", None),
+            vertex_location=getattr(provider_instance, "location", None),
+            api_key=getattr(provider_instance, "api_key", None),
+        )
+
         progress_reporter.on_event(
             ReviewStarted(
                 repository_name=repo_name,
@@ -1166,6 +1229,7 @@ def _run_hiring_signals_workflow(
                 model=config.model,
                 total_agents=1,
                 project_types=detected_types or None,
+                auth_line=auth_line,
             )
         )
         progress_reporter.on_event(RepositoryAnalysisCompleted(duration=analysis_duration))

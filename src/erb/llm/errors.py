@@ -6,8 +6,21 @@ class LLMConfigurationError(LLMError, ValueError):
     """Raised when LLM configuration is invalid."""
 
 
+class VertexConfigurationError(LLMConfigurationError):
+    """Raised when Vertex AI configuration is invalid or missing."""
+
+
 class LLMProviderError(LLMError):
     """Raised when an LLM provider fails."""
+
+
+class AuthCircuitBreakerError(LLMError):
+    """Raised when the circuit breaker trips on non-retryable auth/config errors."""
+
+    def __init__(self, message: str, explanation: object = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.explanation = explanation
 
 
 class LLMResponseError(LLMError):

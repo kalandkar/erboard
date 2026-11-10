@@ -21,6 +21,22 @@ if TYPE_CHECKING:
     from erb.llm.config import LLMConfig
 
 _LOADED_FROM_GLOBAL_ENV: dict[str, str] = {}
+_ENV_SOURCES: dict[str, str] = {}
+_ENV_VALUES: dict[str, str] = {}
+
+
+def get_env_source(key: str) -> str | None:
+    """Return the source description of an environment variable.
+
+    Returns '~/.erb/.env' if loaded from global config, '<repo>/.env' if loaded
+    from a repository-level .env file, the env var name itself if set via process
+    environment, or None if not present in os.environ.
+    """
+    if key not in os.environ:
+        return None
+    if key in _ENV_SOURCES and os.environ.get(key) == _ENV_VALUES.get(key):
+        return _ENV_SOURCES[key]
+    return key
 
 
 def get_erb_home() -> Path:
@@ -111,7 +127,7 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
     3. Global ~/.erb/.env:
        Fallback defaults across all runs.
     """
-    global _LOADED_FROM_GLOBAL_ENV
+    global _LOADED_FROM_GLOBAL_ENV, _ENV_SOURCES, _ENV_VALUES
 
     # 1. Global ~/.erb/.env
     global_env_path = get_global_env_path()
@@ -122,6 +138,8 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
                 if val is not None and key not in os.environ:
                     os.environ[key] = val
                     _LOADED_FROM_GLOBAL_ENV[key] = val
+                    _ENV_SOURCES[key] = "~/.erb/.env"
+                    _ENV_VALUES[key] = val
         except Exception:
             pass
 
@@ -139,20 +157,27 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
         except Exception:
             pass
 
-        repo_values: dict[str, str] = {}
+        repo_values: dict[str, tuple[str, str]] = {}
         for candidate in candidates:
             if candidate.is_file():
                 try:
                     for k, v in dotenv_values(candidate).items():
                         if v is not None and k not in repo_values:
-                            repo_values[k] = v
+                            source_label = (
+                                "<repo>/.erb/.env"
+                                if candidate.name == ".env" and candidate.parent.name == ".erb"
+                                else "<repo>/.env"
+                            )
+                            repo_values[k] = (v, source_label)
                 except Exception:
                     pass
 
-        for key, val in repo_values.items():
+        for key, (val, src_label) in repo_values.items():
             if key not in os.environ or os.environ.get(key) == _LOADED_FROM_GLOBAL_ENV.get(key):
                 os.environ[key] = val
                 _LOADED_FROM_GLOBAL_ENV.pop(key, None)
+                _ENV_SOURCES[key] = src_label
+                _ENV_VALUES[key] = val
 
 
 def save_global_env_vars(mapping: dict[str, str]) -> Path:
@@ -199,28 +224,52 @@ def save_global_env_vars(mapping: dict[str, str]) -> Path:
     for k, v in mapping.items():
         os.environ[k] = v
         _LOADED_FROM_GLOBAL_ENV[k] = v
+        _ENV_SOURCES[k] = "~/.erb/.env"
+        _ENV_VALUES[k] = v
 
     return env_path
 
 
 def prompt_and_save_api_key(config: LLMConfig) -> LLMConfig:
     """Interactively prompt for a missing API key and persist it to ~/.erb/.env."""
+    import sys
+
+    is_interactive = (
+        sys.stdin.isatty()
+        and sys.stdout.isatty()
+        and "CI" not in os.environ
+        and "PYTEST_CURRENT_TEST" not in os.environ
+    )
+    if not is_interactive:
+        return config
+
     import typer
     from rich.console import Console
+    from rich.panel import Panel
 
-    console = Console()
+    console = Console(stderr=True)
     provider_name = str(config.provider).lower()
 
     if provider_name == LLMProviderName.GEMINI:
         key_name = "ERB_GEMINI_API_KEY"
         prompt_text = "Enter Google Gemini API key (from https://aistudio.google.com)"
     elif provider_name in (LLMProviderName.VERTEX_AI, "vertex-ai", "vertex", "vertexai"):
-        if (
-            getattr(config, "vertex_project", None)
-            or os.getenv("ERB_VERTEX_PROJECT")
-            or os.getenv("GOOGLE_CLOUD_PROJECT")
-        ):
+        from erb.llm.vertex_diagnostics import (
+            format_vertex_unconfigured_panel,
+            resolve_vertex_auth,
+        )
+
+        auth_state = resolve_vertex_auth(config)
+        if auth_state.mode != "none":
             return config
+
+        console.print(
+            Panel(
+                format_vertex_unconfigured_panel(auth_state),
+                title="[bold red]Vertex AI Configuration Required[/bold red]",
+                border_style="red",
+            )
+        )
         key_name = "ERB_VERTEX_API_KEY"
         prompt_text = "Enter Vertex AI API key"
     elif provider_name == LLMProviderName.OPENROUTER:
@@ -251,11 +300,7 @@ def get_provider_api_key(
         return os.getenv("ERB_GEMINI_API_KEY")
 
     if provider == LLMProviderName.VERTEX_AI:
-        return os.getenv("ERB_VERTEX_API_KEY") or (
-            os.getenv("ERB_GEMINI_API_KEY")
-            if not (os.getenv("ERB_VERTEX_PROJECT") or os.getenv("GOOGLE_CLOUD_PROJECT"))
-            else None
-        )
+        return os.getenv("ERB_VERTEX_API_KEY")
 
     if provider == LLMProviderName.OPENROUTER:
         return os.getenv("ERB_OPENROUTER_API_KEY")

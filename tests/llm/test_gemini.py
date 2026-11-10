@@ -307,17 +307,15 @@ def test_gemini_vertex_express_mode_initialization() -> None:
         assert kwargs.get("location") is None
 
 
-def test_gemini_smart_key_detection_enables_vertex() -> None:
-    from unittest.mock import patch
-
-    with patch("google.genai.Client") as mock_client_cls:
-        provider = GeminiProvider(
+def test_gemini_rejects_vertex_express_key() -> None:
+    with pytest.raises(
+        LLMConfigurationError,
+        match="This looks like a Vertex AI Express key",
+    ):
+        GeminiProvider(
             api_key="AQ.auto-detect-vertex",
             model="gemini-3.5-flash-lite",
         )
-        assert provider.vertexai is True
-        mock_client_cls.assert_called_once()
-        assert mock_client_cls.call_args.kwargs.get("vertexai") is True
 
 
 def test_gemini_vertex_missing_both_project_and_key_raises(

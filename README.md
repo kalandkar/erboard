@@ -394,7 +394,7 @@ erb review .
 - **Authentication**: Dual Auth Modes (IAM / ADC Mode A or Express API Key Mode B)
 
 ```bash
-# Mode A: Enterprise ADC / IAM (Recommended - Zero Data Retention & Regional Residency)
+# Mode A: Enterprise ADC / IAM (Project Mode with IAM / ADC Credentials)
 gcloud auth application-default login
 erb review . --vertex-ai --vertex-project "your-gcp-project-id" --vertex-location global
 
@@ -406,7 +406,7 @@ erb review . --vertex-ai
 # Mode B: Vertex AI Express Mode (API Key without GCP Project ID)
 ERB_VERTEX_API_KEY="AQ..." erb review . --vertex-ai
 
-# Upgrading Gemini Mode: Passing --gemini with --vertex-ai seamlessly upgrades to Vertex AI:
+# Flag precedence: When both --gemini and --vertex-ai are supplied, Vertex AI takes precedence:
 erb review . --gemini --vertex-ai --vertex-project "your-gcp-project-id"
 ```
 
@@ -417,8 +417,33 @@ erb review . --gemini --vertex-ai --vertex-project "your-gcp-project-id"
 > Supplying both an API key and a project ID simultaneously will raise an SDK configuration conflict.
 
 > [!TIP]
-> - **Smart Key Auto-Detection**: If you pass an API key starting with `AQ.` (the Vertex AI Express token prefix) while running `--gemini`, ERB automatically upgrades the connection to Vertex AI Express mode.
+> - **Vertex AI Express Key Detection**: If you provide an API key starting with `AQ.` (the Vertex Express prefix) while running `--gemini`, ERB rejects it with a configuration error and instructs you to use `--vertex-ai` instead of silently auto-upgrading.
 > - **Terminal Autocomplete**: Press `<Tab>` or `<Space>` on `--vertex-location` to dynamically search and select from all 23 global regions loaded from `~/.erb/vertex_locations.json`.
+
+##### Configuring Zero Data Retention (ZDR) on Vertex AI
+
+> [!NOTE]
+> Google Cloud terms and product features change over time. The official Google Cloud documentation on [Vertex AI Data Governance and Zero Data Retention](https://cloud.google.com/vertex-ai/generative-ai/docs/data-governance) is authoritative. ERB cannot verify or configure these settings on your behalf.
+
+By default, Google Cloud does not use customer data to train foundation models under Google Cloud Customer Data Protection terms. However, achieving complete **Zero Data Retention (ZDR)** is a **project-level configuration** that you must perform in Google Cloud:
+
+1. **Use Mode A (project + ADC), a billed project, and an explicit region**: Express keys (`AQ.`) and free tiers make no ZDR claim. Data residency guarantees apply only when you select an explicit regional location (e.g., `us`, `europe-west1`), rather than `global`.
+2. **Disable in-memory caching**: Gemini caches inputs and outputs in memory for up to ~24 hours by default. Disable this project-wide using Google Cloud's `cacheConfig` API:
+```bash
+PROJECT_ID="your-gcp-project-id"
+curl -X PATCH \
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  -H "Content-Type: application/json" \
+  "https://us-central1-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/cacheConfig" \
+  -d "{\"name\": \"projects/${PROJECT_ID}/cacheConfig\", \"disableCache\": true}"
+
+# verify
+curl -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  "https://us-central1-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/cacheConfig"
+```
+3. **Request the abuse-monitoring (prompt logging) exemption**: Google retains prompts temporarily for abuse monitoring by default. Contact your Google Cloud account team or submit an abuse monitoring exemption request. This generally requires an eligible invoiced billing account. Until granted, prompts may be retained for abuse monitoring.
+4. **Avoid features that store data**: Do not enable grounding with Google Search, explicit context caching, Live API session resumption, model tuning/datasets, or Cloud Logging request-response payload logging on your Vertex endpoints. ERB does not enable these features; ensure they remain disabled project-wide.
+5. **Verify and document**: Check and document your project settings (`cacheConfig` output, logging exclusions, explicit region) for compliance auditing. ERB cannot inspect or enforce project-level GCP policies.
 
 #### 3. OpenRouter (`--openrouter`)
 - **Default Model**: `cohere/north-mini-code:free`
@@ -493,7 +518,7 @@ erb review ./candidate-submission --ollama --model "qwen3.5:9b" \
 | Rank | Provider & Mode | Data Retention & Training Policy | Recommendation for Private Repos |
 | :--- | :--- | :--- | :--- |
 | **1 (Strictest Local)** | **Local Ollama** (`--ollama`, e.g., `qwen3.5:9b`) | **100% Local / Offline.** Zero code or metadata ever leaves your machine. | **Best for strict private, proprietary, or air-gapped repos.** |
-| **1 (Premier Enterprise Cloud)** | **Google Cloud Vertex AI** (`--vertex-ai`) | **Enterprise Zero Data Retention (ZDR) & Data Residency.** Prompts and generated code are **never** logged, retained, or used to train Google models under Google Cloud Customer Data Protection terms. Supports explicit regional data residency boundaries (`global`, `us`, `eu`, `asia-south1`, etc.) and enterprise IAM/ADC credentials. | **Premier choice for enterprise, proprietary, and compliance-sensitive private repos.** |
+| **1 (Premier Enterprise Cloud)** | **Google Cloud Vertex AI** (`--vertex-ai`) | **Enterprise Customer Data Protection & Optional ZDR.** Under Google Cloud terms, customer prompts and outputs are not used for model training. Zero Data Retention (ZDR) requires explicit project-level configuration (disable caching, abuse monitoring exemption, no payload logging; see [Configuring Zero Data Retention on Vertex AI](#configuring-zero-data-retention-zdr-on-vertex-ai)). Data residency boundaries apply to explicit regional locations (`us`, `europe-west1`, etc.), not `global`. Express keys (`AQ.`) make no ZDR claim. | **Premier choice for enterprise and private repos when configured for ZDR.** |
 | **2** | **Ollama Cloud** (`--ollama --model gemma4:31b-cloud`) | Proxied via local Ollama to Ollama Cloud; per Ollama's policy, code is not stored, logged, or used for model training. | **Recommended** when you want large cloud model capability without training/retention. |
 | **3** | **Google Gemini (Paid / Billing-Enabled Tier)** (`--gemini`) | Prompts/code are **not** used to train Google models under Paid API terms; abuse-monitoring logs are retained temporarily (configurable in Google Cloud/AI Studio). | **Safe for private repos** when using a billing-enabled project API key. |
 | **4** | **OpenRouter (Paid Models with ZDR Enabled)** (`--openrouter`) | Depends on upstream provider; enable **Zero Data Retention (ZDR)** and disable prompt logging in `openrouter.ai/settings/privacy`. | **Safe for private repos only with Paid ZDR endpoints enabled.** |
@@ -1015,7 +1040,7 @@ ERB is configured via CLI arguments and environment variables (loaded automatica
 | Variable | Description | Default |
 | :--- | :--- | :--- |
 | `ERB_GEMINI_API_KEY` | API key for Google Gemini inference. | *None* |
-| `ERB_GEMINI_MODEL` | Model override for Google Gemini. | `gemini-3.1-flash-lite` |
+| `ERB_GEMINI_MODEL` | Model override for Google Gemini. | `gemini-3.5-flash-lite` |
 | `ERB_VERTEX_PROJECT` | Google Cloud project ID for Vertex AI (enables ADC/IAM mode). | *None* (or `GOOGLE_CLOUD_PROJECT`) |
 | `ERB_VERTEX_LOCATION` | Region / location for Vertex AI (configured in `~/.erb/vertex_locations.json`). | `global` (or `GOOGLE_CLOUD_LOCATION`) |
 | `ERB_VERTEX_API_KEY` | API key for Vertex AI Express Mode (alternative to ADC). | *None* |

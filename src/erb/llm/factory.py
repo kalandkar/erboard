@@ -34,29 +34,18 @@ def create_llm_provider(
         "vertexai",
         "vertex_ai",
     ):
-        project = (
-            config.vertex_project
-            or os.getenv("ERB_VERTEX_PROJECT")
-            or os.getenv("GOOGLE_CLOUD_PROJECT")
-        )
-        location = (
-            config.vertex_location
-            or os.getenv("ERB_VERTEX_LOCATION")
-            or os.getenv("GOOGLE_CLOUD_LOCATION")
-            or "global"
-        )
-        api_key = config.api_key or os.getenv("ERB_VERTEX_API_KEY")
-        if not project and not api_key:
-            api_key = os.getenv("ERB_GEMINI_API_KEY")
+        from erb.llm.errors import VertexConfigurationError
+        from erb.llm.vertex_diagnostics import resolve_vertex_auth
 
-        if not project and not api_key:
-            raise ValueError(
+        auth_state = resolve_vertex_auth(config)
+        if auth_state.mode == "none":
+            raise VertexConfigurationError(
                 "Vertex AI requires either a GCP project ID (ERB_VERTEX_PROJECT / "
                 "--vertex-project with ADC) or a Vertex AI API key (ERB_VERTEX_API_KEY). "
                 "Run 'erb setup --provider vertex-ai' to configure."
             )
 
-        if project:
+        if auth_state.mode == "adc_project":
             return GeminiProvider(
                 api_key=None,
                 model=config.model,
@@ -64,12 +53,12 @@ def create_llm_provider(
                 max_retries=config.max_retries,
                 debug=config.debug,
                 vertexai=True,
-                project=project,
-                location=location,
+                project=auth_state.project,
+                location=auth_state.location,
             )
 
         return GeminiProvider(
-            api_key=api_key,
+            api_key=config.api_key or os.getenv("ERB_VERTEX_API_KEY"),
             model=config.model,
             timeout=config.timeout,
             max_retries=config.max_retries,

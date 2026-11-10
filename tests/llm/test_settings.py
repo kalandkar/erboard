@@ -177,6 +177,7 @@ def test_prompt_and_save_api_key(
     tmp_path: pytest.TempPathFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import sys
     from pathlib import Path
     from unittest.mock import patch
 
@@ -185,6 +186,10 @@ def test_prompt_and_save_api_key(
 
     erb_home = Path(str(tmp_path))
     monkeypatch.setenv("ERB_HOME", str(erb_home))
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
 
     config = LLMConfig(provider=LLMProviderName.GEMINI, model="gemini-test")
     assert config.api_key is None
@@ -196,3 +201,16 @@ def test_prompt_and_save_api_key(
     env_path = get_global_env_path()
     assert env_path.is_file()
     assert "ERB_GEMINI_API_KEY=user-entered-gemini-key" in env_path.read_text(encoding="utf-8")
+
+
+def test_no_prompt_under_ci_or_non_tty(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import patch
+
+    from erb.llm.config import LLMConfig, LLMProviderName
+    from erb.llm.settings import prompt_and_save_api_key
+
+    config = LLMConfig(provider=LLMProviderName.GEMINI, model="gemini-test")
+    with patch("typer.prompt") as mock_prompt:
+        res = prompt_and_save_api_key(config)
+        assert res.api_key is None
+        mock_prompt.assert_not_called()

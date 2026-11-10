@@ -38,8 +38,10 @@ from erb.llm.structured import parse_structured_output
 T = TypeVar("T", bound=BaseModel)
 
 
-def _format_gemini_error(exc: Exception) -> str:
+def _format_gemini_error(exc: Exception, is_vertex: bool = False) -> str:
     msg = str(exc)
+    if is_vertex:
+        return msg
     err_text = msg.upper()
     if (
         "API_KEY_SERVICE_BLOCKED" in err_text
@@ -98,55 +100,53 @@ class GeminiProvider(LLMProvider):
         chosen_model = model or kwargs.get("model", "")
         is_vertex = vertexai or kwargs.get("vertexai", False)
 
-        # Smart Key Detection: keys starting with "AQ." are Vertex AI Express mode tokens
         if not is_vertex and key and key.startswith("AQ."):
-            is_vertex = True
+            from erb.llm.vertex_diagnostics import mask_key
+
+            masked = mask_key(key)
+            raise LLMConfigurationError(
+                f"This looks like a Vertex AI Express key ({masked}), not a Google AI Studio key. "
+                "Re-run with --vertex-ai, or provide an AI Studio key for --gemini."
+            )
 
         if is_vertex:
-            # Mode A vs Mode B resolution
-            proj = (
-                project
-                or kwargs.get("project")
-                or os.getenv("ERB_VERTEX_PROJECT")
-            )
-            if (
-                not proj
-                and not key
-                and not os.getenv("ERB_VERTEX_API_KEY")
-                and os.getenv("GOOGLE_CLOUD_PROJECT")
-            ):
-                proj = os.getenv("GOOGLE_CLOUD_PROJECT")
+            from erb.llm.errors import VertexConfigurationError
+            from erb.llm.vertex_diagnostics import resolve_vertex_auth
 
-            if proj:
-                self.vertexai = True
-                self.project = proj
-                self.location = (
-                    location
-                    or kwargs.get("location")
-                    or os.getenv("ERB_VERTEX_LOCATION")
-                    or os.getenv("GOOGLE_CLOUD_LOCATION")
-                    or "global"
+            auth_state = resolve_vertex_auth(
+                vertex_project=project or kwargs.get("project"),
+                vertex_location=location or kwargs.get("location"),
+                api_key=key,
+            )
+            if auth_state.mode == "none":
+                raise VertexConfigurationError(
+                    "Vertex AI requires either a GCP project ID (ERB_VERTEX_PROJECT / "
+                    "--vertex-project with ADC) or a Vertex AI API key (ERB_VERTEX_API_KEY). "
+                    "Run 'erb setup --provider vertex-ai' to configure."
                 )
+
+            if auth_state.mode == "adc_project":
+                self.vertexai = True
+                self.project = auth_state.project
+                self.location = auth_state.location
                 self.api_key = None
             else:
-                key = (
-                    key
-                    or os.getenv("ERB_VERTEX_API_KEY")
-                    or os.getenv("ERB_GEMINI_API_KEY")
-                )
-                if not key:
-                    raise ValueError(
-                        "Vertex AI requires either a GCP project ID (ERB_VERTEX_PROJECT / "
-                        "--vertex-project with ADC) or a Vertex AI API key (ERB_VERTEX_API_KEY). "
-                        "Run 'erb setup --provider vertex-ai' to configure."
-                    )
                 self.vertexai = True
                 self.project = None
                 self.location = None
-                self.api_key = key
+                self.api_key = key or os.getenv("ERB_VERTEX_API_KEY")
         else:
             if not key:
                 raise LLMConfigurationError("ERB_GEMINI_API_KEY is required when using Gemini.")
+            if key.startswith("AQ."):
+                from erb.llm.vertex_diagnostics import mask_key
+
+                masked = mask_key(key)
+                raise LLMConfigurationError(
+                    f"This looks like a Vertex AI Express key ({masked}), "
+                    "not a Google AI Studio key. "
+                    "Re-run with --vertex-ai, or provide an AI Studio key for --gemini."
+                )
             self.vertexai = False
             self.project = None
             self.location = None
@@ -248,7 +248,9 @@ class GeminiProvider(LLMProvider):
                 debug_sink=self.debug_sink,
             )
         except Exception as exc:
-            raise LLMProviderError(f"Gemini request failed: {_format_gemini_error(exc)}") from exc
+            raise LLMProviderError(
+                f"Gemini request failed: {_format_gemini_error(exc, is_vertex=self.vertexai)}"
+            ) from exc
 
         self.last_usage = self._extract_usage(response)
 
@@ -375,7 +377,7 @@ class GeminiProvider(LLMProvider):
                         validation_error=exc if isinstance(exc, ValidationError) else None,
                     ) from exc
             except Exception as exc:
-                err_text = _format_gemini_error(exc)
+                err_text = _format_gemini_error(exc, is_vertex=self.vertexai)
                 raise LLMProviderError(f"Gemini request failed: {err_text}") from exc
 
         if last_error is not None:
@@ -410,7 +412,9 @@ class GeminiProvider(LLMProvider):
                 debug_sink=self.debug_sink,
             )
         except Exception as exc:
-            raise LLMProviderError(f"Gemini request failed: {_format_gemini_error(exc)}") from exc
+            raise LLMProviderError(
+                f"Gemini request failed: {_format_gemini_error(exc, is_vertex=self.vertexai)}"
+            ) from exc
 
     def _build_config(
         self,

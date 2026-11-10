@@ -215,6 +215,14 @@ class AgentRunner:
                 pass
 
         if self.progress is not None:
+            from erb.llm.vertex_diagnostics import format_auth_line
+
+            auth_line = format_auth_line(
+                self.provider,
+                vertex_project=getattr(self.llm, "project", None),
+                vertex_location=getattr(self.llm, "location", None),
+                api_key=getattr(self.llm, "api_key", None),
+            )
             self.progress.on_event(
                 ReviewStarted(
                     repository_name=repo_name,
@@ -223,6 +231,7 @@ class AgentRunner:
                     model=self.model,
                     total_agents=total_agents,
                     project_types=project_types,
+                    auth_line=auth_line,
                 )
             )
             self.progress.on_event(RepositoryAnalysisStarted())
@@ -394,6 +403,76 @@ class AgentRunner:
                         allowed_evidence_ids=allowed_evidence_ids,
                     )
                 except Exception as exc:
+                    from erb.llm.errors import AuthCircuitBreakerError
+                    from erb.llm.vertex_diagnostics import (
+                        explain_vertex_error,
+                        is_non_retryable_auth_error,
+                        resolve_vertex_auth,
+                    )
+
+                    if is_non_retryable_auth_error(exc):
+                        if self.progress is not None and hasattr(self.progress, "_stop_status"):
+                            self.progress._stop_status()
+
+                        agent_duration = self.clock.monotonic() - agent_started
+                        execution.status = AgentExecutionStatus.FAILED
+                        execution.error = str(exc)
+                        execution.completed_at = self.clock.now()
+                        execution.duration_ms = agent_duration * 1000
+
+                        for pending_idx in range(idx, len(ordered_agents)):
+                            pending_agent = ordered_agents[pending_idx]
+                            state.mark_skipped(pending_agent.name)
+                            pending_exec = AgentExecution(
+                                agent_name=pending_agent.name,
+                                status=AgentExecutionStatus.SKIPPED,
+                                completed_at=self.clock.now(),
+                                error="Cancelled due to authentication failure",
+                            )
+                            state.execution.agents.append(pending_exec)
+
+                        v_state = resolve_vertex_auth(
+                            vertex_project=getattr(self.llm, "project", None),
+                            vertex_location=getattr(self.llm, "location", None),
+                            api_key=getattr(self.llm, "api_key", None),
+                        )
+                        explanation = explain_vertex_error(exc, v_state)
+                        is_debug = bool(
+                            getattr(self.progress, "debug", False)
+                            or getattr(self.llm, "debug", False)
+                        )
+                        if explanation is not None:
+                            error_panel_text = explanation.render(
+                                state=v_state,
+                                debug=is_debug,
+                            )
+                        else:
+                            error_panel_text = (
+                                f"✗ Request failed with auth/configuration error: {exc}"
+                            )
+
+                        from rich.console import Console
+                        from rich.panel import Panel
+
+                        err_console = Console(stderr=True)
+                        err_console.print(
+                            Panel(
+                                error_panel_text,
+                                title="[bold red]Vertex AI Request Error[/bold red]",
+                                border_style="red",
+                            )
+                        )
+
+                        review_completed_at = self.clock.now()
+                        review_duration = (
+                            self.clock.monotonic() - review_started_monotonic
+                        ) * 1000
+                        state.execution.fail(review_completed_at, review_duration)
+
+                        raise AuthCircuitBreakerError(
+                            error_panel_text, explanation=explanation
+                        ) from exc
+
                     agent_duration = self.clock.monotonic() - agent_started
                     execution.status = AgentExecutionStatus.FAILED
                     execution.error = str(exc)

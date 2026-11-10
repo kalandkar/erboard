@@ -22,6 +22,7 @@ class ReviewStarted:
     total_agents: int
     project_types: list[str] | None = None
     mode: str | None = None
+    auth_line: str | None = None
 
 
 @dataclass(frozen=True)
@@ -257,6 +258,8 @@ class CLIProgressReporter:
                 self.console.print(f"Profile:    [cyan]{event.profile.upper()}[/cyan]")
             self.console.print(f"Provider:   [cyan]{event.provider.capitalize()}[/cyan]")
             self.console.print(f"Model:      [cyan]{event.model}[/cyan]")
+            if event.auth_line:
+                self.console.print(event.auth_line)
             self.console.print()
 
         elif isinstance(event, RepositoryAnalysisStarted):
