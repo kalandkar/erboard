@@ -2241,6 +2241,24 @@ html.dark .findings-count-subtitle {
   }
 }
 
+.explorer-toolbar-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.evidence-toggle-btn,
+#toggle-all-evidence-btn {
+  height: 40px;
+  padding: 0 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
 .view-switcher-wrapper {
   display: inline-flex;
   align-items: center;
@@ -2304,6 +2322,7 @@ html.dark .filter-reset-btn:hover {
   }
 
   .view-switcher-wrapper,
+  .explorer-toolbar-controls,
   .explorer-view-controls {
     width: 100% !important;
     max-width: 100% !important;
@@ -5631,10 +5650,15 @@ html.dark .pdf-item-sub {
   .theme-toggle-btn,
   #theme-toggle,
   .collapse-toggle-btn,
+  #toggle-all-evidence-btn,
+  .evidence-toggle-btn,
   .findings-toolbar,
   .findings-toolbar-row1,
   .findings-toolbar-row2,
+  .filter-facets-row,
+  .filter-secondary-row,
   .findings-filter-bar,
+  .explorer-toolbar-controls,
   #view-mode-switcher,
   .view-switcher-label,
   .finding-actions,
@@ -5722,9 +5746,7 @@ html.dark .pdf-item-sub {
   .section-header,
   .section-title-row,
   .findings-explorer-header,
-  .evidence-header,
-  .evidence-section-header,
-  summary {
+  .evidence-section-header {
     break-after: avoid !important;
     page-break-after: avoid !important;
     margin-top: 8px !important;
@@ -5941,10 +5963,10 @@ html.dark .pdf-item-sub {
     display: none !important;
   }
 
-  /* Include Agent Execution & Token Telemetry only when user selects Full Report + Telemetry */
-  body.print-include-telemetry #execution-telemetry-section,
-  body.print-include-telemetry #telemetry-panel-section,
-  body.print-include-telemetry .execution-telemetry-section {
+  /* Include Agent Execution & Token Telemetry only when user selects Full Report + Telemetry and section is expanded */
+  body.print-include-telemetry #execution-telemetry-section:not(.hidden):not([hidden]):not(.is-collapsed):not(.collapsed),
+  body.print-include-telemetry #telemetry-panel-section:not(.hidden):not([hidden]):not(.is-collapsed):not(.collapsed),
+  body.print-include-telemetry .execution-telemetry-section:not(.hidden):not([hidden]):not(.is-collapsed):not(.collapsed) {
     display: block !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
@@ -5953,13 +5975,23 @@ html.dark .pdf-item-sub {
     margin-bottom: 12pt !important;
   }
 
-  #telemetry-table-wrapper {
+  #telemetry-table-wrapper:not(.hidden):not([hidden]):not(.is-collapsed) {
     display: block !important;
     overflow: visible !important;
   }
 
-  .finding-card-details {
+  .finding-card-details:not(.hidden):not([hidden]):not(.is-collapsed) {
     display: block !important;
+  }
+
+  .finding-card.space-y-3 > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 6px !important;
+  }
+
+  .finding-impact-rec,
+  .impact-box,
+  .recommendation-box {
+    padding: 6px 8px !important;
   }
 
   .badge,
@@ -5994,17 +6026,18 @@ html.dark .pdf-item-sub {
     border-bottom: 2px solid #0f172a !important;
   }
 
-  /* Evidence Section and Code Excerpt Formatting */
-  .evidence-header {
-    break-after: avoid !important;
-    page-break-after: avoid !important;
-    margin-bottom: 4px !important;
+  /* Evidence Section and WYSIWYG <details> / Code Excerpt Formatting */
+  .evidence-item-card {
+    padding: 6px 8px !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 6px !important;
+    background: #ffffff !important;
   }
 
   .evidence-location-badge {
     display: inline-flex !important;
     border: 1px solid #cbd5e1 !important;
-    background: #f8fafc !important;
+    background: #ffffff !important;
     color: #0f172a !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
@@ -6012,13 +6045,70 @@ html.dark .pdf-item-sub {
 
   .evidence-excerpt-details {
     display: block !important;
-    border: 1px solid #cbd5e1 !important;
-    margin: 0 !important;
+    border: none !important;
+    margin: 4px 0 0 0 !important;
     padding: 0 !important;
   }
 
-  .evidence-excerpt-details summary {
+  /* Keep unexpanded <details> bodies hidden in PDF export, matching the live UI */
+  details:not([open]) > *:not(summary) {
     display: none !important;
+  }
+
+  /* Style the <summary> file-path header cleanly whether collapsed or expanded */
+  details > summary,
+  .evidence-summary,
+  .evidence-header {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    padding: 6px 10px !important;
+    margin: 0 !important;
+    background: #f8fafc !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 6px !important;
+    color: #0f172a !important;
+    font-size: 8pt !important;
+    line-height: 1.35 !important;
+    list-style: none !important;
+  }
+
+  details > summary::-webkit-details-marker {
+    display: none !important;
+  }
+
+  .evidence-header {
+    justify-content: flex-start !important;
+    margin-bottom: 4px !important;
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
+  details[open] > summary,
+  details[open] > .evidence-summary {
+    border-bottom-left-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
+  /* Only when <details open> is expanded in the UI, render the code block */
+  details[open] > *:not(summary) {
+    display: block !important;
+  }
+
+  details[open] > .evidence-code-header,
+  .evidence-code-header {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  details[open] > .evidence-code-block {
+    border-top: none !important;
+    border-top-left-radius: 0 !important;
+    border-top-right-radius: 0 !important;
   }
 
   .evidence-code-block,
@@ -6046,6 +6136,11 @@ html.dark .pdf-item-sub {
 
   .evidence-code-block .line-content {
     color: #0f172a !important;
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+    overflow-wrap: anywhere !important;
+    overflow: visible !important;
+    min-width: 0 !important;
   }
 
   .evidence-code-block .code-line {
@@ -6272,6 +6367,38 @@ html.dark .pdf-item-sub {
 
   .partial-review-copy-btn {
     display: none !important;
+  }
+
+  /* Strictly preserve collapsed/hidden live UI state across Cards, By File, Table, By Contributor, and Telemetry */
+  [hidden],
+  .hidden,
+  .is-collapsed,
+  .finding-card.collapsed .finding-card-body,
+  .finding-card.collapsed .finding-card-details,
+  .file-group-body.hidden,
+  .file-group-card.collapsed .file-group-body,
+  .contributor-group-body.hidden,
+  .contributor-group-card.collapsed .contributor-group-body,
+  .findings-table tr.table-detail-row[hidden],
+  .findings-table tr.table-detail-row.hidden,
+  .findings-table tr.table-detail-row:not(.expanded):not(.is-expanded),
+  .findings-compact-table tr.table-detail-row[hidden],
+  .findings-compact-table tr.table-detail-row.hidden,
+  .findings-compact-table tr.table-detail-row:not(.expanded):not(.is-expanded) {
+    display: none !important;
+  }
+
+  .findings-table tr.table-detail-row.expanded:not(.hidden):not([hidden]),
+  .findings-compact-table tr.table-detail-row.expanded:not(.hidden):not([hidden]) {
+    display: table-row !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
+
+  .findings-table tr.table-summary-row,
+  .findings-compact-table tr.table-summary-row {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }
 

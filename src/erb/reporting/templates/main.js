@@ -190,13 +190,28 @@
   const deltaCountResolved = document.getElementById("delta-count-resolved");
 
   const viewModeSwitcher = document.getElementById("view-mode-switcher");
+  const toggleAllEvidenceBtn = document.getElementById("toggle-all-evidence-btn");
   const triageFilter = document.getElementById("triage-filter");
 
   let baselineReportData = null;
   let baselineReportFilename = "";
   let activeDeltaFilter = "ALL_ACTIVE";
   let activeViewMode = "card";
+  let allEvidenceExpanded = false;
   let resolvedFindings = [];
+
+  function updateToggleAllEvidenceBtnUI() {
+    if (!toggleAllEvidenceBtn) return;
+    toggleAllEvidenceBtn.setAttribute("aria-expanded", allEvidenceExpanded ? "true" : "false");
+    const iconSpan = toggleAllEvidenceBtn.querySelector(".collapse-toggle-icon");
+    const labelSpan = toggleAllEvidenceBtn.querySelector(".collapse-toggle-label");
+    if (iconSpan) {
+      iconSpan.textContent = allEvidenceExpanded ? "▴" : "▾";
+    }
+    if (labelSpan) {
+      labelSpan.textContent = allEvidenceExpanded ? "Collapse All Evidence" : "Expand All Evidence";
+    }
+  }
 
   const searchInput = document.getElementById("search-filter") || document.getElementById("search-input");
   const severityFilter = document.getElementById("severity-filter");
@@ -314,23 +329,18 @@
       exportPdfMenuBtn.disabled = true;
     }
 
-    // Apply exact print preparation state to the live DOM
-    if (includeTelemetry) {
-      document.body.classList.add("print-include-telemetry");
-      if (telemetryTableWrapper) {
-        telemetryTableWrapper.classList.remove("hidden");
-      }
-    } else {
-      document.body.classList.remove("print-include-telemetry");
-    }
-
-    // Ensure all finding cards and code evidence blocks are fully visible
-    document.querySelectorAll(".finding-card-details").forEach(el => {
-      el.classList.remove("hidden");
-    });
-    document.querySelectorAll(".evidence-excerpt-details").forEach(el => {
-      el.setAttribute("open", "");
-    });
+    // Preserve exact live UI state for telemetry section (collapsed or excluded -> hidden in PDF)
+    const isTelemetrySectionHidden = Boolean(
+      telemetryPanelSection &&
+      (telemetryPanelSection.classList.contains("hidden") || telemetryPanelSection.hasAttribute("hidden"))
+    );
+    const isTelemetryCollapsed = Boolean(
+      telemetryTableWrapper &&
+      (telemetryTableWrapper.classList.contains("hidden") ||
+        telemetryTableWrapper.classList.contains("is-collapsed") ||
+        telemetryTableWrapper.hasAttribute("hidden"))
+    );
+    const shouldIncludeTelemetry = Boolean(includeTelemetry) && !isTelemetrySectionHidden && !isTelemetryCollapsed;
 
     let downloadSuccess = false;
 
@@ -345,11 +355,125 @@
         cloneBody.setAttribute("data-theme", "light");
         cloneBody.classList.remove("dark");
         cloneBody.classList.add("light-print-mode");
+        if (shouldIncludeTelemetry) {
+          cloneBody.classList.add("print-include-telemetry");
+        } else {
+          cloneBody.classList.remove("print-include-telemetry");
+        }
       }
 
-      // Strip all script tags so static snapshot does not re-initialize JS
+      // Sync all <details> elements 1-to-1 with live DOM before stripping chrome
+      const liveDetails = document.querySelectorAll("details");
+      const cloneDetails = clone.querySelectorAll("details");
+      liveDetails.forEach((liveEl, idx) => {
+        const cloneEl = cloneDetails[idx];
+        if (!cloneEl) return;
+        if (liveEl.open) {
+          cloneEl.setAttribute("open", "");
+        } else {
+          cloneEl.removeAttribute("open");
+        }
+      });
+
+      // Sync Table view detail rows (tr.table-detail-row) 1-to-1 with live DOM
+      const liveDetailRows = document.querySelectorAll("tr.table-detail-row");
+      const cloneDetailRows = clone.querySelectorAll("tr.table-detail-row");
+      liveDetailRows.forEach((liveRow, idx) => {
+        const cloneRow = cloneDetailRows[idx];
+        if (!cloneRow) return;
+        const isExpanded =
+          liveRow.classList.contains("expanded") ||
+          (!liveRow.classList.contains("hidden") &&
+            !liveRow.hasAttribute("hidden") &&
+            liveRow.style.display !== "none");
+        if (isExpanded) {
+          cloneRow.classList.add("expanded");
+          cloneRow.classList.remove("hidden");
+          cloneRow.hidden = false;
+          cloneRow.removeAttribute("hidden");
+          cloneRow.style.display = "";
+        } else {
+          cloneRow.classList.remove("expanded");
+          cloneRow.classList.add("hidden");
+          cloneRow.setAttribute("hidden", "");
+          cloneRow.style.display = "none";
+        }
+      });
+
+      // Sync collapsible finding cards and group wrappers (Cards, By File, By Contributor)
+      const liveCards = document.querySelectorAll(".finding-card");
+      const cloneCards = clone.querySelectorAll(".finding-card");
+      liveCards.forEach((liveCard, idx) => {
+        const cloneCard = cloneCards[idx];
+        if (!cloneCard) return;
+        const isCardCollapsed = liveCard.classList.contains("collapsed");
+        cloneCard.classList.toggle("collapsed", isCardCollapsed);
+      });
+
+      [
+        ".finding-card-details",
+        ".file-group-body",
+        ".contributor-group-body",
+        "#telemetry-table-wrapper",
+      ].forEach((selector) => {
+        const liveEls = document.querySelectorAll(selector);
+        const cloneEls = clone.querySelectorAll(selector);
+        liveEls.forEach((liveEl, idx) => {
+          const cloneEl = cloneEls[idx];
+          if (!cloneEl) return;
+          const isCollapsed =
+            liveEl.classList.contains("hidden") ||
+            liveEl.classList.contains("is-collapsed") ||
+            liveEl.hasAttribute("hidden") ||
+            liveEl.style.display === "none";
+          if (isCollapsed) {
+            cloneEl.classList.add("hidden");
+            cloneEl.classList.add("is-collapsed");
+            cloneEl.setAttribute("hidden", "");
+            cloneEl.style.display = "none";
+          } else {
+            cloneEl.classList.remove("hidden");
+            cloneEl.classList.remove("is-collapsed");
+            cloneEl.hidden = false;
+            cloneEl.removeAttribute("hidden");
+            cloneEl.style.display = "";
+          }
+        });
+      });
+
+      [".file-group-card", ".contributor-group-card"].forEach((selector) => {
+        const liveGroups = document.querySelectorAll(selector);
+        const cloneGroups = clone.querySelectorAll(selector);
+        liveGroups.forEach((liveGroup, idx) => {
+          const cloneGroup = cloneGroups[idx];
+          if (!cloneGroup) return;
+          cloneGroup.classList.toggle("collapsed", liveGroup.classList.contains("collapsed"));
+          cloneGroup.classList.toggle("hidden", liveGroup.classList.contains("hidden"));
+        });
+      });
+
+      const liveTelemetrySec = document.getElementById("execution-telemetry-section") || document.getElementById("telemetry-panel-section");
+      const cloneTelemetrySec = clone.querySelector("#execution-telemetry-section") || clone.querySelector("#telemetry-panel-section");
+      if (liveTelemetrySec && cloneTelemetrySec) {
+        const secCollapsed =
+          liveTelemetrySec.classList.contains("is-collapsed") ||
+          liveTelemetrySec.classList.contains("hidden") ||
+          isTelemetryCollapsed;
+        cloneTelemetrySec.classList.toggle("is-collapsed", secCollapsed || !shouldIncludeTelemetry);
+        if (liveTelemetrySec.classList.contains("hidden")) {
+          cloneTelemetrySec.classList.add("hidden");
+        }
+      }
+
+      // Strip all script tags and non-print interactive chrome so static snapshot does not re-initialize JS
       clone.querySelectorAll("script").forEach(s => s.remove());
-      clone.querySelectorAll("header, .header-bar, .top-header, #report-controls-bar, .header-controls, #section-doc-modal, .doc-modal-backdrop, #status-message-modal, .status-modal-backdrop, #discipline-scorecard-section, .discipline-scorecard-section, .toast-notice").forEach(el => el.remove());
+      clone.querySelectorAll(
+        "header, .header-bar, .top-header, #report-controls-bar, .header-controls, " +
+        "#section-doc-modal, .doc-modal-backdrop, #status-message-modal, .status-modal-backdrop, " +
+        "#contributors-modal, .contributors-modal-backdrop, #discipline-scorecard-section, " +
+        ".discipline-scorecard-section, .findings-toolbar-row1, .findings-toolbar-row2, " +
+        ".filter-secondary-row, #toggle-all-evidence-btn, .toast-notice, footer"
+      ).forEach(el => el.remove());
 
       const htmlSnapshot = "<!DOCTYPE html>\n" + clone.outerHTML;
 
@@ -379,7 +503,6 @@
     }
 
     const cleanup = () => {
-      document.body.classList.remove("print-include-telemetry");
       if (exportPdfMenuBtn) {
         exportPdfMenuBtn.innerHTML = originalBtnHtml;
         exportPdfMenuBtn.disabled = false;
@@ -409,6 +532,7 @@
       }
       const wasDark = document.documentElement.classList.contains("dark");
       const prevTheme = document.documentElement.getAttribute("data-theme");
+      const prevIncludeTelemetry = document.body ? document.body.classList.contains("print-include-telemetry") : false;
       document.documentElement.classList.remove("dark");
       document.documentElement.setAttribute("data-theme", "light");
       document.documentElement.classList.add("light-print-mode");
@@ -416,6 +540,7 @@
         document.body.classList.remove("dark");
         document.body.setAttribute("data-theme", "light");
         document.body.classList.add("light-print-mode");
+        document.body.classList.toggle("print-include-telemetry", shouldIncludeTelemetry);
       }
       const previousTitle = document.title;
       document.title = exportTitle;
@@ -439,6 +564,7 @@
           if (prevTheme) document.body.setAttribute("data-theme", prevTheme);
           else document.body.removeAttribute("data-theme");
           document.body.classList.remove("light-print-mode");
+          document.body.classList.toggle("print-include-telemetry", prevIncludeTelemetry);
         }
         cleanup();
         window.removeEventListener("afterprint", printCleanup);
@@ -2792,6 +2918,10 @@
     } else {
       renderFindingsCards(filtered);
     }
+
+    // Default evidence <details> state on render is collapsed
+    allEvidenceExpanded = false;
+    updateToggleAllEvidenceBtnUI();
   }
 
   function getFindingPrimaryPath(finding) {
@@ -3440,8 +3570,13 @@
       });
       groupCard.appendChild(body);
 
+      header.setAttribute("aria-expanded", "true");
       header.addEventListener("click", () => {
         const isCollapsed = body.classList.toggle("hidden");
+        body.classList.toggle("is-collapsed", isCollapsed);
+        body.hidden = isCollapsed;
+        groupCard.classList.toggle("collapsed", isCollapsed);
+        header.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
         chevron.style.transform = isCollapsed ? "rotate(-90deg)" : "rotate(0deg)";
       });
 
@@ -3590,8 +3725,13 @@
       });
       groupCard.appendChild(body);
 
+      header.setAttribute("aria-expanded", "true");
       header.addEventListener("click", () => {
         const isCollapsed = body.classList.toggle("hidden");
+        body.classList.toggle("is-collapsed", isCollapsed);
+        body.hidden = isCollapsed;
+        groupCard.classList.toggle("collapsed", isCollapsed);
+        header.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
         chevron.style.transform = isCollapsed ? "rotate(-90deg)" : "rotate(0deg)";
       });
 
@@ -3754,6 +3894,8 @@
 
       const detailTr = document.createElement("tr");
       detailTr.className = "finding-table-detail-row table-detail-row hidden bg-slate-50/40 dark:bg-slate-900/40";
+      detailTr.hidden = true;
+      tr.setAttribute("aria-expanded", "false");
       const detailTd = document.createElement("td");
       detailTd.colSpan = baselineReportData ? 10 : 9;
       detailTd.className = "table-detail-cell p-4";
@@ -3762,7 +3904,12 @@
       tbody.appendChild(detailTr);
 
       tr.addEventListener("click", () => {
-        detailTr.classList.toggle("hidden");
+        const isExpanded = !detailTr.classList.contains("expanded");
+        detailTr.classList.toggle("expanded", isExpanded);
+        detailTr.classList.toggle("hidden", !isExpanded);
+        detailTr.hidden = !isExpanded;
+        tr.classList.toggle("expanded", isExpanded);
+        tr.setAttribute("aria-expanded", isExpanded ? "true" : "false");
       });
     });
 
@@ -4088,6 +4235,23 @@
     });
   });
 
+  // Expand / Collapse All Code Evidence Accordions
+  if (toggleAllEvidenceBtn) {
+    toggleAllEvidenceBtn.addEventListener("click", () => {
+      allEvidenceExpanded = !allEvidenceExpanded;
+      const scope = findingsContainer || document;
+      scope.querySelectorAll(".finding-card details, details.evidence-excerpt-details").forEach(detailsEl => {
+        detailsEl.open = allEvidenceExpanded;
+        if (allEvidenceExpanded) {
+          detailsEl.setAttribute("open", "");
+        } else {
+          detailsEl.removeAttribute("open");
+        }
+      });
+      updateToggleAllEvidenceBtnUI();
+    });
+  }
+
   // Click-to-filter on Severity Cards & Legend Items
   document.querySelectorAll(".sev-card, .sev-legend-item").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -4136,6 +4300,11 @@
   if (toggleTelemetryBtn && telemetryTableWrapper) {
     toggleTelemetryBtn.addEventListener("click", () => {
       const isCollapsed = telemetryTableWrapper.classList.toggle("hidden");
+      telemetryTableWrapper.classList.toggle("is-collapsed", isCollapsed);
+      telemetryTableWrapper.hidden = isCollapsed;
+      if (telemetryPanelSection) {
+        telemetryPanelSection.classList.toggle("is-collapsed", isCollapsed);
+      }
       toggleTelemetryBtn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
       const iconSpan = toggleTelemetryBtn.querySelector(".collapse-toggle-icon");
       const labelSpan = toggleTelemetryBtn.querySelector(".collapse-toggle-label");

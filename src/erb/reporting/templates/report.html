@@ -640,22 +640,30 @@
             class="filter-input w-full">
         </div>
 
-        <div class="view-switcher-wrapper flex items-center gap-2.5 flex-wrap">
-          <span class="view-switcher-label">Filter By:</span>
-          <div id="view-mode-switcher" class="view-mode-switcher no-print">
-            <button type="button" data-view="card" data-view-mode="card" class="view-mode-btn active" title="Detailed Cards View">
-              Cards
-            </button>
-            <button type="button" data-view="file" data-view-mode="file" class="view-mode-btn" title="Group Findings by File">
-              By File
-            </button>
-            <button type="button" data-view="table" data-view-mode="table" class="view-mode-btn" title="Compact Table View">
-              Table
-            </button>
-            <button type="button" data-view="contributor" data-view-mode="contributor" class="view-mode-btn" title="Group findings by responsible Git contributor">
-              By Contributor
-            </button>
+        <div class="explorer-toolbar-controls flex items-center gap-2.5 flex-wrap">
+          <div class="view-switcher-wrapper flex items-center gap-2.5 flex-wrap">
+            <span class="view-switcher-label">Filter By:</span>
+            <div id="view-mode-switcher" class="view-mode-switcher no-print">
+              <button type="button" data-view="card" data-view-mode="card" class="view-mode-btn active" title="Detailed Cards View">
+                Cards
+              </button>
+              <button type="button" data-view="file" data-view-mode="file" class="view-mode-btn" title="Group Findings by File">
+                By File
+              </button>
+              <button type="button" data-view="table" data-view-mode="table" class="view-mode-btn" title="Compact Table View">
+                Table
+              </button>
+              <button type="button" data-view="contributor" data-view-mode="contributor" class="view-mode-btn" title="Group findings by responsible Git contributor">
+                By Contributor
+              </button>
+            </div>
           </div>
+
+          <button type="button" id="toggle-all-evidence-btn" class="collapse-toggle-btn evidence-toggle-btn no-print"
+            aria-expanded="false" title="Expand or collapse all code evidence accordions">
+            <span class="collapse-toggle-icon" aria-hidden="true">▾</span>
+            <span class="collapse-toggle-label">Expand All Evidence</span>
+          </button>
         </div>
       </div>
 
@@ -888,7 +896,7 @@
     </div>
   </div>
 
-  <script src="main.js?v=10"></script>
+  <script src="main.js?v=11"></script>
 </body>
 
 </html>

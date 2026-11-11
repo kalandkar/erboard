@@ -3140,11 +3140,69 @@ def test_html_dashboard_partial_review_metadata_and_warning_banner(tmp_path: Pat
     assert "https://" not in html_content
 
 
+def test_report_pdf_export_wysiwyg_live_ui_state_preservation() -> None:
+    """Verify report.html PDF export strictly preserves live UI states (WYSIWYG)."""
+    root = Path(__file__).resolve().parent.parent.parent
+    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
+    main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
 
+    # 1. report.html includes the toolbar toggle button (hidden in print)
+    assert 'id="toggle-all-evidence-btn"' in report_html
+    assert "Expand All Evidence" in report_html
+    assert "no-print" in report_html
 
+    # 2. main.js syncs live <details> and view states onto clone without forcing expansion
+    export_start = main_js.index("async function exportAsPdf")
+    export_end = main_js.index("function computeFindingFingerprint", export_start)
+    export_fn_src = main_js[export_start:export_end]
 
+    assert 'document.querySelectorAll(".evidence-excerpt-details").forEach' not in export_fn_src
+    assert 'document.querySelectorAll(".finding-card-details").forEach' not in export_fn_src
+    assert 'telemetryTableWrapper.classList.remove("hidden")' not in export_fn_src
 
+    assert 'document.querySelectorAll("details")' in export_fn_src
+    assert 'clone.querySelectorAll("details")' in export_fn_src
+    assert "if (liveEl.open)" in export_fn_src
+    assert 'cloneEl.setAttribute("open", "")' in export_fn_src
+    assert 'cloneEl.removeAttribute("open")' in export_fn_src
 
+    # Table view, By File, By Contributor, and Telemetry state syncing
+    assert 'document.querySelectorAll("tr.table-detail-row")' in export_fn_src
+    assert 'clone.querySelectorAll("tr.table-detail-row")' in export_fn_src
+    assert ".file-group-body" in export_fn_src
+    assert ".contributor-group-body" in export_fn_src
+    assert "isTelemetryCollapsed" in export_fn_src
 
+    # Toggle All Evidence defaults to collapsed
+    assert "let allEvidenceExpanded = false;" in main_js
+    assert 'document.getElementById("toggle-all-evidence-btn")' in main_js
+    assert "Collapse All Evidence" in main_js
+
+    # Deterministic Table row expansion toggle in main.js
+    assert 'detailTr.classList.toggle("expanded", isExpanded)' in main_js
+    assert 'detailTr.classList.toggle("hidden", !isExpanded)' in main_js
+    assert "detailTr.hidden = !isExpanded;" in main_js
+
+    # 3. style.css @media print strictly respects [open] on <details> and hidden states
+    print_section = style_css[style_css.rindex("@media print") :]
+    assert "#toggle-all-evidence-btn" in print_section
+    assert "details:not([open]) > *:not(summary)" in print_section
+    assert "details[open] > *:not(summary)" in print_section
+    assert "details > summary" in print_section
+    assert "details[open] > summary" in print_section
+    assert ".evidence-excerpt-details summary {\n    display: none !important;" not in print_section
+    assert ".findings-table tr.table-detail-row[hidden]" in print_section
+    assert ".findings-table tr.table-detail-row.hidden" in print_section
+    assert ".findings-table tr.table-detail-row:not(.expanded):not(.is-expanded)" in print_section
+    assert (
+        ".findings-table tr.table-detail-row.expanded:not(.hidden):not([hidden])"
+        in print_section
+    )
+    assert "display: table-row !important;" in print_section
+    assert ".file-group-body.hidden" in print_section
+    assert ".contributor-group-body.hidden" in print_section
+    assert "body.print-include-telemetry #execution-telemetry-section:not(.hidden)" in print_section
 
 
