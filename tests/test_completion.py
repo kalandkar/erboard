@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -527,3 +528,52 @@ def test_dashboard_and_reports_completions_include_targets_and_options_without_l
     assert "saved-proj" not in after_vals
     assert "all" not in after_vals
     assert after_vals == [opt for opt, _ in DASHBOARD_OPTION_SPECS]
+
+
+def test_zdr_option_and_model_completion_filters_free_and_uses_zdr_catalog(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies --zdr is suggested in review options and filters/prioritizes ZDR models."""
+    monkeypatch.delenv("ERB_OPENROUTER_ZDR", raising=False)
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    # 1. --zdr present in REVIEW_OPTION_SPECS and review CLI completions
+    review_opts = [opt for opt, _ in REVIEW_OPTION_SPECS]
+    assert "--zdr" in review_opts
+    flag_completions = resolve_cli_completions(["erb", "review", ".", "--z"], 3, "--z")
+    assert any(opt == "--zdr" for opt, _ in flag_completions)
+
+    # 2. --zdr with --openrouter prioritizes openrouter__zdr_models.json and filters :free
+    catalog_path = tmp_path / ".erb" / "completions" / "openrouter__zdr_models.json"
+    catalog_path.parent.mkdir(parents=True, exist_ok=True)
+    catalog_path.write_text(
+        json.dumps(
+            {
+                "models": [
+                    {"id": "openai/gpt-4.1", "name": "GPT 4.1 ZDR"},
+                    {"id": "cohere/north-mini-code:free", "name": "Free Model Excluded"},
+                    {"id": "openrouter/free", "name": "Free Router Excluded"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    completions = resolve_cli_completions(
+        ["erb", "review", ".", "--openrouter", "--zdr", "--model", ""],
+        6,
+        "",
+    )
+    model_ids = [val for val, _ in completions]
+    assert model_ids[0] == "openai/gpt-4.1"
+    assert "anthropic/claude-3.5-sonnet" in model_ids
+    assert all(not m.endswith(":free") and m != "openrouter/free" for m in model_ids)
+
+    # 3. ERB_OPENROUTER_ZDR=1 also triggers ZDR catalog & filtering for OpenRouter
+    monkeypatch.setenv("ERB_OPENROUTER_ZDR", "1")
+    mock_ctx = MagicMock()
+    mock_ctx.params = {"openrouter": True}
+    ctx_models = [val for val, _ in complete_model(mock_ctx, "")]
+    assert ctx_models[0] == "openai/gpt-4.1"
+    assert all(not m.endswith(":free") and m != "openrouter/free" for m in ctx_models)

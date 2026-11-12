@@ -33,6 +33,7 @@ def test_factory_creates_openrouter_provider() -> None:
         timeout=55.0,
         max_retries=4,
         debug=True,
+        openrouter_zdr=True,
     )
 
     provider = create_llm_provider(config)
@@ -41,6 +42,7 @@ def test_factory_creates_openrouter_provider() -> None:
     assert provider.timeout == 55.0
     assert provider.max_retries == 4
     assert provider.debug is True
+    assert provider._zdr is True
 
 
 def test_factory_creates_ollama_provider() -> None:

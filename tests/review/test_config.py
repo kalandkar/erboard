@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from erb.core.findings import FindingCategory, FindingSeverity
 from erb.llm.config import LLMProviderName
+from erb.llm.errors import LLMConfigurationError
 from erb.llm.provider import LLMProvider
 from erb.policy.evaluator import ReviewPolicyEvaluator
 from erb.policy.models import FailureThreshold, ReviewPolicy
@@ -267,3 +268,71 @@ def test_resolve_review_config_vertex_ai_conflicts(tmp_path: Path) -> None:
         resolve_review_config(repository=tmp_path, vertex_ai=True, openrouter=True)
     with pytest.raises(ValueError, match="Choose only one"):
         resolve_review_config(repository=tmp_path, vertex_ai=True, ollama=True)
+
+
+def test_resolve_review_config_zdr_guards_and_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ERB_OPENROUTER_ZDR", raising=False)
+    monkeypatch.delenv("ERB_OPENROUTER_MODEL", raising=False)
+
+    # 1. Explicit zdr=True rejected for non-OpenRouter providers
+    for provider_kwargs in (
+        {"gemini": True},
+        {"vertex_ai": True},
+        {"ollama": True},
+    ):
+        with pytest.raises(
+            LLMConfigurationError, match="--zdr is only supported with --openrouter"
+        ):
+            resolve_review_config(repository=tmp_path, zdr=True, **provider_kwargs)
+
+    # 2. Ambient ERB_OPENROUTER_ZDR=1 does not fail or apply to non-OpenRouter providers
+    monkeypatch.setenv("ERB_OPENROUTER_ZDR", "1")
+    gemini_cfg = resolve_review_config(repository=tmp_path, gemini=True)
+    assert gemini_cfg.provider == LLMProviderName.GEMINI
+    assert gemini_cfg.zdr is False
+    assert gemini_cfg.build_llm_config().openrouter_zdr is False
+
+    # 3. ERB_OPENROUTER_ZDR=1 applies to OpenRouter with paid model and propagates to LLMConfig
+    or_cfg = resolve_review_config(
+        repository=tmp_path,
+        openrouter=True,
+        model="anthropic/claude-3.5-sonnet",
+    )
+    assert or_cfg.zdr is True
+    assert or_cfg.build_llm_config().openrouter_zdr is True
+
+    # 4. :free and openrouter/free models rejected when ZDR is enabled
+    for free_model in ("cohere/north-mini-code:free", "openrouter/free"):
+        with pytest.raises(LLMConfigurationError, match="cannot be used with ':free' models"):
+            resolve_review_config(
+                repository=tmp_path,
+                openrouter=True,
+                model=free_model,
+            )
+
+    # 5. Falsey env values keep zdr disabled
+    for false_val in ("0", "false", "no", ""):
+        monkeypatch.setenv("ERB_OPENROUTER_ZDR", false_val)
+        cfg = resolve_review_config(
+            repository=tmp_path,
+            openrouter=True,
+            model="cohere/north-mini-code:free",
+        )
+        assert cfg.zdr is False
+
+    # 6. Truthy env values enable zdr
+    for true_val in ("1", "true", "YES"):
+        monkeypatch.setenv("ERB_OPENROUTER_ZDR", true_val)
+        cfg = resolve_review_config(
+            repository=tmp_path,
+            openrouter=True,
+            model="anthropic/claude-3.5-sonnet",
+        )
+        assert cfg.zdr is True
+
+    # 7. Invalid ERB_OPENROUTER_ZDR raises LLMConfigurationError
+    monkeypatch.setenv("ERB_OPENROUTER_ZDR", "maybe")
+    with pytest.raises(LLMConfigurationError, match="Invalid ERB_OPENROUTER_ZDR"):
+        resolve_review_config(repository=tmp_path, openrouter=True)

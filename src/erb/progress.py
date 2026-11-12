@@ -23,6 +23,7 @@ class ReviewStarted:
     project_types: list[str] | None = None
     mode: str | None = None
     auth_line: str | None = None
+    zdr: bool = False
 
 
 @dataclass(frozen=True)
@@ -268,7 +269,11 @@ class CLIProgressReporter:
                 self.console.print(f"Mode:       [cyan]{event.mode}[/cyan]")
             else:
                 self.console.print(f"Profile:    [cyan]{event.profile.upper()}[/cyan]")
-            self.console.print(f"Provider:   [cyan]{event.provider.capitalize()}[/cyan]")
+            if event.zdr and event.provider.lower() == "openrouter":
+                provider_display = "OpenRouter (ZDR enforced)"
+            else:
+                provider_display = event.provider.capitalize()
+            self.console.print(f"Provider:   [cyan]{provider_display}[/cyan]")
             self.console.print(f"Model:      [cyan]{event.model}[/cyan]")
             if event.auth_line:
                 self.console.print(event.auth_line)

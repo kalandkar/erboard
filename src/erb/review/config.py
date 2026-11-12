@@ -4,14 +4,36 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from erb.llm.config import LLMConfig, LLMProviderName
 from erb.llm.configuration import build_llm_config
+from erb.llm.errors import LLMConfigurationError
 from erb.policy.models import FailureThreshold
 from erb.reporting.models import OutputFormat
 from erb.review.profiles import ReviewProfile
 from erb.review.skip import parse_skip_agents
+
+_NON_OPENROUTER_ZDR_ERROR = (
+    "--zdr is only supported with --openrouter. For Vertex AI Zero Data Retention, "
+    "see the Vertex AI ZDR project configuration guide in README.md; for 100% local "
+    "offline execution, use --ollama."
+)
+
+
+def is_free_openrouter_model(model: str) -> bool:
+    """Return True if an OpenRouter model uses a free endpoint incompatible with ZDR."""
+    normalized = model.strip().lower()
+    return normalized.endswith(":free") or normalized == "openrouter/free"
+
+
+def _free_model_zdr_error(model: str) -> str:
+    return (
+        f"OpenRouter Zero Data Retention (--zdr) cannot be used with ':free' models "
+        f"('{model}'), as free endpoints do not support ZDR. Please specify a paid "
+        "ZDR-compatible model using '--model <model>' (e.g., 'anthropic/claude-3.5-sonnet' "
+        "or 'google/gemini-2.5-flash')."
+    )
 
 
 class ReviewConfig(BaseModel):
@@ -29,6 +51,7 @@ class ReviewConfig(BaseModel):
     model: str | None = None
     vertex_project: str | None = None
     vertex_location: str | None = None
+    zdr: bool = False
     profiles: list[ReviewProfile] = Field(default_factory=lambda: [ReviewProfile.AUTO])
     skip: list[str] = Field(default_factory=list)
     agent_config: Path | None = None
@@ -146,6 +169,15 @@ class ReviewConfig(BaseModel):
                 raise ValueError(f"Unknown fail-on threshold '{v}'.") from None
         return v
 
+    @model_validator(mode="after")
+    def _validate_zdr_constraints(self) -> ReviewConfig:
+        if self.zdr:
+            if self.provider != LLMProviderName.OPENROUTER:
+                raise LLMConfigurationError(_NON_OPENROUTER_ZDR_ERROR)
+            if self.model is not None and is_free_openrouter_model(self.model):
+                raise LLMConfigurationError(_free_model_zdr_error(self.model))
+        return self
+
     @property
     def profile_names(self) -> list[str]:
         return [p.value if hasattr(p, "value") else str(p) for p in self.profiles]
@@ -161,6 +193,7 @@ class ReviewConfig(BaseModel):
             model=self.model,
             vertex_project=self.vertex_project,
             vertex_location=self.vertex_location,
+            openrouter_zdr=self.zdr,
             debug=self.debug,
         )
 
@@ -179,6 +212,7 @@ def resolve_review_config(
     provider: LLMProviderName | str | None = None,
     vertex_project: str | None = None,
     vertex_location: str | None = None,
+    zdr: bool = False,
     model: str | None = None,
     profile: list[ReviewProfile] | ReviewProfile | Sequence[str] | str | None = None,
     progress: bool = True,
@@ -232,6 +266,28 @@ def resolve_review_config(
 
         load_layered_env(repo_path)
 
+    from erb.llm.settings import get_openrouter_zdr, get_provider_model
+
+    try:
+        provider_enum: LLMProviderName | None = (
+            selected_provider
+            if isinstance(selected_provider, LLMProviderName)
+            else LLMProviderName(str(selected_provider).lower())
+        )
+    except ValueError:
+        provider_enum = None
+
+    if zdr and provider_enum is not None and provider_enum != LLMProviderName.OPENROUTER:
+        raise LLMConfigurationError(_NON_OPENROUTER_ZDR_ERROR)
+
+    resolved_zdr = False
+    if provider_enum == LLMProviderName.OPENROUTER:
+        resolved_zdr = bool(zdr or get_openrouter_zdr())
+        if resolved_zdr:
+            effective_model = model or get_provider_model(LLMProviderName.OPENROUTER)
+            if is_free_openrouter_model(effective_model):
+                raise LLMConfigurationError(_free_model_zdr_error(effective_model))
+
     chosen_hs = hiring_signals if hiring_signals is not None else include_hiring_signals
 
     return ReviewConfig(
@@ -240,6 +296,7 @@ def resolve_review_config(
         model=model,
         vertex_project=vertex_project,
         vertex_location=vertex_location,
+        zdr=resolved_zdr,
         profiles=profiles_input if profiles_input is not None else [ReviewProfile.AUTO],
         output_format=format,
         fail_on=fail_on,

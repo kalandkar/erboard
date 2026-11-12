@@ -84,6 +84,7 @@ class ReviewRunner:
             model=llm_config.model,
             profile=self.config.profile_str,
             progress=progress_reporter,
+            zdr=llm_config.openrouter_zdr,
         )
 
     def run(self) -> ReviewState:

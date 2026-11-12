@@ -28,6 +28,7 @@ class LLMConfig(BaseModel):
     base_url: str | None = None
     vertex_project: str | None = None
     vertex_location: str | None = None
+    openrouter_zdr: bool = False
     debug: bool = False
     timeout: float | None = None
     max_retries: int | None = None

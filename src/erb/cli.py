@@ -275,6 +275,7 @@ def _build_privacy_notice(
     vertex_project: str | None = None,
     vertex_location: str | None = None,
     ollama_base_url: str | None = None,
+    openrouter_zdr: bool = False,
 ) -> tuple[str, str, str]:
     """Return (title, border_style, rich_body) describing provider data handling."""
     if provider == LLMProviderName.VERTEX_AI:
@@ -282,40 +283,56 @@ def _build_privacy_notice(
             model, vertex_project, vertex_location
         )
     elif provider == LLMProviderName.OPENROUTER:
-        is_free = model.strip().lower().endswith(":free")
-        title = "Data Privacy & Processing Notice — OpenRouter"
-        border_style = "red" if is_free else "yellow"
-        prov_label = f"OpenRouter API · {model}"
-        destination = (
-            "Data leaves your machine over HTTPS to OpenRouter (openrouter.ai) "
-            "and is routed to third-party upstream model providers."
-        )
         zdr_guide_url = "https://openrouter.ai/docs/guides/features/zdr"
         provider_log_url = "https://openrouter.ai/docs/guides/privacy/provider-logging"
         data_collection_url = "https://openrouter.ai/docs/guides/privacy/data-collection"
         privacy_settings_url = "https://openrouter.ai/settings/privacy"
-        if is_free:
+        if openrouter_zdr:
+            title = "Data Privacy & Processing Notice — OpenRouter (ZDR Enforced)"
+            border_style = "green"
+            prov_label = f"OpenRouter API (ZDR Enforced: provider.zdr=true) · {model}"
+            destination = (
+                "Data leaves your machine over HTTPS to OpenRouter (openrouter.ai) "
+                "with strict Zero Data Retention routing (provider.zdr: true) — requests "
+                "are routed exclusively to ZDR-verified upstream endpoints."
+            )
             policy = (
-                "[bold red]Warning (:free route):[/bold red] ':free' OpenRouter models typically "
-                "permit prompt logging and model training by upstream providers. Do NOT use with "
-                "confidential or proprietary code. OpenRouter keeps prompt logging off by default, "
-                "but retains request metadata (token counts, latency) and screens traffic "
-                "in-flight for CSAM.\n"
-                f"[bold]Provider Policies:[/bold] {_format_rich_link(provider_log_url)}\n"
-                f"[bold]Data Collection:[/bold] {_format_rich_link(data_collection_url)}"
+                "Enforced Zero Data Retention (ZDR): OpenRouter restricts routing to endpoints "
+                "that have contractually committed to zero prompt logging, zero retention, "
+                f"and zero model training. View details on {_format_rich_link(zdr_guide_url)}."
             )
         else:
-            policy = (
-                "Upstream retention varies by provider (Zero Retention vs. Safety Retention vs. "
-                "30-day storage). Enforce ZDR globally in account settings, via Guardrails, or "
-                'per request ("zdr": true). OpenRouter keeps prompt/response logging off by '
-                "default, retains request metadata (token counts, latency), and screens traffic "
-                "in-flight for CSAM.\n"
-                f"[bold]Account ZDR Settings:[/bold] {_format_rich_link(privacy_settings_url)}\n"
-                f"[bold]ZDR Guide:[/bold] {_format_rich_link(zdr_guide_url)}\n"
-                f"[bold]Provider Policies:[/bold] {_format_rich_link(provider_log_url)}\n"
-                f"[bold]Data Collection:[/bold] {_format_rich_link(data_collection_url)}"
+            is_free = model.strip().lower().endswith(":free")
+            title = "Data Privacy & Processing Notice — OpenRouter"
+            border_style = "red" if is_free else "yellow"
+            prov_label = f"OpenRouter API · {model}"
+            destination = (
+                "Data leaves your machine over HTTPS to OpenRouter (openrouter.ai) "
+                "and is routed to third-party upstream model providers."
             )
+            if is_free:
+                policy = (
+                    "[bold red]Warning (:free route):[/bold red] ':free' OpenRouter models "
+                    "typically permit prompt logging and model training by upstream providers. "
+                    "Do NOT use with confidential or proprietary code. OpenRouter keeps prompt "
+                    "logging off by default, but retains request metadata (token counts, latency) "
+                    "and screens traffic in-flight for CSAM.\n"
+                    f"[bold]Provider Policies:[/bold] {_format_rich_link(provider_log_url)}\n"
+                    f"[bold]Data Collection:[/bold] {_format_rich_link(data_collection_url)}"
+                )
+            else:
+                policy = (
+                    "Upstream retention varies by provider (Zero Retention vs. Safety Retention "
+                    "vs. 30-day storage). Enforce ZDR globally in account settings, via "
+                    'Guardrails, or per request ("zdr": true). OpenRouter keeps prompt/response '
+                    "logging off by default, retains request metadata (token counts, latency), "
+                    "and screens traffic in-flight for CSAM.\n"
+                    f"[bold]Account ZDR Settings:[/bold] "
+                    f"{_format_rich_link(privacy_settings_url)}\n"
+                    f"[bold]ZDR Guide:[/bold] {_format_rich_link(zdr_guide_url)}\n"
+                    f"[bold]Provider Policies:[/bold] {_format_rich_link(provider_log_url)}\n"
+                    f"[bold]Data Collection:[/bold] {_format_rich_link(data_collection_url)}"
+                )
     elif provider == LLMProviderName.OLLAMA:
         title, border_style, prov_label, destination, policy = _format_ollama_privacy(
             model, ollama_base_url
@@ -390,6 +407,7 @@ def _confirm_data_processing(
         vertex_project=config.vertex_project,
         vertex_location=config.vertex_location,
         ollama_base_url=config.base_url,
+        openrouter_zdr=config.openrouter_zdr,
     )
     err_console.print(Panel(body, title=f"[bold]{title}[/bold]", border_style=border_style))
 
@@ -428,6 +446,14 @@ def main(
         False,
         "--openrouter",
         help="Use OpenRouter.",
+    ),
+    zdr: bool = typer.Option(
+        False,
+        "--zdr",
+        help=(
+            "Enforce OpenRouter Zero Data Retention (provider.zdr: true) routing. "
+            "Requires --openrouter and a non-free model."
+        ),
     ),
     ollama: bool = typer.Option(
         False,
@@ -499,6 +525,7 @@ def main(
     if vertex_ai and gemini:
         ctx.obj["_gemini_vertex_note_printed"] = True
     ctx.obj["provider"] = selected_provider
+    ctx.obj["zdr"] = zdr
     ctx.obj["model"] = model
     ctx.obj["format"] = format
     ctx.obj["debug"] = debug
@@ -1191,6 +1218,14 @@ def review(
         "--openrouter",
         help="Use OpenRouter.",
     ),
+    zdr: bool = typer.Option(
+        False,
+        "--zdr",
+        help=(
+            "Enforce OpenRouter Zero Data Retention (provider.zdr: true) routing. "
+            "Requires --openrouter and a non-free model."
+        ),
+    ),
     ollama: bool = typer.Option(
         False,
         "--ollama",
@@ -1318,6 +1353,7 @@ def review(
     elif ollama:
         cmd_provider = LLMProviderName.OLLAMA
     selected_provider = cmd_provider if cmd_provider else root_state.get("provider")
+    selected_zdr = zdr or bool(root_state.get("zdr", False))
     selected_model = model or root_state.get("model")
     selected_debug = debug or bool(root_state.get("debug", False))
     selected_format = format or root_state.get("format") or OutputFormat.TERMINAL
@@ -1331,6 +1367,7 @@ def review(
             provider=selected_provider,
             vertex_project=vertex_project,
             vertex_location=vertex_location,
+            zdr=selected_zdr,
             model=selected_model,
             profile=profile,
             progress=True,
@@ -1341,6 +1378,10 @@ def review(
             refresh_ui=refresh_ui,
             include_hiring_signals=hiring_signals,
         )
+    except LLMConfigurationError as exc:
+        err_console = Console(stderr=True)
+        err_console.print(f"Error: {exc}", highlight=False, soft_wrap=True)
+        raise typer.Exit(code=2) from None
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
 
@@ -1482,6 +1523,7 @@ def review(
             profile=review_config.profile_str,
             progress=progress_reporter,
             fail_fast=fail_fast,
+            zdr=config.openrouter_zdr,
         )
 
         state = runner.run_review(
@@ -1887,6 +1929,7 @@ def _run_hiring_signals_workflow(
                 total_agents=1,
                 project_types=detected_types or None,
                 auth_line=auth_line,
+                zdr=bool(config.openrouter_zdr),
             )
         )
         progress_reporter.on_event(RepositoryAnalysisCompleted(duration=analysis_duration))

@@ -32,6 +32,7 @@ class OpenRouterProvider(LLMProvider):
     debug: bool = False
     debug_sink: Callable[[str], None] | None = None
     active_agent: str | None = None
+    zdr: bool = False
 
     def __init__(
         self,
@@ -43,6 +44,7 @@ class OpenRouterProvider(LLMProvider):
         max_retries: int | None = None,
         debug: bool = False,
         debug_sink: Callable[[str], None] | None = None,
+        zdr: bool = False,
     ) -> None:
         self.model = model
         self.timeout = timeout
@@ -50,6 +52,8 @@ class OpenRouterProvider(LLMProvider):
         self.debug = debug
         self.debug_sink = debug_sink
         self.active_agent: str | None = None
+        self._zdr = bool(zdr)
+        self.zdr = self._zdr
 
         # SDK retries disabled (max_retries=0) so ERB owns retries and observability.
         self.client = OpenAI(
@@ -59,6 +63,12 @@ class OpenRouterProvider(LLMProvider):
             max_retries=0,
         )
         self.last_usage: LLMUsage | None = None
+
+    def _extra_body(self) -> dict[str, Any] | None:
+        """Return OpenRouter provider routing extra_body when ZDR is enabled."""
+        if self._zdr:
+            return {"provider": {"zdr": True}}
+        return None
 
     def _emit_debug(self, message: str) -> None:
         """Emit diagnostic message to debug_sink or sys.stderr without polluting stdout."""
@@ -93,9 +103,9 @@ class OpenRouterProvider(LLMProvider):
         user_prompt: str,
     ) -> str:
         def _call() -> Any:
-            return self.client.chat.completions.create(
-                model=self.model,
-                messages=[
+            kwargs: dict[str, Any] = {
+                "model": self.model,
+                "messages": [
                     {
                         "role": "system",
                         "content": system_prompt,
@@ -105,7 +115,11 @@ class OpenRouterProvider(LLMProvider):
                         "content": user_prompt,
                     },
                 ],
-            )
+            }
+            extra_body = self._extra_body()
+            if extra_body is not None:
+                kwargs["extra_body"] = extra_body
+            return self.client.chat.completions.create(**kwargs)
 
         response = execute_with_retry(
             _call,
@@ -173,6 +187,9 @@ class OpenRouterProvider(LLMProvider):
                 }
                 if temp is not None:
                     kwargs["temperature"] = temp
+                extra_body = self._extra_body()
+                if extra_body is not None:
+                    kwargs["extra_body"] = extra_body
                 try:
                     kwargs["response_format"] = {"type": "json_object"}
                     return self.client.chat.completions.create(**kwargs)
@@ -196,6 +213,9 @@ class OpenRouterProvider(LLMProvider):
                     }
                     if temp is not None:
                         parse_kwargs["temperature"] = temp
+                    extra_body = self._extra_body()
+                    if extra_body is not None:
+                        parse_kwargs["extra_body"] = extra_body
                     resp = self.client.beta.chat.completions.parse(**parse_kwargs)
                     choice = resp.choices[0] if getattr(resp, "choices", None) else None
                     msg = getattr(choice, "message", None) if choice else None

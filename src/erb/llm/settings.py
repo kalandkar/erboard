@@ -357,6 +357,21 @@ def get_provider_base_url(
     return DEFAULT_BASE_URLS.get(provider)
 
 
+def get_openrouter_zdr() -> bool:
+    """Resolve OpenRouter Zero Data Retention (ERB_OPENROUTER_ZDR) from environment."""
+    raw = os.getenv("ERB_OPENROUTER_ZDR")
+    if raw is None:
+        return False
+    normalized = raw.strip().lower()
+    if normalized in ("1", "true", "yes"):
+        return True
+    if normalized in ("0", "false", "no", ""):
+        return False
+    raise LLMConfigurationError(
+        f"Invalid ERB_OPENROUTER_ZDR: '{raw}'. Must be a boolean (1/0, true/false, yes/no)."
+    )
+
+
 def get_provider_timeout(
     provider: LLMProviderName,
 ) -> float:

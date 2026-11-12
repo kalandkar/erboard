@@ -4,6 +4,7 @@ import os
 
 from erb.llm.config import LLMConfig, LLMProviderName
 from erb.llm.settings import (
+    get_openrouter_zdr,
     get_provider_api_key,
     get_provider_base_url,
     get_provider_max_retries,
@@ -18,6 +19,7 @@ def build_llm_config(
     model: str | None = None,
     vertex_project: str | None = None,
     vertex_location: str | None = None,
+    openrouter_zdr: bool | None = None,
     debug: bool = False,
     timeout: float | None = None,
     max_retries: int | None = None,
@@ -43,6 +45,10 @@ def build_llm_config(
         or "global"
     )
 
+    resolved_zdr = False
+    if selected_provider == LLMProviderName.OPENROUTER:
+        resolved_zdr = bool(openrouter_zdr) if openrouter_zdr is not None else get_openrouter_zdr()
+
     return LLMConfig(
         provider=selected_provider,
         model=selected_model,
@@ -50,6 +56,7 @@ def build_llm_config(
         base_url=get_provider_base_url(selected_provider),
         vertex_project=resolved_project,
         vertex_location=resolved_location,
+        openrouter_zdr=resolved_zdr,
         debug=debug,
         timeout=selected_timeout,
         max_retries=selected_max_retries,

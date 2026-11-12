@@ -82,6 +82,7 @@ def create_llm_provider(
             timeout=config.timeout,
             max_retries=config.max_retries,
             debug=config.debug,
+            zdr=config.openrouter_zdr,
         )
 
     if config.provider == LLMProviderName.OLLAMA:

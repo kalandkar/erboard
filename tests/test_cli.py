@@ -62,6 +62,7 @@ _ERB_ENV_KEYS = (
     "ERB_VERTEX_MODEL",
     "ERB_OPENROUTER_API_KEY",
     "ERB_OPENROUTER_MODEL",
+    "ERB_OPENROUTER_ZDR",
     "ERB_OLLAMA_MODEL",
     "ERB_OLLAMA_BASE_URL",
     "GOOGLE_CLOUD_PROJECT",
@@ -2852,6 +2853,152 @@ def test_cli_review_no_confirmation_flag_skips_prompt(
             stderr_text = getattr(res, "stderr", "") or ""
             assert "Data Privacy & Processing Notice" not in stderr_text
             mock_runner_cls.return_value.run_review.assert_called_once()
+
+
+def test_cli_review_zdr_with_non_openrouter_provider_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_erb_env(monkeypatch)
+    invocations = [
+        ["review", str(tmp_path), "--zdr"],
+        ["review", str(tmp_path), "--gemini", "--zdr"],
+        ["review", str(tmp_path), "--vertex-ai", "--zdr"],
+        ["review", str(tmp_path), "--ollama", "--zdr"],
+        ["--zdr", "review", str(tmp_path), "--ollama"],
+    ]
+    for args in invocations:
+        with (
+            patch("erb.cli.RepositoryAnalyzer") as mock_analyzer,
+            patch("erb.cli.create_llm_provider") as mock_factory,
+            patch("erb.cli.AgentRunner") as mock_runner_cls,
+        ):
+            result = runner.invoke(app, args)
+            assert result.exit_code == 2, f"Expected exit 2 for {args}, got {result.exit_code}"
+            flat = " ".join(result.output.split())
+            assert "--zdr is only supported with --openrouter" in flat
+            assert "Vertex AI ZDR project configuration guide" in flat
+            assert "--ollama" in flat
+            mock_analyzer.assert_not_called()
+            mock_factory.assert_not_called()
+            mock_runner_cls.assert_not_called()
+
+
+def test_cli_review_zdr_with_free_openrouter_model_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_erb_env(monkeypatch)
+    cases = [
+        (
+            [
+                "review",
+                str(tmp_path),
+                "--openrouter",
+                "--zdr",
+                "--model",
+                "cohere/north-mini-code:free",
+            ],
+            {},
+        ),
+        (
+            ["review", str(tmp_path), "--openrouter", "--zdr", "--model", "openrouter/free"],
+            {},
+        ),
+        (
+            ["review", str(tmp_path), "--openrouter", "--zdr"],
+            {"ERB_OPENROUTER_MODEL": "nvidia/nemotron-3-ultra-550b-a55b:free"},
+        ),
+        (
+            ["review", str(tmp_path), "--openrouter", "--model", "cohere/north-mini-code:free"],
+            {"ERB_OPENROUTER_ZDR": "1"},
+        ),
+    ]
+    for args, env_vars in cases:
+        for k, v in env_vars.items():
+            monkeypatch.setenv(k, v)
+        try:
+            with (
+                patch("erb.cli.RepositoryAnalyzer") as mock_analyzer,
+                patch("erb.cli.create_llm_provider") as mock_factory,
+                patch("erb.cli.AgentRunner") as mock_runner_cls,
+            ):
+                result = runner.invoke(app, args)
+                assert result.exit_code == 2, f"Expected exit 2 for {args}, got {result.exit_code}"
+                flat = " ".join(result.output.split())
+                assert (
+                    "OpenRouter Zero Data Retention (--zdr) cannot be used with ':free' models"
+                    in flat
+                )
+                assert "do not support ZDR" in flat
+                mock_analyzer.assert_not_called()
+                mock_factory.assert_not_called()
+                mock_runner_cls.assert_not_called()
+        finally:
+            for k in env_vars:
+                monkeypatch.delenv(k, raising=False)
+
+
+def test_cli_review_openrouter_zdr_with_paid_model_succeeds_and_updates_privacy_notice(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_erb_env(monkeypatch)
+    monkeypatch.setattr("erb.cli._is_interactive_stdin", lambda: True)
+    monkeypatch.delenv("ERB_NO_CONFIRMATION", raising=False)
+    mock_state = _mock_review_state(tmp_path)
+    wide_runner = CliRunner(env={"COLUMNS": "160"})
+
+    with (
+        patch("erb.cli.create_llm_provider") as mock_factory,
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        res = wide_runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--openrouter",
+                "--zdr",
+                "--model",
+                "anthropic/claude-3.5-sonnet",
+                "--no-serve",
+            ],
+            input="yes\n",
+        )
+
+        assert res.exit_code == 0, res.output
+        stderr_text = getattr(res, "stderr", "") or ""
+        flat_stderr = " ".join(stderr_text.replace("│", " ").split())
+        assert "ZDR Enforced" in flat_stderr
+        assert "OpenRouter API (ZDR Enforced: provider.zdr=true)" in flat_stderr
+        assert "ZDR-verified upstream endpoints" in flat_stderr
+        assert "https://openrouter.ai/docs/guides/features/zdr" in flat_stderr
+
+        mock_factory.assert_called_once()
+        llm_cfg: LLMConfig = mock_factory.call_args[0][0]
+        assert llm_cfg.provider == LLMProviderName.OPENROUTER
+        assert llm_cfg.model == "anthropic/claude-3.5-sonnet"
+        assert llm_cfg.openrouter_zdr is True
+        assert mock_runner_cls.call_args.kwargs.get("zdr") is True
+
+    # Ambient ERB_OPENROUTER_ZDR=1 does not break --gemini runs
+    monkeypatch.setenv("ERB_OPENROUTER_ZDR", "1")
+    with (
+        patch("erb.cli.create_llm_provider") as mock_factory,
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        gem_res = wide_runner.invoke(
+            app,
+            ["review", str(tmp_path), "--gemini", "--no-serve"],
+            input="yes\n",
+        )
+        assert gem_res.exit_code == 0, gem_res.output
+        gem_cfg: LLMConfig = mock_factory.call_args[0][0]
+        assert gem_cfg.provider == LLMProviderName.GEMINI
+        assert gem_cfg.openrouter_zdr is False
 
 
 

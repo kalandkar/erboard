@@ -404,6 +404,11 @@ def test_auth_line_variants(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ERB_OPENROUTER_API_KEY", "sk-or-v1-5678abcd")
     line_or = format_auth_line("openrouter")
     assert "Auth: OpenRouter · API key …abcd (from ERB_OPENROUTER_API_KEY)" in line_or
+    line_or_zdr = format_auth_line("openrouter", zdr=True)
+    assert (
+        "Auth: OpenRouter (ZDR enforced) · API key …abcd (from ERB_OPENROUTER_API_KEY)"
+        in line_or_zdr
+    )
 
     # 5. Ollama
     line_ollama = format_auth_line("ollama")

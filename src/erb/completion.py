@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -37,6 +38,7 @@ REVIEW_OPTION_SPECS: list[tuple[str, str]] = [
     ("--vertex-project", "Google Cloud Project ID for Vertex AI"),
     ("--vertex-location", "Vertex AI region / location (e.g. global, us-central1)"),
     ("--openrouter", "Use OpenRouter provider"),
+    ("--zdr", "Enforce OpenRouter Zero Data Retention (provider.zdr: true)"),
     ("--ollama", "Use local Ollama provider"),
     ("--serve", "Serve HTML dashboard locally and open in browser"),
     ("--no-serve", "Do not launch the local HTTP server after review"),
@@ -334,6 +336,98 @@ def complete_vertex_location(
     return results
 
 
+def _is_openrouter_zdr_env_enabled() -> bool:
+    return os.getenv("ERB_OPENROUTER_ZDR", "").strip().lower() in ("1", "true", "yes")
+
+
+def _is_free_model(model_id: str) -> bool:
+    normalized = model_id.strip().lower()
+    return normalized.endswith(":free") or normalized == "openrouter/free"
+
+
+def _to_ascii(text: str) -> str:
+    return text.replace("é", "e").encode("ascii", "ignore").decode("ascii").strip()
+
+
+def _load_openrouter_zdr_models() -> list[tuple[str, str]]:
+    """Load ZDR-compatible OpenRouter models from ~/.erb/completions/openrouter__zdr_models.json."""
+    erb_home = (
+        Path(os.environ["ERB_HOME"]) / ".erb"
+        if os.environ.get("ERB_HOME")
+        else _get_home_dir() / ".erb"
+    )
+    catalog_path = erb_home / "completions" / "openrouter__zdr_models.json"
+    if not catalog_path.is_file():
+        return []
+
+    try:
+        raw = json.loads(catalog_path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+    if isinstance(raw, dict):
+        entries = raw.get("models")
+        if not isinstance(entries, list):
+            entries = raw.get("data")
+    elif isinstance(raw, list):
+        entries = raw
+    else:
+        entries = None
+
+    if not isinstance(entries, list):
+        return []
+
+    results: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for entry in entries:
+        if isinstance(entry, str):
+            val = entry.strip()
+            desc = "OpenRouter ZDR-verified model"
+        elif isinstance(entry, dict):
+            val = str(entry.get("id") or entry.get("model") or entry.get("slug") or "").strip()
+            desc_raw = str(
+                entry.get("description") or entry.get("name") or "OpenRouter ZDR-verified model"
+            )
+            desc = _to_ascii(desc_raw) or "OpenRouter ZDR-verified model"
+        else:
+            continue
+
+        if not val or _is_free_model(val) or val in seen:
+            continue
+        seen.add(val)
+        results.append((val, desc))
+    return results
+
+
+def _resolve_model_specs(
+    *,
+    is_ollama: bool,
+    is_openrouter: bool,
+    is_gemini: bool,
+    is_vertex: bool,
+    is_zdr: bool,
+) -> list[tuple[str, str]]:
+    if is_ollama:
+        return MODEL_SPECS_OLLAMA
+    if is_openrouter:
+        if not is_zdr:
+            return MODEL_SPECS_OPENROUTER
+        zdr_catalog = _load_openrouter_zdr_models()
+        merged: list[tuple[str, str]] = []
+        seen: set[str] = set()
+        for val, desc in [*zdr_catalog, *MODEL_SPECS_OPENROUTER]:
+            if _is_free_model(val) or val in seen:
+                continue
+            seen.add(val)
+            merged.append((val, desc))
+        return merged
+    if is_gemini or is_vertex:
+        return MODEL_SPECS_GEMINI
+    if is_zdr:
+        return [(val, desc) for val, desc in MODEL_SPECS_ALL if not _is_free_model(val)]
+    return MODEL_SPECS_ALL
+
+
 def complete_model(
     ctx: Any = None,
     incomplete: str = "",
@@ -349,23 +443,23 @@ def complete_model(
         params = ctx.params
 
     provider_name = str(params.get("provider", "")).lower()
-    is_gemini = params.get("gemini") or provider_name == "gemini"
-    is_vertex = (
+    is_gemini = bool(params.get("gemini") or provider_name == "gemini")
+    is_vertex = bool(
         params.get("vertex_ai")
         or params.get("vertex")
         or provider_name in ("vertex-ai", "vertex", "vertexai")
     )
-    is_openrouter = params.get("openrouter") or provider_name == "openrouter"
-    is_ollama = params.get("ollama") or provider_name == "ollama"
+    is_openrouter = bool(params.get("openrouter") or provider_name == "openrouter")
+    is_ollama = bool(params.get("ollama") or provider_name == "ollama")
+    is_zdr = bool(params.get("zdr") or "--zdr" in sys.argv or _is_openrouter_zdr_env_enabled())
 
-    if is_ollama:
-        specs = MODEL_SPECS_OLLAMA
-    elif is_openrouter:
-        specs = MODEL_SPECS_OPENROUTER
-    elif is_gemini or is_vertex:
-        specs = MODEL_SPECS_GEMINI
-    else:
-        specs = MODEL_SPECS_ALL
+    specs = _resolve_model_specs(
+        is_ollama=is_ollama,
+        is_openrouter=is_openrouter,
+        is_gemini=is_gemini,
+        is_vertex=is_vertex,
+        is_zdr=is_zdr,
+    )
 
     return [(val, desc) for val, desc in specs if val.lower().startswith(inc_lower)]
 
@@ -552,14 +646,14 @@ def resolve_cli_completions(
         is_vertex = "--vertex-ai" in clean_words or "--vertex" in clean_words
         is_openrouter = "--openrouter" in clean_words
         is_ollama = "--ollama" in clean_words
-        if is_ollama:
-            specs = MODEL_SPECS_OLLAMA
-        elif is_openrouter:
-            specs = MODEL_SPECS_OPENROUTER
-        elif is_gemini or is_vertex:
-            specs = MODEL_SPECS_GEMINI
-        else:
-            specs = MODEL_SPECS_ALL
+        is_zdr = ("--zdr" in clean_words) or _is_openrouter_zdr_env_enabled()
+        specs = _resolve_model_specs(
+            is_ollama=is_ollama,
+            is_openrouter=is_openrouter,
+            is_gemini=is_gemini,
+            is_vertex=is_vertex,
+            is_zdr=is_zdr,
+        )
         return [(v, d) for v, d in specs if v.lower().startswith(inc)]
     if prev_word in (
         "--output",

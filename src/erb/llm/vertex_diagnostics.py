@@ -277,7 +277,13 @@ def format_auth_line(
             src = "--api-key"
         else:
             src = get_env_source("ERB_OPENROUTER_API_KEY") or "ERB_OPENROUTER_API_KEY"
-        return f"Auth: OpenRouter · API key {masked} (from {src})"
+        is_zdr = bool(
+            getattr(config, "openrouter_zdr", None) is True
+            or kwargs.get("openrouter_zdr") is True
+            or kwargs.get("zdr") is True
+        )
+        zdr_label = " (ZDR enforced)" if is_zdr else ""
+        return f"Auth: OpenRouter{zdr_label} · API key {masked} (from {src})"
 
     if prov_str in (LLMProviderName.OLLAMA.value, "ollama"):
         return "Auth: Ollama · local (no credential)"

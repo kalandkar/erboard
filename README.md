@@ -345,6 +345,7 @@ uv run erb review [OPTIONS] {repository}
 | **Provider** | `--gemini` | *Flag* | *Default* | Use Google Gemini provider. |
 | | `--vertex-ai`, `--vertex` | *Flag* | *False* | Use Google Cloud Vertex AI enterprise provider. |
 | | `--openrouter` | *Flag* | *False* | Use OpenRouter provider. |
+| | `--zdr` | *Flag* | *False* | Enforce OpenRouter Zero Data Retention (`provider.zdr: true`) per request (`--openrouter` only; also honors `ERB_OPENROUTER_ZDR=1`). |
 | | `--ollama` | *Flag* | *False* | Use local Ollama provider. |
 | **Vertex Options** | `--vertex-project` | GCP project ID | *None* | Google Cloud Project ID for Vertex AI (ADC authentication). |
 | | `--vertex-location` | Region slug | `global` | Vertex AI regional endpoint (e.g., `global`, `us-central1`, `eu`). |
@@ -369,7 +370,7 @@ ERB includes a configuration-driven provider layer supporting cloud and local in
 | :--- | :--- | :--- | :--- | :--- |
 | **Google Gemini** | `--gemini` *(default)* | `gemini-3.5-flash-lite` | `ERB_GEMINI_API_KEY` | `ERB_GEMINI_MODEL`, `ERB_LLM_MODEL` |
 | **Google Cloud Vertex AI** | `--vertex-ai`, `--vertex` | `gemini-3.5-flash-lite` | *None (ADC / IAM)* or `ERB_VERTEX_API_KEY` | `ERB_VERTEX_PROJECT`, `ERB_VERTEX_LOCATION`, `ERB_VERTEX_API_KEY`, `~/.erb/vertex_locations.json` |
-| **OpenRouter** | `--openrouter` | `cohere/north-mini-code:free` | `ERB_OPENROUTER_API_KEY` | `ERB_OPENROUTER_MODEL`, `ERB_OPENROUTER_BASE_URL` |
+| **OpenRouter** | `--openrouter` | `cohere/north-mini-code:free` | `ERB_OPENROUTER_API_KEY` | `ERB_OPENROUTER_MODEL`, `ERB_OPENROUTER_BASE_URL`, `ERB_OPENROUTER_ZDR` |
 | **Ollama** | `--ollama` | `qwen3.5:9b` (local), `gemma4:31b-cloud` (cloud) | *None (Local or signed-in `ollama signin`)* | `ERB_OLLAMA_MODEL`, `ERB_OLLAMA_BASE_URL` |
 
 ### Ready-to-Use Provider Command Recipes & Cheatsheet
@@ -453,6 +454,9 @@ curl -H "Authorization: Bearer $(gcloud auth print-access-token)" \
 # Self-contained one-liner with custom frontier model:
 ERB_OPENROUTER_API_KEY="sk-or-..." erb review . --openrouter --model "anthropic/claude-3.5-sonnet"
 
+# OpenRouter with enforced Zero Data Retention (routes strictly to ZDR endpoints):
+ERB_OPENROUTER_API_KEY="sk-or-..." erb review . --openrouter --zdr --model "anthropic/claude-3.5-sonnet"
+
 # DeepSeek Reasoning Model via OpenRouter:
 ERB_OPENROUTER_API_KEY="sk-or-..." erb review . --openrouter --model "deepseek/deepseek-r1"
 
@@ -460,6 +464,9 @@ ERB_OPENROUTER_API_KEY="sk-or-..." erb review . --openrouter --model "deepseek/d
 export ERB_OPENROUTER_API_KEY="your-api-key"
 erb review . --openrouter --model "meta-llama/llama-3.3-70b-instruct"
 ```
+
+> [!NOTE]
+> Passing `--zdr` (or setting `ERB_OPENROUTER_ZDR=1`) automatically rejects `:free` models (such as `cohere/north-mini-code:free` or `openrouter/free`) upfront with exit code `2`, because free endpoints do not participate in OpenRouter's Zero Data Retention (ZDR) catalog.
 
 #### 4. Ollama Local & Remote LAN (`--ollama`)
 - **Default Model**: `qwen3.5:9b` (local), `gemma4:31b-cloud` (cloud)
@@ -522,7 +529,7 @@ erb review ./candidate-submission --ollama --model "qwen3.5:9b" \
 | **1 (Premier Enterprise Cloud)** | **Google Cloud Vertex AI** (`--vertex-ai`) | **Enterprise Customer Data Protection & Optional ZDR.** Under Google Cloud terms, customer prompts and outputs are not used for model training. Zero Data Retention (ZDR) requires explicit project-level configuration (disable caching, abuse monitoring exemption, no payload logging; see [Configuring Zero Data Retention on Vertex AI](#configuring-zero-data-retention-zdr-on-vertex-ai)). Data residency boundaries apply to explicit regional locations (`us`, `europe-west1`, etc.), not `global`. Express keys (`AQ.`) make no ZDR claim. | **Premier choice for enterprise and private repos when configured for ZDR.** |
 | **2** | **Ollama Cloud** (`--ollama --model gemma4:31b-cloud`) | Proxied via local Ollama to Ollama Cloud; per Ollama's policy, code is not stored, logged, or used for model training. | **Recommended** when you want large cloud model capability without training/retention. |
 | **3** | **Google Gemini (Paid / Billing-Enabled Tier)** (`--gemini`) | Prompts/code are **not** used to train Google models under Paid API terms; abuse-monitoring logs are retained temporarily (configurable in Google Cloud/AI Studio). | **Safe for private repos** when using a billing-enabled project API key. |
-| **4** | **OpenRouter (Paid Models with ZDR Enabled)** (`--openrouter`) | Depends on upstream provider; enable **Zero Data Retention (ZDR)** and disable prompt logging in `openrouter.ai/settings/privacy`. | **Safe for private repos only with Paid ZDR endpoints enabled.** |
+| **4** | **OpenRouter (Paid Models with ZDR Enabled)** (`--openrouter --zdr`) | Depends on upstream provider; pass `--zdr` (or set `ERB_OPENROUTER_ZDR=1`) to enforce per-request Zero Data Retention (`provider.zdr: true`) and/or enable ZDR globally in `openrouter.ai/settings/privacy`. `--zdr` automatically rejects `:free` models because free endpoints do not participate in OpenRouter's ZDR catalog. | **Safe for private repos with Paid ZDR endpoints (`--zdr` + paid model).** |
 | **5 (Public Only)** | **Free Tiers** (Gemini Free Tier & OpenRouter `:free` models like `cohere/north-mini-code:free`) | Free-tier endpoints are outside ZDR catalogs and may log prompts/completions or use them for model evaluation and training. | **Do NOT use for private/proprietary code.** Use for public or open-source repositories only. |
 
 ### Local Network Dashboard Security Note

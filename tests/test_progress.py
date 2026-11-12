@@ -403,6 +403,31 @@ def test_progress_header_displays_unknown_or_omitted_project_types() -> None:
     assert "Type:" not in output_none.getvalue()
 
 
+def test_progress_header_displays_openrouter_zdr_enforced() -> None:
+    """Verify ReviewStarted with zdr=True on OpenRouter displays 'OpenRouter (ZDR enforced)'."""
+    output_stream = io.StringIO()
+    console = Console(file=output_stream, force_terminal=False)
+    reporter = CLIProgressReporter(console=console)
+
+    reporter.on_event(
+        ReviewStarted(
+            repository_name="private-repo",
+            profile="auto",
+            provider="openrouter",
+            model="anthropic/claude-3.5-sonnet",
+            total_agents=5,
+            auth_line=(
+                "Auth: OpenRouter (ZDR enforced) · API key …abcd (from ERB_OPENROUTER_API_KEY)"
+            ),
+            zdr=True,
+        )
+    )
+
+    rendered = output_stream.getvalue()
+    assert "Provider:   OpenRouter (ZDR enforced)" in rendered
+    assert "Auth: OpenRouter (ZDR enforced)" in rendered
+
+
 def test_progress_renders_debug_details_when_debug_enabled() -> None:
     """Verify that CLIProgressReporter renders debug details only when debug is True."""
     # Debug disabled: only first line

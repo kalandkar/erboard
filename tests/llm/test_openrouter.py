@@ -196,3 +196,135 @@ def test_openrouter_self_healing_retry_on_invalid_json() -> None:
     all_debug = "\n".join(emitted)
     assert "⚠ [code-quality] Invalid JSON from LLM (attempt 1/" in all_debug
 
+
+def test_openrouter_zdr_passes_extra_body_in_generate_and_generate_structured() -> None:
+    """Verify zdr=True passes extra_body={'provider': {'zdr': True}} on every SDK call."""
+    provider = OpenRouterProvider(
+        api_key="test-key",
+        model="anthropic/claude-3.5-sonnet",
+        base_url="https://openrouter.ai/api/v1",
+        zdr=True,
+    )
+    assert provider._zdr is True
+    assert provider._extra_body() == {"provider": {"zdr": True}}
+
+    # 1. generate() -> chat.completions.create
+    gen_resp = MagicMock()
+    gen_resp.choices = [_make_mock_choice(content="plain text response")]
+    gen_resp.usage = None
+    with patch.object(
+        provider.client.chat.completions, "create", return_value=gen_resp
+    ) as mock_gen_create:
+        out = provider.generate(system_prompt="sys", user_prompt="usr")
+        assert out == "plain text response"
+        mock_gen_create.assert_called_once()
+        assert mock_gen_create.call_args.kwargs.get("extra_body") == {"provider": {"zdr": True}}
+
+    # 2. generate_structured() -> beta.chat.completions.parse
+    parse_resp = MagicMock()
+    parse_resp.choices = [_make_mock_choice(content='{"findings": ["ok"]}', parsed=None)]
+    parse_resp.usage = None
+    with patch.object(
+        provider.client.beta.chat.completions, "parse", return_value=parse_resp
+    ) as mock_parse:
+        parsed = provider.generate_structured(
+            system_prompt="sys",
+            user_prompt="usr",
+            response_model=DummyResponseModel,
+        )
+        assert parsed.findings == ["ok"]
+        mock_parse.assert_called_once()
+        assert mock_parse.call_args.kwargs.get("extra_body") == {"provider": {"zdr": True}}
+
+    # 3. generate_structured() fallback -> chat.completions.create (including retry without rf)
+    fallback_resp = MagicMock()
+    fallback_resp.choices = [_make_mock_choice(content='{"findings": ["fb"]}')]
+    fallback_resp.usage = None
+    fallback_calls: list[dict[str, Any]] = []
+
+    def mock_fallback_create(**kwargs: Any) -> Any:
+        fallback_calls.append(kwargs)
+        if "response_format" in kwargs:
+            raise RuntimeError("json_object unsupported")
+        return fallback_resp
+
+    with (
+        patch.object(
+            provider.client.beta.chat.completions,
+            "parse",
+            side_effect=Exception("parse unsupported"),
+        ),
+        patch.object(
+            provider.client.chat.completions,
+            "create",
+            side_effect=mock_fallback_create,
+        ),
+    ):
+        fb_result = provider.generate_structured(
+            system_prompt="sys",
+            user_prompt="usr",
+            response_model=DummyResponseModel,
+        )
+        assert fb_result.findings == ["fb"]
+        assert len(fallback_calls) == 2
+        assert fallback_calls[0].get("extra_body") == {"provider": {"zdr": True}}
+        assert fallback_calls[1].get("extra_body") == {"provider": {"zdr": True}}
+
+
+def test_openrouter_zdr_false_omits_extra_body() -> None:
+    """Verify zdr=False (default) omits extra_body from all OpenRouter SDK calls."""
+    provider = OpenRouterProvider(
+        api_key="test-key",
+        model="anthropic/claude-3.5-sonnet",
+        base_url="https://openrouter.ai/api/v1",
+    )
+    assert provider._zdr is False
+    assert provider._extra_body() is None
+
+    # 1. generate()
+    gen_resp = MagicMock()
+    gen_resp.choices = [_make_mock_choice(content="ok")]
+    gen_resp.usage = None
+    with patch.object(
+        provider.client.chat.completions, "create", return_value=gen_resp
+    ) as mock_gen_create:
+        provider.generate(system_prompt="sys", user_prompt="usr")
+        assert "extra_body" not in mock_gen_create.call_args.kwargs
+
+    # 2. generate_structured() -> parse()
+    parse_resp = MagicMock()
+    parse_resp.choices = [_make_mock_choice(content='{"findings": []}', parsed=None)]
+    parse_resp.usage = None
+    with patch.object(
+        provider.client.beta.chat.completions, "parse", return_value=parse_resp
+    ) as mock_parse:
+        provider.generate_structured(
+            system_prompt="sys",
+            user_prompt="usr",
+            response_model=DummyResponseModel,
+        )
+        assert "extra_body" not in mock_parse.call_args.kwargs
+
+    # 3. generate_structured() fallback -> create()
+    fb_resp = MagicMock()
+    fb_resp.choices = [_make_mock_choice(content='{"findings": []}')]
+    fb_resp.usage = None
+    with (
+        patch.object(
+            provider.client.beta.chat.completions,
+            "parse",
+            side_effect=Exception("parse failed"),
+        ),
+        patch.object(
+            provider.client.chat.completions,
+            "create",
+            return_value=fb_resp,
+        ) as mock_fb_create,
+    ):
+        provider.generate_structured(
+            system_prompt="sys",
+            user_prompt="usr",
+            response_model=DummyResponseModel,
+        )
+        assert "extra_body" not in mock_fb_create.call_args.kwargs
+

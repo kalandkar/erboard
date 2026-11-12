@@ -194,6 +194,7 @@ class AgentRunner:
         clock: ReviewClock | None = None,
         progress: ProgressReporter | None = None,
         fail_fast: bool = True,
+        zdr: bool = False,
     ) -> None:
         if registry is not None:
             if isinstance(registry, AgentRegistry):
@@ -217,6 +218,7 @@ class AgentRunner:
         self.state: ReviewState | None = None
         self.last_state: ReviewState | None = None
         self.fail_fast = fail_fast
+        self.zdr = bool(zdr)
 
     def _create_review_state(
         self,
@@ -292,11 +294,17 @@ class AgentRunner:
         if self.progress is not None:
             from erb.llm.vertex_diagnostics import format_auth_line
 
+            is_zdr = (
+                self.zdr
+                or (getattr(self.llm, "zdr", None) is True)
+                or (getattr(self.llm, "_zdr", None) is True)
+            )
             auth_line = format_auth_line(
                 self.provider,
                 vertex_project=getattr(self.llm, "project", None),
                 vertex_location=getattr(self.llm, "location", None),
                 api_key=getattr(self.llm, "api_key", None),
+                zdr=is_zdr,
             )
             self.progress.on_event(
                 ReviewStarted(
@@ -307,6 +315,7 @@ class AgentRunner:
                     total_agents=total_agents,
                     project_types=project_types,
                     auth_line=auth_line,
+                    zdr=is_zdr,
                 )
             )
             self.progress.on_event(RepositoryAnalysisStarted())
