@@ -206,6 +206,7 @@ def _format_ollama_privacy(
     from urllib.parse import urlparse
 
     from erb.llm.defaults import DEFAULT_BASE_URLS
+    from erb.llm.providers.ollama import is_ollama_cloud_model
 
     endpoint = (
         ollama_base_url
@@ -215,8 +216,7 @@ def _format_ollama_privacy(
     parsed = urlparse(endpoint if "://" in endpoint else f"http://{endpoint}")
     host = (parsed.hostname or "localhost").lower()
     is_local_host = host in {"localhost", "127.0.0.1", "::1"}
-    norm_model = model.strip().lower()
-    is_cloud_model = norm_model.endswith("-cloud") or norm_model.endswith(":cloud")
+    is_cloud_model = is_ollama_cloud_model(model)
 
     if not is_cloud_model and is_local_host:
         return (
@@ -231,33 +231,34 @@ def _format_ollama_privacy(
 
     if is_cloud_model and is_local_host:
         return (
-            "Data Privacy & Processing Notice — Ollama Cloud (Proxied)",
+            "Data Privacy & Processing Notice — Ollama Cloud",
             "yellow",
             f"Ollama Cloud (Proxied via {endpoint}) · {model}",
-            "Data leaves your machine over HTTPS, proxied via your local Ollama daemon "
-            "to Ollama Cloud infrastructure.",
+            f"Requests are proxied via your local Ollama daemon to Ollama Cloud infrastructure "
+            f"({endpoint}) for inference on '{model}' using your ollama signin account.",
             "Per Ollama's cloud policy, prompts and code are not stored, logged, or used "
             "for model training.",
         )
 
     if is_cloud_model:
-        destination = (
-            f"Cloud-tagged model ('-cloud' / ':cloud') on remote host ({host}): prompts and "
-            f"repository context leave your machine via {endpoint} to Ollama Cloud infrastructure."
+        return (
+            "Data Privacy & Processing Notice — Ollama Cloud",
+            "yellow",
+            f"Ollama Cloud (Proxied via {endpoint}) · {model}",
+            f"Requests are proxied via Ollama to Ollama Cloud infrastructure "
+            f"({endpoint} on {host}) for inference on '{model}' using your ollama signin account.",
+            "Per Ollama's cloud policy, prompts and code are not stored, logged, or used "
+            "for model training.",
         )
-        policy = (
-            "Per Ollama's cloud policy, Ollama Cloud does not store or train on prompts; "
-            f"transport and logging on {host} depend on that host's operator."
-        )
-    else:
-        destination = (
-            f"Remote Ollama endpoint detected ({host}): repository context leaves your "
-            f"machine over the network to {endpoint}."
-        )
-        policy = (
-            f"Data handling, transport security, and logging depend on the operator "
-            f"and configuration of {host}."
-        )
+
+    destination = (
+        f"Remote Ollama endpoint detected ({host}): repository context leaves your "
+        f"machine over the network to {endpoint}."
+    )
+    policy = (
+        f"Data handling, transport security, and logging depend on the operator "
+        f"and configuration of {host}."
+    )
 
     return (
         "Data Privacy & Processing Notice — Ollama Cloud / Remote",
@@ -1917,6 +1918,7 @@ def _run_hiring_signals_workflow(
             vertex_project=getattr(provider_instance, "project", None),
             vertex_location=getattr(provider_instance, "location", None),
             api_key=getattr(provider_instance, "api_key", None),
+            model=config.model,
         )
 
         progress_reporter.on_event(
@@ -1935,11 +1937,102 @@ def _run_hiring_signals_workflow(
         progress_reporter.on_event(RepositoryAnalysisCompleted(duration=analysis_duration))
 
     start_time = time.monotonic()
-    result = agent.run_chunked(
-        agent_context,
-        resume=should_resume,
-        progress=progress_reporter,
-    )
+    try:
+        result = agent.run_chunked(
+            agent_context,
+            resume=should_resume,
+            progress=progress_reporter,
+        )
+    except Exception as exc:
+        prov_str = str(config.provider or "").strip().lower().replace("_", "-")
+        is_vertex = (
+            prov_str in {"vertex-ai", "vertex", "vertexai"}
+            or getattr(provider_instance, "vertexai", False) is True
+        )
+        is_ollama = (
+            prov_str in {"ollama"}
+            or getattr(provider_instance, "__class__", type(provider_instance)).__name__
+            == "OllamaProvider"
+        )
+        is_openrouter = (
+            prov_str in {"openrouter"}
+            or getattr(provider_instance, "__class__", type(provider_instance)).__name__
+            == "OpenRouterProvider"
+        )
+        is_gemini = prov_str in {"gemini"} and not is_vertex
+        is_debug = bool(
+            getattr(review_config, "debug", False) or getattr(provider_instance, "debug", False)
+        )
+
+        is_fatal = False
+        panel_title = ""
+        error_panel_text = ""
+        explanation = None
+
+        if is_vertex:
+            from erb.llm.vertex_diagnostics import (
+                explain_vertex_error,
+                is_non_retryable_auth_error,
+                resolve_vertex_auth,
+            )
+
+            if is_non_retryable_auth_error(exc):
+                is_fatal = True
+                v_state = resolve_vertex_auth(
+                    vertex_project=getattr(provider_instance, "project", None),
+                    vertex_location=getattr(provider_instance, "location", None),
+                    api_key=getattr(provider_instance, "api_key", None),
+                )
+                explanation = explain_vertex_error(exc, v_state)
+                error_panel_text = (
+                    explanation.render(state=v_state, debug=is_debug)
+                    if explanation
+                    else str(exc)
+                )
+                panel_title = "[bold red]Vertex AI Request Error[/bold red]"
+        elif is_ollama:
+            from erb.llm.vertex_diagnostics import check_ollama_fatal_error
+
+            is_fatal, panel_title, error_panel_text = check_ollama_fatal_error(
+                exc,
+                model=config.model,
+                base_url=getattr(provider_instance, "base_url", None),
+                debug=is_debug,
+            )
+        elif is_openrouter:
+            from erb.llm.vertex_diagnostics import check_openrouter_fatal_error
+
+            is_fatal, panel_title, error_panel_text = check_openrouter_fatal_error(
+                exc,
+                model=config.model,
+                api_key=getattr(provider_instance, "api_key", None),
+                debug=is_debug,
+            )
+        elif is_gemini:
+            from erb.llm.vertex_diagnostics import check_gemini_fatal_error
+
+            is_fatal, panel_title, error_panel_text = check_gemini_fatal_error(
+                exc,
+                model=config.model,
+                api_key=getattr(provider_instance, "api_key", None),
+                debug=is_debug,
+            )
+
+        if is_fatal:
+            from rich.panel import Panel
+
+            from erb.llm.errors import AuthCircuitBreakerError
+
+            err_console = Console(stderr=True)
+            err_console.print(
+                Panel(
+                    error_panel_text,
+                    title=panel_title,
+                    border_style="red",
+                )
+            )
+            raise AuthCircuitBreakerError(error_panel_text, explanation=explanation) from exc
+        raise
     duration = time.monotonic() - start_time
     state.add_result(result)
 

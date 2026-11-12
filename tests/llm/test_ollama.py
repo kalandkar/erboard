@@ -438,3 +438,60 @@ def test_ollama_self_healing_retry_on_invalid_json() -> None:
     assert "⚠ [developer-experience] Invalid JSON from LLM (attempt 1/" in all_debug
 
 
+def test_is_ollama_cloud_model_in_ollama_module() -> None:
+    from erb.llm.providers.ollama import is_ollama_cloud_model
+
+    assert is_ollama_cloud_model("nemotron-3-super:cloud") is True
+    assert is_ollama_cloud_model("gemma4:31b-cloud") is True
+    assert is_ollama_cloud_model("gpt-oss:120b") is False
+    assert is_ollama_cloud_model("qwen2.5-coder:7b") is False
+
+
+def test_check_ollama_fatal_error_cases() -> None:
+    from erb.llm.vertex_diagnostics import check_ollama_fatal_error
+
+    # Case A: Local model 404
+    is_fatal, title, body = check_ollama_fatal_error(
+        Exception("404 model 'gpt-oss:120b' not found"),
+        model="gpt-oss:120b",
+        base_url="http://localhost:11434",
+    )
+    assert is_fatal is True
+    assert "Ollama Request Error" in title
+    assert "✗ Ollama model not found: 'gpt-oss:120b' (HTTP 404)." in body
+    assert "Using: Ollama (http://localhost:11434)" in body
+    assert "ollama pull gpt-oss:120b" in body
+    assert "ollama list" in body
+
+    # Case A: Cloud model 404
+    is_fatal, title, body = check_ollama_fatal_error(
+        Exception("404 model 'nemotron-3-super:cloud' not found"),
+        model="nemotron-3-super:cloud",
+        base_url="http://localhost:11434",
+    )
+    assert is_fatal is True
+    assert "ollama pull nemotron-3-super:cloud" in body
+    assert "ollama signin" in body
+
+    # Case B: Cloud model 401/403
+    is_fatal, title, body = check_ollama_fatal_error(
+        Exception("401 unauthorized: cloud session expired"),
+        model="nemotron-3-super:cloud",
+        base_url="http://localhost:11434",
+    )
+    assert is_fatal is True
+    assert "✗ Ollama Cloud authentication required for 'nemotron-3-super:cloud'." in body
+    assert "ollama signin" in body
+
+    # Case C: Connection refused
+    is_fatal, title, body = check_ollama_fatal_error(
+        ConnectionRefusedError("Connection refused to 127.0.0.1:11434"),
+        model="qwen2.5-coder:7b",
+        base_url="http://localhost:11434",
+    )
+    assert is_fatal is True
+    assert "✗ Could not connect to Ollama server at http://localhost:11434." in body
+    assert "ollama serve" in body
+
+
+

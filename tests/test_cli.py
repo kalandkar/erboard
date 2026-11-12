@@ -3001,4 +3001,64 @@ def test_cli_review_openrouter_zdr_with_paid_model_succeeds_and_updates_privacy_
         assert gem_cfg.openrouter_zdr is False
 
 
+def test_cli_ollama_cloud_vs_local_notices_and_auth_line(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("erb.cli._is_interactive_stdin", lambda: True)
+    monkeypatch.delenv("ERB_NO_CONFIRMATION", raising=False)
+    monkeypatch.delenv("ERB_OLLAMA_BASE_URL", raising=False)
+    mock_state = _mock_review_state(tmp_path)
+    wide_runner = CliRunner(env={"COLUMNS": "160"})
+
+    # 1. Cloud model nemotron-3-super:cloud
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        res = wide_runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--ollama",
+                "--model",
+                "nemotron-3-super:cloud",
+                "--no-serve",
+            ],
+            input="yes\n",
+        )
+        assert res.exit_code == 0, res.output
+        stderr_text = getattr(res, "stderr", "") or ""
+        flat_stderr = " ".join(stderr_text.replace("│", " ").split())
+        assert "Data Privacy & Processing Notice — Ollama Cloud" in flat_stderr
+        assert "ollama signin" in flat_stderr
+        assert "proxied via your local Ollama daemon to Ollama Cloud infrastructure" in flat_stderr
+        assert "Ollama (Local Offline)" not in flat_stderr
+        assert "100% local on this device" not in flat_stderr
+        assert mock_runner_cls.call_args.kwargs.get("model") == "nemotron-3-super:cloud"
+
+    # 2. Local model gpt-oss:120b
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        res = wide_runner.invoke(
+            app,
+            ["review", str(tmp_path), "--ollama", "--model", "gpt-oss:120b", "--no-serve"],
+            input="yes\n",
+        )
+        assert res.exit_code == 0, res.output
+        stderr_text = getattr(res, "stderr", "") or ""
+        flat_stderr = " ".join(stderr_text.replace("│", " ").split())
+        assert "Data Privacy & Processing Notice — Ollama (Local Offline)" in flat_stderr
+        assert "100% local on this device" in flat_stderr
+        assert "zero repository code or prompts leave your machine" in flat_stderr
+        assert "Ollama Cloud" not in flat_stderr
+        assert mock_runner_cls.call_args.kwargs.get("model") == "gpt-oss:120b"
+
+
+
 

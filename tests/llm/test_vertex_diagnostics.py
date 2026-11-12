@@ -428,3 +428,55 @@ def test_no_network_call_in_none_path(monkeypatch: pytest.MonkeyPatch) -> None:
     with patch("socket.socket", side_effect=guard_socket):
         state = resolve_vertex_auth()
         assert state.mode == "none"
+
+
+# Test 15: is_ollama_cloud_model helper
+def test_is_ollama_cloud_model_classification() -> None:
+    from erb.llm.vertex_diagnostics import is_ollama_cloud_model
+
+    assert is_ollama_cloud_model("nemotron-3-super:cloud") is True
+    assert is_ollama_cloud_model("gemma4:31b-cloud") is True
+    assert is_ollama_cloud_model("qwen3-coder:480b-cloud") is True
+    assert is_ollama_cloud_model("gpt-oss:120b") is False
+    assert is_ollama_cloud_model("qwen2.5-coder:7b") is False
+    assert is_ollama_cloud_model("") is False
+    assert is_ollama_cloud_model(None) is False
+
+
+# Test 16: format_auth_line differentiates Ollama cloud vs local
+def test_format_auth_line_ollama_cloud_vs_local(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Local model
+    line_local = format_auth_line("ollama", model="gpt-oss:120b")
+    assert line_local == "Auth: Ollama · local (no credential)"
+
+    line_local2 = format_auth_line("ollama", model="qwen2.5-coder:7b")
+    assert line_local2 == "Auth: Ollama · local (no credential)"
+
+    # Cloud model
+    line_cloud = format_auth_line("ollama", model="nemotron-3-super:cloud")
+    assert line_cloud == "Auth: Ollama · cloud session (via ollama signin)"
+
+    line_cloud2 = format_auth_line("ollama", model="gemma4:31b-cloud")
+    assert line_cloud2 == "Auth: Ollama · cloud session (via ollama signin)"
+
+    # Cloud model with explicit API key
+    monkeypatch.setenv("OLLAMA_API_KEY", "ollama_key_1234abcd")
+    line_keyed = format_auth_line("ollama", model="nemotron-3-super:cloud")
+    assert "Auth: Ollama · API key …abcd (from OLLAMA_API_KEY)" in line_keyed
+
+
+# Test 17: explain_vertex_error and is_non_retryable_auth_error ignore Ollama/OpenRouter
+def test_vertex_diagnostics_never_claim_ollama_or_openrouter_errors() -> None:
+    assert explain_vertex_error("Ollama request failed: 404 model not found") is None
+    assert explain_vertex_error("OpenRouter request failed: 401 unauthorized") is None
+    assert (
+        is_non_retryable_auth_error(
+            Exception("Ollama request failed: 404 model not found")
+        )
+        is False
+    )
+    assert (
+        is_non_retryable_auth_error(Exception("OpenRouter 401 unauthorized"))
+        is False
+    )
+

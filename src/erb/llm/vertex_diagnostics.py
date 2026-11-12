@@ -6,6 +6,8 @@ import subprocess
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from erb.llm.providers.ollama import is_ollama_cloud_model
+
 if TYPE_CHECKING:
     from erb.llm.config import LLMConfig
 
@@ -286,6 +288,27 @@ def format_auth_line(
         return f"Auth: OpenRouter{zdr_label} · API key {masked} (from {src})"
 
     if prov_str in (LLMProviderName.OLLAMA.value, "ollama"):
+        key = (
+            getattr(config, "api_key", None)
+            or kwargs.get("api_key")
+            or os.getenv("OLLAMA_API_KEY")
+            or os.getenv("ERB_OLLAMA_API_KEY")
+        )
+        if key and str(key).strip():
+            masked = mask_key(str(key).strip())
+            if getattr(config, "api_key", None) and not (
+                os.getenv("OLLAMA_API_KEY") or os.getenv("ERB_OLLAMA_API_KEY")
+            ):
+                src = "--api-key"
+            elif os.getenv("OLLAMA_API_KEY"):
+                src = get_env_source("OLLAMA_API_KEY") or "OLLAMA_API_KEY"
+            else:
+                src = get_env_source("ERB_OLLAMA_API_KEY") or "ERB_OLLAMA_API_KEY"
+            return f"Auth: Ollama · API key {masked} (from {src})"
+
+        model_name = getattr(config, "model", None) or kwargs.get("model")
+        if is_ollama_cloud_model(model_name):
+            return "Auth: Ollama · cloud session (via ollama signin)"
         return "Auth: Ollama · local (no credential)"
 
     return f"Auth: {provider} · unknown"
@@ -386,6 +409,9 @@ def explain_vertex_error(
     import re
 
     raw_text = str(exc)
+    text_lower = raw_text.lower()
+    if "ollama" in text_lower or "openrouter" in text_lower:
+        return None
     code: int | None = None
     status: str | None = None
     details: Any = None
@@ -670,6 +696,10 @@ def is_non_retryable_auth_error(exc: Exception) -> bool:
         return True
 
     text = str(exc)
+    text_lower = text.lower()
+    if "ollama" in text_lower or "openrouter" in text_lower:
+        return False
+
     text_upper = text.upper()
 
     # Transient errors must keep existing retry behavior
@@ -700,3 +730,283 @@ def is_non_retryable_auth_error(exc: Exception) -> bool:
         return True
 
     return False
+
+
+def check_ollama_fatal_error(
+    exc: Exception,
+    model: str,
+    base_url: str | None = None,
+    debug: bool = False,
+) -> tuple[bool, str, str]:
+    """Check if exception represents a non-retryable fatal Ollama failure.
+
+    Returns (is_fatal, panel_title, panel_body).
+    """
+    import re
+
+    from erb.llm.retry import is_overload_error, is_rate_limit_error
+
+    if is_rate_limit_error(exc) or is_overload_error(exc):
+        return False, "", ""
+
+    raw_text = str(exc)
+    text_lower = raw_text.lower()
+
+    code: int | None = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    if code is None and hasattr(exc, "__cause__") and exc.__cause__:
+        code = getattr(exc.__cause__, "status_code", None) or getattr(exc.__cause__, "code", None)
+    if code is None:
+        m = re.search(r"\b(400|401|403|404|500|502|503)\b", raw_text)
+        if m:
+            try:
+                code = int(m.group(1))
+            except ValueError:
+                code = None
+
+    raw_endpoint = (
+        base_url
+        or os.getenv("ERB_OLLAMA_BASE_URL")
+        or "http://localhost:11434"
+    ).strip().rstrip("/")
+    endpoint = raw_endpoint[:-3] if raw_endpoint.endswith("/v1") else raw_endpoint
+
+    # Case C — Connection Refused / Unreachable
+    cls_name = getattr(exc, "__class__", type(exc)).__name__
+    is_connection_error = (
+        isinstance(exc, (ConnectionRefusedError, ConnectionError))
+        or cls_name in ("APIConnectionError", "ConnectError")
+        or any(
+            phrase in text_lower
+            for phrase in (
+                "connection refused",
+                "connecterror",
+                "failed to connect",
+                "errno 111",
+                "could not connect",
+            )
+        )
+    )
+    if is_connection_error:
+        headline = f"✗ Could not connect to Ollama server at {endpoint}."
+        body = (
+            f"{headline}\n\n"
+            "Fix:\n"
+            "  Start the Ollama daemon with 'ollama serve' and retry."
+        )
+        if debug:
+            body += f"\n\nRaw error: {raw_text}"
+        return True, "[bold red]Ollama Request Error[/bold red]", body
+
+    # Case A — HTTP 404 / Model Not Found
+    is_not_found = (
+        code == 404
+        or "not found" in text_lower
+        or "404" in text_lower
+    )
+    if is_not_found:
+        headline = f"✗ Ollama model not found: '{model}' (HTTP 404)."
+        using_line = f"Using: Ollama ({endpoint})"
+        if is_ollama_cloud_model(model):
+            fix_lines = (
+                "Fix:\n"
+                f"  1. Pull/register the cloud model first: ollama pull {model}\n"
+                "  2. Ensure you are signed in to Ollama Cloud: ollama signin"
+            )
+        else:
+            fix_lines = (
+                "Fix:\n"
+                f"  1. Pull the model locally: ollama pull {model}\n"
+                "  2. List installed local models: ollama list"
+            )
+        body = f"{headline}\n{using_line}\n\n{fix_lines}"
+        if debug:
+            body += f"\n\nRaw error: {raw_text}"
+        return True, "[bold red]Ollama Request Error[/bold red]", body
+
+    # Case B — HTTP 401 / 403 / Unauthorized
+    is_auth_error = (
+        code in (401, 403)
+        or "unauthorized" in text_lower
+        or "permission denied" in text_lower
+        or "unauthenticated" in text_lower
+    )
+    if is_auth_error:
+        if is_ollama_cloud_model(model):
+            headline = f"✗ Ollama Cloud authentication required for '{model}'."
+            using_line = f"Using: Ollama ({endpoint})"
+            fix_lines = (
+                "Fix:\n"
+                "  Run 'ollama signin' in your terminal to authenticate with Ollama Cloud."
+            )
+        else:
+            headline = f"✗ Ollama request unauthorized for '{model}' (HTTP {code or '401/403'})."
+            using_line = f"Using: Ollama ({endpoint})"
+            fix_lines = (
+                "Fix:\n"
+                f"  Verify authorization credentials for Ollama at {endpoint}."
+            )
+        body = f"{headline}\n{using_line}\n\n{fix_lines}"
+        if debug:
+            body += f"\n\nRaw error: {raw_text}"
+        return True, "[bold red]Ollama Request Error[/bold red]", body
+
+    return False, "", ""
+
+
+def check_openrouter_fatal_error(
+    exc: Exception,
+    model: str,
+    api_key: str | None = None,
+    debug: bool = False,
+) -> tuple[bool, str, str]:
+    """Check if exception represents a non-retryable fatal OpenRouter failure.
+
+    Returns (is_fatal, panel_title, panel_body).
+    """
+    import re
+
+    from erb.llm.retry import is_overload_error, is_rate_limit_error
+    from erb.llm.settings import get_env_source
+
+    if is_rate_limit_error(exc) or is_overload_error(exc):
+        return False, "", ""
+
+    raw_text = str(exc)
+    text_lower = raw_text.lower()
+
+    code: int | None = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    if code is None and hasattr(exc, "__cause__") and exc.__cause__:
+        code = getattr(exc.__cause__, "status_code", None) or getattr(exc.__cause__, "code", None)
+    if code is None:
+        m = re.search(r"\b(400|401|403|404|500|502|503)\b", raw_text)
+        if m:
+            try:
+                code = int(m.group(1))
+            except ValueError:
+                code = None
+
+    key = api_key or os.getenv("ERB_OPENROUTER_API_KEY")
+    masked = mask_key(key) if key else "<not set>"
+    src = get_env_source("ERB_OPENROUTER_API_KEY") or "ERB_OPENROUTER_API_KEY"
+
+    is_auth_error = (
+        code in (401, 403)
+        or "invalid api key" in text_lower
+        or "unauthorized" in text_lower
+        or "authentication" in text_lower
+    )
+    if is_auth_error:
+        code_str = f"HTTP {code}" if code else "HTTP 401/403"
+        headline = f"✗ OpenRouter request rejected: API key invalid or unauthorized ({code_str})."
+        using_line = f"Using: OpenRouter API key {masked} from {src}"
+        fix_lines = (
+            "Fix:\n"
+            "  1. Verify your OpenRouter API key at https://openrouter.ai/keys\n"
+            "  2. Run 'erb setup --provider openrouter --api-key \"<KEY>\"' or "
+            "export ERB_OPENROUTER_API_KEY=<KEY>"
+        )
+        body = f"{headline}\n{using_line}\n\n{fix_lines}"
+        if debug:
+            body += f"\n\nRaw error: {raw_text}"
+        return True, "[bold red]OpenRouter Request Error[/bold red]", body
+
+    is_not_found = (
+        code == 404
+        or ("not found" in text_lower and ("model" in text_lower or "404" in text_lower))
+    )
+    if is_not_found:
+        headline = f"✗ OpenRouter model not found: '{model}' (HTTP 404)."
+        using_line = "Using: OpenRouter (https://openrouter.ai/api/v1)"
+        fix_lines = (
+            "Fix:\n"
+            "  Check available models at https://openrouter.ai/models "
+            f"and ensure '{model}' is valid."
+        )
+        body = f"{headline}\n{using_line}\n\n{fix_lines}"
+        if debug:
+            body += f"\n\nRaw error: {raw_text}"
+        return True, "[bold red]OpenRouter Request Error[/bold red]", body
+
+    return False, "", ""
+
+
+def check_gemini_fatal_error(
+    exc: Exception,
+    model: str,
+    api_key: str | None = None,
+    debug: bool = False,
+) -> tuple[bool, str, str]:
+    """Check if exception represents a non-retryable fatal Gemini (AI Studio) failure.
+
+    Returns (is_fatal, panel_title, panel_body).
+    """
+    import re
+
+    from erb.llm.retry import is_overload_error, is_rate_limit_error
+    from erb.llm.settings import get_env_source
+
+    if is_rate_limit_error(exc) or is_overload_error(exc):
+        return False, "", ""
+
+    raw_text = str(exc)
+    text_lower = raw_text.lower()
+
+    code: int | None = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    if code is None and hasattr(exc, "__cause__") and exc.__cause__:
+        code = getattr(exc.__cause__, "status_code", None) or getattr(exc.__cause__, "code", None)
+    if code is None:
+        m = re.search(r"\b(400|401|403|404|500|502|503)\b", raw_text)
+        if m:
+            try:
+                code = int(m.group(1))
+            except ValueError:
+                code = None
+
+    key = api_key or os.getenv("ERB_GEMINI_API_KEY")
+    masked = mask_key(key) if key else "<not set>"
+    src = get_env_source("ERB_GEMINI_API_KEY") or "ERB_GEMINI_API_KEY"
+
+    is_auth_error = (
+        code in (401, 403)
+        or "api_key_invalid" in text_lower
+        or "api_key_service_blocked" in text_lower
+        or "permission_denied" in text_lower
+        or "unauthorized" in text_lower
+        or "api key not valid" in text_lower
+    )
+    if is_auth_error:
+        code_str = f"HTTP {code}" if code else "HTTP 401/403"
+        headline = (
+            f"✗ Gemini AI Studio request rejected: API key invalid or unauthorized ({code_str})."
+        )
+        using_line = f"Using: Gemini API key {masked} from {src}"
+        fix_lines = (
+            "Fix:\n"
+            "  1. Verify your Gemini API key at https://aistudio.google.com/app/apikey\n"
+            '  2. Run \'erb setup --provider gemini --api-key "<KEY>"\' or '
+            "export ERB_GEMINI_API_KEY=<KEY>\n"
+            "  Note: If you intended to use Google Cloud Vertex AI, pass '--vertex-ai' instead."
+        )
+        body = f"{headline}\n{using_line}\n\n{fix_lines}"
+        if debug:
+            body += f"\n\nRaw error: {raw_text}"
+        return True, "[bold red]Gemini AI Studio Request Error[/bold red]", body
+
+    is_not_found = (
+        code == 404
+        or ("not found" in text_lower and ("model" in text_lower or "404" in text_lower))
+    )
+    if is_not_found:
+        headline = f"✗ Gemini AI Studio model not found: '{model}' (HTTP 404)."
+        using_line = "Using: Google AI Studio (generativelanguage.googleapis.com)"
+        fix_lines = (
+            "Fix:\n"
+            "  Check available models at https://ai.google.dev/gemini-api/docs/models/gemini "
+            f"and ensure '{model}' is valid."
+        )
+        body = f"{headline}\n{using_line}\n\n{fix_lines}"
+        if debug:
+            body += f"\n\nRaw error: {raw_text}"
+        return True, "[bold red]Gemini AI Studio Request Error[/bold red]", body
+
+    return False, "", ""

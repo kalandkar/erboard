@@ -871,3 +871,117 @@ def test_runner_synthesis_fallback_retains_checkpoint_and_retries_only_synthesis
     assert not chk_file.exists()
 
 
+def test_runner_ollama_404_renders_ollama_panel_never_vertex(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from erb.core.agent import Agent, AgentContext, AgentResult
+    from erb.llm.errors import AuthCircuitBreakerError
+
+    monkeypatch.setenv("ERB_VERTEX_API_KEY", "AQ.test1234abcd")
+
+    class FailingOllamaAgent(Agent):
+        name = "test-agent"
+        description = "Test agent failing with Ollama 404"
+
+        def should_run(self, context: AgentContext) -> bool:
+            return True
+
+        def run(self, context: AgentContext) -> AgentResult:
+            raise Exception("Ollama request failed: 404 model 'gpt-oss:120b' not found")
+
+    runner = AgentRunner(
+        agents=[FailingOllamaAgent()],
+        llm=None,
+        provider="ollama",
+        model="gpt-oss:120b",
+    )
+
+    with pytest.raises(AuthCircuitBreakerError):
+        runner.run_review(tmp_path)
+
+    captured = capsys.readouterr()
+    err = captured.err
+    assert "Ollama Request Error" in err
+    assert "✗ Ollama model not found: 'gpt-oss:120b' (HTTP 404)." in err
+    assert "ollama pull gpt-oss:120b" in err
+    assert "ollama list" in err
+    assert "Vertex AI Request Error" not in err
+    assert "--vertex-location" not in err
+    assert "ERB_VERTEX_API_KEY" not in err
+    assert "AQ." not in err
+
+
+def test_runner_ollama_cloud_model_404_renders_signin_guidance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from erb.core.agent import Agent, AgentContext, AgentResult
+    from erb.llm.errors import AuthCircuitBreakerError
+
+    monkeypatch.setenv("ERB_VERTEX_API_KEY", "AQ.test1234abcd")
+
+    class FailingOllamaCloudAgent(Agent):
+        name = "test-cloud-agent"
+        description = "Test agent failing with Ollama cloud 404"
+
+        def should_run(self, context: AgentContext) -> bool:
+            return True
+
+        def run(self, context: AgentContext) -> AgentResult:
+            raise Exception(
+                "Ollama request failed: 404 model 'nemotron-3-super:cloud' not found"
+            )
+
+    runner = AgentRunner(
+        agents=[FailingOllamaCloudAgent()],
+        llm=None,
+        provider="ollama",
+        model="nemotron-3-super:cloud",
+    )
+
+    with pytest.raises(AuthCircuitBreakerError):
+        runner.run_review(tmp_path)
+
+    captured = capsys.readouterr()
+    err = captured.err
+    assert "Ollama Request Error" in err
+    assert "✗ Ollama model not found: 'nemotron-3-super:cloud' (HTTP 404)." in err
+    assert "ollama pull nemotron-3-super:cloud" in err
+    assert "ollama signin" in err
+    assert "Vertex AI" not in err
+
+
+def test_runner_vertex_404_still_triggers_vertex_panel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from erb.core.agent import Agent, AgentContext, AgentResult
+    from erb.llm.errors import AuthCircuitBreakerError
+
+    monkeypatch.setenv("ERB_VERTEX_API_KEY", "AQ.test1234abcd")
+
+    class FailingVertexAgent(Agent):
+        name = "vertex-agent"
+        description = "Test agent failing with Vertex 404"
+
+        def should_run(self, context: AgentContext) -> bool:
+            return True
+
+        def run(self, context: AgentContext) -> AgentResult:
+            raise Exception("404 Model gemini-2.5-pro not found in location global")
+
+    runner = AgentRunner(
+        agents=[FailingVertexAgent()],
+        llm=None,
+        provider="vertex-ai",
+        model="gemini-2.5-pro",
+    )
+
+    with pytest.raises(AuthCircuitBreakerError):
+        runner.run_review(tmp_path)
+
+    captured = capsys.readouterr()
+    err = captured.err
+    assert "Vertex AI Request Error" in err
+    assert "--vertex-location" in err
+
+
+

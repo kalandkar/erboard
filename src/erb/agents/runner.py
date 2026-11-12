@@ -304,6 +304,7 @@ class AgentRunner:
                 vertex_project=getattr(self.llm, "project", None),
                 vertex_location=getattr(self.llm, "location", None),
                 api_key=getattr(self.llm, "api_key", None),
+                model=self.model,
                 zdr=is_zdr,
             )
             self.progress.on_event(
@@ -479,13 +480,84 @@ class AgentRunner:
                     )
                 except Exception as exc:
                     from erb.llm.errors import AuthCircuitBreakerError
-                    from erb.llm.vertex_diagnostics import (
-                        explain_vertex_error,
-                        is_non_retryable_auth_error,
-                        resolve_vertex_auth,
+
+                    prov_str = str(self.provider or "").strip().lower().replace("_", "-")
+                    llm_cls = getattr(self.llm, "__class__", type(self.llm)).__name__
+                    is_vertex = (
+                        prov_str in {"vertex-ai", "vertex", "vertexai"}
+                        or getattr(self.llm, "vertexai", False) is True
+                    )
+                    is_ollama = prov_str in {"ollama"} or llm_cls == "OllamaProvider"
+                    is_openrouter = prov_str in {"openrouter"} or llm_cls == "OpenRouterProvider"
+                    is_gemini = prov_str in {"gemini"} and not is_vertex
+
+                    is_debug = bool(
+                        getattr(self.progress, "debug", False)
+                        or getattr(self.llm, "debug", False)
                     )
 
-                    if is_non_retryable_auth_error(exc):
+                    is_fatal = False
+                    panel_title = ""
+                    error_panel_text = ""
+                    explanation = None
+
+                    if is_vertex:
+                        from erb.llm.vertex_diagnostics import (
+                            explain_vertex_error,
+                            is_non_retryable_auth_error,
+                            resolve_vertex_auth,
+                        )
+
+                        if is_non_retryable_auth_error(exc):
+                            is_fatal = True
+                            v_state = resolve_vertex_auth(
+                                vertex_project=getattr(self.llm, "project", None),
+                                vertex_location=getattr(self.llm, "location", None),
+                                api_key=getattr(self.llm, "api_key", None),
+                            )
+                            explanation = explain_vertex_error(exc, v_state)
+                            if explanation is not None:
+                                error_panel_text = explanation.render(
+                                    state=v_state,
+                                    debug=is_debug,
+                                )
+                            else:
+                                error_panel_text = (
+                                    f"✗ Request failed with auth/configuration error: {exc}"
+                                )
+                            panel_title = "[bold red]Vertex AI Request Error[/bold red]"
+
+                    elif is_ollama:
+                        from erb.llm.vertex_diagnostics import check_ollama_fatal_error
+
+                        is_fatal, panel_title, error_panel_text = check_ollama_fatal_error(
+                            exc,
+                            model=self.model,
+                            base_url=getattr(self.llm, "base_url", None),
+                            debug=is_debug,
+                        )
+
+                    elif is_openrouter:
+                        from erb.llm.vertex_diagnostics import check_openrouter_fatal_error
+
+                        is_fatal, panel_title, error_panel_text = check_openrouter_fatal_error(
+                            exc,
+                            model=self.model,
+                            api_key=getattr(self.llm, "api_key", None),
+                            debug=is_debug,
+                        )
+
+                    elif is_gemini:
+                        from erb.llm.vertex_diagnostics import check_gemini_fatal_error
+
+                        is_fatal, panel_title, error_panel_text = check_gemini_fatal_error(
+                            exc,
+                            model=self.model,
+                            api_key=getattr(self.llm, "api_key", None),
+                            debug=is_debug,
+                        )
+
+                    if is_fatal:
                         if self.progress is not None and hasattr(self.progress, "_stop_status"):
                             self.progress._stop_status()
 
@@ -506,26 +578,6 @@ class AgentRunner:
                             )
                             state.execution.agents.append(pending_exec)
 
-                        v_state = resolve_vertex_auth(
-                            vertex_project=getattr(self.llm, "project", None),
-                            vertex_location=getattr(self.llm, "location", None),
-                            api_key=getattr(self.llm, "api_key", None),
-                        )
-                        explanation = explain_vertex_error(exc, v_state)
-                        is_debug = bool(
-                            getattr(self.progress, "debug", False)
-                            or getattr(self.llm, "debug", False)
-                        )
-                        if explanation is not None:
-                            error_panel_text = explanation.render(
-                                state=v_state,
-                                debug=is_debug,
-                            )
-                        else:
-                            error_panel_text = (
-                                f"✗ Request failed with auth/configuration error: {exc}"
-                            )
-
                         from rich.console import Console
                         from rich.panel import Panel
 
@@ -533,7 +585,7 @@ class AgentRunner:
                         err_console.print(
                             Panel(
                                 error_panel_text,
-                                title="[bold red]Vertex AI Request Error[/bold red]",
+                                title=panel_title,
                                 border_style="red",
                             )
                         )

@@ -26,6 +26,14 @@ from erb.llm.structured import parse_structured_output
 T = TypeVar("T", bound=BaseModel)
 
 
+def is_ollama_cloud_model(model: str | None) -> bool:
+    """Return True if model is an Ollama Cloud model (ending with :cloud or -cloud)."""
+    if not model or not isinstance(model, str):
+        return False
+    norm = model.strip().lower()
+    return norm.endswith(":cloud") or norm.endswith("-cloud")
+
+
 class OllamaProvider(LLMProvider):
     model: str = ""
     timeout: float | None = None
