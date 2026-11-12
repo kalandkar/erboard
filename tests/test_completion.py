@@ -74,9 +74,11 @@ def test_review_options_relevance_ordering() -> None:
     assert opts[1] == "--hiring-signals"
     assert opts[2] == "--skip"
     assert opts[3] == "--fail-on"
+    assert "--no-confirmation" in opts
+    assert "-y" in opts
 
     for opt, desc in completions:
-        assert opt.startswith("--")
+        assert opt.startswith("-")
         assert len(desc) > 0
 
 
@@ -473,7 +475,7 @@ def test_target_commands_omit_local_directories_and_avoid_repeating_dot(
     after_vals = [v for v, _ in after_dot]
     assert "." not in after_vals
     assert after_dot[0][0] == expected_first_opt
-    assert all(v.startswith("--") for v in after_vals)
+    assert all(v.startswith("-") for v in after_vals)
     assert all("Local directory:" not in desc for _, desc in after_dot)
 
 

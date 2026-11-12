@@ -45,6 +45,8 @@ REVIEW_OPTION_SPECS: list[tuple[str, str]] = [
     ("--fresh", "Discard existing checkpoint and start a fresh review"),
     ("--fail-fast", "Abort review immediately if any specialist agent fails"),
     ("--agent-config", "Path to a custom agent_config.json file"),
+    ("--no-confirmation", "Skip interactive data privacy confirmation prompt (-y / --yes)"),
+    ("-y", "Skip interactive data privacy confirmation prompt"),
     ("--debug", "Emit provider timing, retry events, and diagnostics to stderr"),
 ]
 

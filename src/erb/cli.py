@@ -39,7 +39,7 @@ from erb.completion import (
     uninstall_completion,
 )
 from erb.evidence.selector import EvidenceSelector
-from erb.llm.config import LLMProviderName
+from erb.llm.config import LLMConfig, LLMProviderName
 from erb.llm.errors import (
     AuthCircuitBreakerError,
     LLMConfigurationError,
@@ -68,9 +68,41 @@ from erb.review.skip import parse_skip_agents, validate_skip_agents
 # Ensure help suggestion command text is clearly visible (white/grey) instead of dark blue
 typer.rich_utils.RICH_HELP = "Try [white]'{command_path} {help_option}'[/] for help."
 
+ERB_TAGLINE = (
+    "Multi-agent AI engineering review & hiring-signals assessment CLI for software repositories."
+)
+
+_ROOT_CLI_HELP = (
+    f"[bold cyan]Engineering Review Board (ERB)[/bold cyan] — {ERB_TAGLINE}\n\n"
+    "[not dim]"
+    "• [bold]Defect Review[/bold] ([cyan]erb review <repo>[/cyan]): "
+    "Runs up to 24 specialized engineering agents (Architecture, Security, Reliability, "
+    "Performance, Testing, DevOps, etc.) with context-aware auto-selection, cross-agent "
+    "synthesis, P0–P3 prioritization, and CI/CD quality gates ([cyan]--fail-on[/cyan]).\n"
+    "• [bold]Hiring Signals[/bold] ([cyan]erb review <repo> --hiring-signals[/cyan]): "
+    "Evaluates 100% of the repository across 18 engineering craft dimensions "
+    "and 3 stakeholder lenses.\n"
+    "• [bold]Interactive Dashboards[/bold] ([cyan]erb dashboard \\[repo][/cyan]): "
+    "Serves offline HTML dashboards (report.html & hiring-signals-report.html) "
+    "with triage, delta comparison, and WYSIWYG PDF export."
+    "[/not dim]\n\n"
+    "[bold not dim]Quick Start:[/bold not dim]\n"
+    "[not dim]"
+    "  $ [bold cyan]erb setup[/bold cyan]                      "
+    "Configure LLM credentials (~/.erb/.env)\n"
+    "  $ [bold cyan]erb review .[/bold cyan]                   "
+    "Run context-aware review on current repo\n"
+    "  $ [bold cyan]erb review . --hiring-signals[/bold cyan]  "
+    "Run full-repo hiring & craft assessment\n"
+    "  $ [bold cyan]erb dashboard .[/bold cyan]                "
+    "Open interactive HTML report dashboard"
+    "[/not dim]"
+)
+
 app = typer.Typer(
     name="erb",
-    help="AI-powered engineering review board.",
+    help=_ROOT_CLI_HELP,
+    rich_markup_mode="rich",
 )
 
 console = Console()
@@ -84,7 +116,301 @@ REPOSITORY_ARGUMENT = typer.Argument(
 )
 
 
-@app.callback()
+def _should_skip_privacy_confirmation(
+    no_confirmation: bool,
+    root_state: dict[str, Any],
+) -> bool:
+    """Return True when privacy confirmation is bypassed via flag or environment."""
+    env_flag = os.getenv("ERB_NO_CONFIRMATION", "").strip().lower()
+    return bool(
+        no_confirmation
+        or root_state.get("no_confirmation", False)
+        or env_flag in {"1", "true", "yes"}
+    )
+
+
+def _format_privacy_scope(review_scope_label: str) -> str:
+    """Normalize a scope label into a concise data-transmission description."""
+    normalized = review_scope_label.strip().lower()
+    if "hiring" in normalized:
+        return (
+            "Hiring Signals Assessment (--hiring-signals) — sends chunked "
+            "full-repository text (context.md) to the configured LLM provider."
+        )
+    if normalized in {"standard", "defect", "defect review"}:
+        return (
+            "Standard Defect Review — sends targeted repository file excerpts "
+            "(12-24 files per specialist agent) to the configured LLM provider."
+        )
+    return review_scope_label
+
+
+def _format_rich_link(url: str) -> str:
+    """Wrap a URL in Rich OSC-8 hyperlink markup so wrapped URLs stay clickable."""
+    return f"[link={url}]{url}[/link]"
+
+
+def _format_vertex_privacy(
+    model: str,
+    vertex_project: str | None,
+    vertex_location: str | None,
+) -> tuple[str, str, str, str, str]:
+    """Build title, border style, provider, destination, and policy text for Vertex AI."""
+    project = (
+        vertex_project
+        or os.getenv("ERB_VERTEX_PROJECT")
+        or os.getenv("GOOGLE_CLOUD_PROJECT")
+        or ""
+    ).strip()
+    location = (
+        vertex_location
+        or os.getenv("ERB_VERTEX_LOCATION")
+        or os.getenv("GOOGLE_CLOUD_LOCATION")
+        or "global"
+    ).strip()
+    if project:
+        destination = (
+            f"Data leaves your machine over HTTPS to Google Cloud (aiplatform.googleapis.com) "
+            f"via GCP Project '{project}' (ADC/IAM) in region '{location}'."
+        )
+    else:
+        destination = (
+            f"Data leaves your machine over HTTPS to Google Cloud (aiplatform.googleapis.com) "
+            f"(Vertex Express API Key) in region '{location}'. Pass --vertex-project for GCP "
+            "project IAM isolation."
+        )
+    zdr_url = (
+        "https://docs.cloud.google.com/"
+        "gemini-enterprise-agent-platform/resources/zero-data-retention"
+    )
+    policy = (
+        "Under Google Cloud terms, Google does NOT use customer prompts or code to train "
+        "foundation models without permission. Zero Data Retention (ZDR), caching controls, "
+        f"and VPC-SC are configured per GCP project.\n"
+        f"[bold]Zero Data Retention Docs:[/bold] {_format_rich_link(zdr_url)}"
+    )
+    return (
+        "Data Privacy & Processing Notice — Vertex AI (Gemini Enterprise)",
+        "cyan",
+        f"Google Cloud Vertex AI / Gemini Enterprise Agent Platform · {model}",
+        destination,
+        policy,
+    )
+
+
+def _format_ollama_privacy(
+    model: str,
+    ollama_base_url: str | None,
+) -> tuple[str, str, str, str, str]:
+    """Build title, border style, provider, destination, and policy text for Ollama."""
+    from urllib.parse import urlparse
+
+    from erb.llm.defaults import DEFAULT_BASE_URLS
+
+    endpoint = (
+        ollama_base_url
+        or os.getenv("ERB_OLLAMA_BASE_URL")
+        or DEFAULT_BASE_URLS[LLMProviderName.OLLAMA]
+    ).strip().rstrip("/")
+    parsed = urlparse(endpoint if "://" in endpoint else f"http://{endpoint}")
+    host = (parsed.hostname or "localhost").lower()
+    is_local_host = host in {"localhost", "127.0.0.1", "::1"}
+    norm_model = model.strip().lower()
+    is_cloud_model = norm_model.endswith("-cloud") or norm_model.endswith(":cloud")
+
+    if not is_cloud_model and is_local_host:
+        return (
+            "Data Privacy & Processing Notice — Ollama (Local Offline)",
+            "green",
+            f"Ollama Local ({endpoint}) · {model}",
+            "100% local on this device — zero repository code or prompts leave your "
+            "machine; no external cloud API calls are made.",
+            "All inference runs locally on your hardware with zero third-party data "
+            "retention or training exposure.",
+        )
+
+    if is_cloud_model and is_local_host:
+        return (
+            "Data Privacy & Processing Notice — Ollama Cloud (Proxied)",
+            "yellow",
+            f"Ollama Cloud (Proxied via {endpoint}) · {model}",
+            "Data leaves your machine over HTTPS, proxied via your local Ollama daemon "
+            "to Ollama Cloud infrastructure.",
+            "Per Ollama's cloud policy, prompts and code are not stored, logged, or used "
+            "for model training.",
+        )
+
+    if is_cloud_model:
+        destination = (
+            f"Cloud-tagged model ('-cloud' / ':cloud') on remote host ({host}): prompts and "
+            f"repository context leave your machine via {endpoint} to Ollama Cloud infrastructure."
+        )
+        policy = (
+            "Per Ollama's cloud policy, Ollama Cloud does not store or train on prompts; "
+            f"transport and logging on {host} depend on that host's operator."
+        )
+    else:
+        destination = (
+            f"Remote Ollama endpoint detected ({host}): repository context leaves your "
+            f"machine over the network to {endpoint}."
+        )
+        policy = (
+            f"Data handling, transport security, and logging depend on the operator "
+            f"and configuration of {host}."
+        )
+
+    return (
+        "Data Privacy & Processing Notice — Ollama Cloud / Remote",
+        "yellow",
+        f"Ollama ({endpoint}) · {model}",
+        destination,
+        policy,
+    )
+
+
+def _build_privacy_notice(
+    provider: LLMProviderName,
+    model: str,
+    review_scope_label: str,
+    vertex_project: str | None = None,
+    vertex_location: str | None = None,
+    ollama_base_url: str | None = None,
+) -> tuple[str, str, str]:
+    """Return (title, border_style, rich_body) describing provider data handling."""
+    if provider == LLMProviderName.VERTEX_AI:
+        title, border_style, prov_label, destination, policy = _format_vertex_privacy(
+            model, vertex_project, vertex_location
+        )
+    elif provider == LLMProviderName.OPENROUTER:
+        is_free = model.strip().lower().endswith(":free")
+        title = "Data Privacy & Processing Notice — OpenRouter"
+        border_style = "red" if is_free else "yellow"
+        prov_label = f"OpenRouter API · {model}"
+        destination = (
+            "Data leaves your machine over HTTPS to OpenRouter (openrouter.ai) "
+            "and is routed to third-party upstream model providers."
+        )
+        zdr_guide_url = "https://openrouter.ai/docs/guides/features/zdr"
+        provider_log_url = "https://openrouter.ai/docs/guides/privacy/provider-logging"
+        data_collection_url = "https://openrouter.ai/docs/guides/privacy/data-collection"
+        privacy_settings_url = "https://openrouter.ai/settings/privacy"
+        if is_free:
+            policy = (
+                "[bold red]Warning (:free route):[/bold red] ':free' OpenRouter models typically "
+                "permit prompt logging and model training by upstream providers. Do NOT use with "
+                "confidential or proprietary code. OpenRouter keeps prompt logging off by default, "
+                "but retains request metadata (token counts, latency) and screens traffic "
+                "in-flight for CSAM.\n"
+                f"[bold]Provider Policies:[/bold] {_format_rich_link(provider_log_url)}\n"
+                f"[bold]Data Collection:[/bold] {_format_rich_link(data_collection_url)}"
+            )
+        else:
+            policy = (
+                "Upstream retention varies by provider (Zero Retention vs. Safety Retention vs. "
+                "30-day storage). Enforce ZDR globally in account settings, via Guardrails, or "
+                'per request ("zdr": true). OpenRouter keeps prompt/response logging off by '
+                "default, retains request metadata (token counts, latency), and screens traffic "
+                "in-flight for CSAM.\n"
+                f"[bold]Account ZDR Settings:[/bold] {_format_rich_link(privacy_settings_url)}\n"
+                f"[bold]ZDR Guide:[/bold] {_format_rich_link(zdr_guide_url)}\n"
+                f"[bold]Provider Policies:[/bold] {_format_rich_link(provider_log_url)}\n"
+                f"[bold]Data Collection:[/bold] {_format_rich_link(data_collection_url)}"
+            )
+    elif provider == LLMProviderName.OLLAMA:
+        title, border_style, prov_label, destination, policy = _format_ollama_privacy(
+            model, ollama_base_url
+        )
+    else:
+        title = "Data Privacy & Processing Notice — Google Gemini"
+        border_style = "yellow"
+        prov_label = f"Google Gemini (AI Studio / Gemini Developer API) · {model}"
+        destination = (
+            "Data leaves your machine over HTTPS to Google Gemini API endpoints "
+            "(generativelanguage.googleapis.com)."
+        )
+        gemini_terms_url = "https://aistudio.google.com/docs/terms"
+        policy = (
+            "On the Free Tier, Google may use prompts and code to improve products "
+            "and review for abuse; on Pay-As-You-Go / Paid Billing keys, Google does "
+            "not use prompts or responses to train models.\n"
+            f"[bold]Terms of Service:[/bold] {_format_rich_link(gemini_terms_url)}"
+        )
+
+    scope_text = _format_privacy_scope(review_scope_label)
+    secret_line = (
+        "[bold]Secret Exclusion:[/bold] Sensitive credential files (.env, .env.* except "
+        ".env.example, *.pem, *.key, *.p12, id_rsa*, credentials.json, .aws/, .ssh/) "
+        "are automatically excluded locally."
+    )
+    tip_line = (
+        "[dim]Tip: Pass -y / --yes / --no-confirmation (or ERB_NO_CONFIRMATION=1) "
+        "to skip this prompt in CI/CD workflows.[/dim]"
+    )
+    body = "\n".join(
+        [
+            f"[bold]Provider / Model:[/bold] {prov_label}",
+            f"[bold]Review Scope:[/bold] {scope_text}",
+            f"[bold]Where Data Goes:[/bold] {destination}",
+            f"[bold]Retention & Training:[/bold] {policy}",
+            secret_line,
+            tip_line,
+        ]
+    )
+    return title, border_style, body
+
+
+def _is_interactive_stdin() -> bool:
+    """Return True when standard input is attached to an interactive terminal."""
+    return bool(sys.stdin.isatty())
+
+
+def _read_confirmation_line() -> str:
+    """Read a single confirmation response line from standard input."""
+    return sys.stdin.readline()
+
+
+def _confirm_data_processing(
+    config: LLMConfig,
+    *,
+    is_hiring_signals: bool,
+    skip_confirmation: bool,
+) -> None:
+    """Display provider privacy notice and require confirmation on interactive TTYs."""
+    if skip_confirmation or not _is_interactive_stdin():
+        return
+
+    from rich.panel import Panel
+
+    err_console = Console(stderr=True)
+    scope_label = "hiring-signals" if is_hiring_signals else "standard"
+    title, border_style, body = _build_privacy_notice(
+        provider=config.provider,
+        model=config.model,
+        review_scope_label=scope_label,
+        vertex_project=config.vertex_project,
+        vertex_location=config.vertex_location,
+        ollama_base_url=config.base_url,
+    )
+    err_console.print(Panel(body, title=f"[bold]{title}[/bold]", border_style=border_style))
+
+    try:
+        sys.stderr.write("Proceed with sending repository context for review? (yes/no) [n]: ")
+        sys.stderr.flush()
+        response = _read_confirmation_line()
+    except KeyboardInterrupt:
+        sys.stderr.write("\n")
+        err_console.print("Review cancelled — data processing was not confirmed.")
+        raise typer.Exit(code=130) from None
+    except EOFError:
+        err_console.print("Review cancelled — data processing was not confirmed.")
+        raise typer.Exit(code=1) from None
+
+    if response.strip().lower() not in {"y", "yes"}:
+        err_console.print("Review cancelled — data processing was not confirmed.")
+        raise typer.Exit(code=1)
+
+
+@app.callback(invoke_without_command=True)
 def main(
     ctx: typer.Context,
     gemini: bool = typer.Option(
@@ -125,6 +451,13 @@ def main(
         False,
         "--debug",
         help="Enable developer debug output (e.g. Ollama thinking traces).",
+    ),
+    no_confirmation: bool = typer.Option(
+        False,
+        "--no-confirmation",
+        "--yes",
+        "-y",
+        help="Skip interactive data privacy confirmation prompt (for CI/CD workflows).",
     ),
 ) -> None:
     if vertex_ai and openrouter:
@@ -169,6 +502,18 @@ def main(
     ctx.obj["model"] = model
     ctx.obj["format"] = format
     ctx.obj["debug"] = debug
+    ctx.obj["no_confirmation"] = no_confirmation
+
+    if ctx.invoked_subcommand is None:
+        import shutil
+
+        term_cols = shutil.get_terminal_size(fallback=(80, 24)).columns
+        if ctx.terminal_width is None:
+            ctx.terminal_width = term_cols
+        if ctx.max_content_width is None:
+            ctx.max_content_width = term_cols
+        typer.echo(ctx.get_help(), color=ctx.color)
+        raise typer.Exit(code=0)
 
 
 @app.command()
@@ -181,11 +526,206 @@ def version() -> None:
     )
 
 
+def _resolve_active_llm_status(
+    *,
+    ctx_provider: LLMProviderName | None = None,
+    ctx_model: str | None = None,
+) -> tuple[str, str, str, bool]:
+    """Resolve active provider, model, and safe status summary without exposing secrets."""
+    from erb.llm.defaults import DEFAULT_MODELS
+    from erb.llm.settings import (
+        get_env_source,
+        get_provider_api_key,
+        get_provider_base_url,
+        get_provider_model,
+        load_layered_env,
+    )
+
+    load_layered_env()
+
+    raw_env_provider = os.getenv("ERB_LLM_PROVIDER", "").strip()
+    selected_provider: LLMProviderName | None = ctx_provider
+    provider_source: str | None = None
+
+    if selected_provider is not None:
+        provider_source = "CLI flag"
+    elif raw_env_provider:
+        try:
+            selected_provider = LLMProviderName(raw_env_provider)
+            provider_source = get_env_source("ERB_LLM_PROVIDER") or "ERB_LLM_PROVIDER"
+        except ValueError:
+            default_model = ctx_model or DEFAULT_MODELS[LLMProviderName.GEMINI]
+            return (
+                raw_env_provider,
+                default_model,
+                f"Invalid ERB_LLM_PROVIDER '{raw_env_provider}' — run 'erb setup' to reconfigure",
+                False,
+            )
+
+    if selected_provider is None:
+        if os.getenv("ERB_GEMINI_API_KEY", "").strip():
+            selected_provider = LLMProviderName.GEMINI
+        elif (
+            os.getenv("ERB_VERTEX_PROJECT", "").strip()
+            or os.getenv("ERB_VERTEX_API_KEY", "").strip()
+        ):
+            selected_provider = LLMProviderName.VERTEX_AI
+        elif os.getenv("ERB_OPENROUTER_API_KEY", "").strip():
+            selected_provider = LLMProviderName.OPENROUTER
+        elif (
+            os.getenv("ERB_OLLAMA_MODEL", "").strip()
+            or os.getenv("ERB_OLLAMA_BASE_URL", "").strip()
+        ):
+            selected_provider = LLMProviderName.OLLAMA
+
+    if selected_provider is None:
+        default_provider = LLMProviderName.GEMINI
+        default_model = ctx_model or get_provider_model(default_provider)
+        return (
+            f"{default_provider.value} (default)",
+            default_model,
+            "Not configured yet — run 'erb setup' to configure provider credentials",
+            False,
+        )
+
+    resolved_model = ctx_model or get_provider_model(selected_provider)
+
+    api_key_env_map = {
+        LLMProviderName.GEMINI: "ERB_GEMINI_API_KEY",
+        LLMProviderName.OPENROUTER: "ERB_OPENROUTER_API_KEY",
+    }
+    if selected_provider in api_key_env_map:
+        env_var = api_key_env_map[selected_provider]
+        if (get_provider_api_key(selected_provider) or "").strip():
+            src = get_env_source(env_var) or env_var
+            return (
+                selected_provider.value,
+                resolved_model,
+                f"Configured (API key from {src})",
+                True,
+            )
+        return (
+            selected_provider.value,
+            resolved_model,
+            f"Not configured yet (missing {env_var} — run 'erb setup')",
+            False,
+        )
+
+    if selected_provider == LLMProviderName.VERTEX_AI:
+        project = (
+            os.getenv("ERB_VERTEX_PROJECT", "").strip()
+            or os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
+        )
+        location = (
+            os.getenv("ERB_VERTEX_LOCATION", "").strip()
+            or os.getenv("GOOGLE_CLOUD_LOCATION", "").strip()
+            or "global"
+        )
+        if project:
+            proj_key = (
+                "ERB_VERTEX_PROJECT"
+                if os.getenv("ERB_VERTEX_PROJECT", "").strip()
+                else "GOOGLE_CLOUD_PROJECT"
+            )
+            src = get_env_source(proj_key) or proj_key
+            return (
+                selected_provider.value,
+                resolved_model,
+                f"Configured (ADC project {project} @ {location}, from {src})",
+                True,
+            )
+        if (get_provider_api_key(LLMProviderName.VERTEX_AI) or "").strip():
+            src = get_env_source("ERB_VERTEX_API_KEY") or "ERB_VERTEX_API_KEY"
+            return (
+                selected_provider.value,
+                resolved_model,
+                f"Configured (Express API key from {src})",
+                True,
+            )
+        src_note = f" via {provider_source}" if provider_source else ""
+        status_msg = (
+            f"Not configured yet (selected{src_note}, missing project or API key — run 'erb setup')"
+        )
+        return (
+            selected_provider.value,
+            resolved_model,
+            status_msg,
+            False,
+        )
+
+    base_url = get_provider_base_url(LLMProviderName.OLLAMA) or "http://localhost:11434"
+    return (
+        selected_provider.value,
+        resolved_model,
+        f"Configured (local/endpoint: {base_url})",
+        True,
+    )
+
+
 @app.command()
-def hello() -> None:
-    """Verify that the CLI is working."""
+def hello(ctx: typer.Context) -> None:
+    """Verify CLI readiness and show ERB intro, active config, and quick start."""
+    from rich.markup import escape
+
+    from erb import __version__
+
+    root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
+    provider_label, model_name, status_text, is_configured = _resolve_active_llm_status(
+        ctx_provider=root_state.get("provider"),
+        ctx_model=root_state.get("model"),
+    )
+
+    console.print("[bold green]Engineering Review Board is ready.[/bold green]", highlight=False)
+    console.print()
     console.print(
-        "Engineering Review Board is ready.",
+        f"[bold cyan]Engineering Review Board (ERB)[/bold cyan] v{__version__}",
+        highlight=False,
+    )
+    console.print(ERB_TAGLINE, highlight=False)
+    console.print()
+    console.print("[bold]Core Capabilities:[/bold]", highlight=False)
+    console.print(
+        "  • [bold]Defect Review[/bold]:   24 defect specialist agents; "
+        "cross-agent synthesis, P0–P3\n"
+        "                     CI gates (--fail-on), --profile auto|full|quality|...",
+        highlight=False,
+    )
+    console.print(
+        "  • [bold]Hiring Signals[/bold]:  Full-repo 18-dimension craft evaluation "
+        "(--hiring-signals)",
+        highlight=False,
+    )
+    console.print(
+        "  • [bold]HTML Dashboards[/bold]: Offline interactive reports, triage, "
+        "& PDF (erb dashboard)",
+        highlight=False,
+    )
+    console.print()
+    console.print("[bold]Active Configuration:[/bold]", highlight=False)
+    console.print(f"  Provider:  {escape(provider_label)}", highlight=False)
+    console.print(f"  Model:     {escape(model_name)}", highlight=False)
+    status_style = "green" if is_configured else "yellow"
+    console.print(
+        f"  Status:    [{status_style}]{escape(status_text)}[/{status_style}]",
+        highlight=False,
+    )
+    console.print()
+    console.print("[bold]Next Steps:[/bold]", highlight=False)
+    console.print(
+        "  [bold cyan]erb setup[/bold cyan]         Configure LLM provider & API key",
+        highlight=False,
+    )
+    console.print(
+        "  [bold cyan]erb review .[/bold cyan]      Review current repository",
+        highlight=False,
+    )
+    console.print(
+        "  [bold cyan]erb dashboard .[/bold cyan]   View HTML reports",
+        highlight=False,
+    )
+    console.print(
+        "  [bold cyan]erb --help[/bold cyan]        See all commands and options",
+        highlight=False,
     )
 
 
@@ -730,6 +1270,13 @@ def review(
         "--hiring-signals",
         help="Run the isolated full-repository Hiring Signals assessment workflow.",
     ),
+    no_confirmation: bool = typer.Option(
+        False,
+        "--no-confirmation",
+        "--yes",
+        "-y",
+        help="Skip interactive data privacy confirmation prompt (for CI/CD workflows).",
+    ),
 ) -> None:
     """Run an AI engineering review."""
 
@@ -798,6 +1345,22 @@ def review(
         raise typer.BadParameter(str(exc)) from exc
 
     try:
+        skip_confirmation = _should_skip_privacy_confirmation(
+            no_confirmation=no_confirmation,
+            root_state=root_state,
+        )
+        config = review_config.build_llm_config()
+        is_hiring_signals = (
+            hiring_signals is True
+            or review_config.include_hiring_signals is True
+            or ReviewProfile.HIRING_SIGNALS in review_config.profiles
+        )
+        _confirm_data_processing(
+            config,
+            is_hiring_signals=is_hiring_signals,
+            skip_confirmation=skip_confirmation,
+        )
+
         analysis_start = time.monotonic()
         intelligence = RepositoryAnalyzer(
             review_config.repository,
@@ -809,7 +1372,6 @@ def review(
             config_path=review_config.agent_config,
         )
 
-        config = review_config.build_llm_config()
         if config.provider == LLMProviderName.VERTEX_AI:
             from erb.llm.vertex_diagnostics import (
                 format_vertex_unconfigured_panel,
@@ -851,11 +1413,6 @@ def review(
         provider_instance = create_llm_provider(config)
 
         # Isolated Hiring Signals workflow
-        is_hiring_signals = (
-            hiring_signals is True
-            or review_config.include_hiring_signals is True
-            or ReviewProfile.HIRING_SIGNALS in review_config.profiles
-        )
         if is_hiring_signals:
             _run_hiring_signals_workflow(
                 review_config=review_config,

@@ -106,7 +106,8 @@ def test_installed_cli_help_subprocess() -> None:
         check=False,
     )
     assert res.returncode == 0
-    assert "AI-powered engineering review board" in res.stdout
+    assert "Engineering Review Board (ERB)" in res.stdout
+    assert "Multi-agent AI engineering review" in res.stdout
 
 
 def test_installed_cli_version_subprocess() -> None:

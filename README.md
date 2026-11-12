@@ -355,8 +355,9 @@ uv run erb review [OPTIONS] {repository}
 | **Fresh Start** | `--fresh` | *Flag* | `False` | Discard existing checkpoint and start a completely fresh review. |
 | **Fail Fast** | `--fail-fast` | *Flag* | `False` | Abort review immediately if any specialist agent fails. |
 | **Debug** | `--debug` | *Flag* | `False` | Emit diagnostics (provider timing, retry events, Ollama thinking trace) to stderr. |
+| **Skip Confirmation** | `-y`, `--yes`, `--no-confirmation` | *Flag* | `False` | Skip interactive data privacy confirmation prompt before sending code (also honors `ERB_NO_CONFIRMATION=1`). |
 
-*(Note: Provider flags, `--model`, and `--debug` can also be specified before the subcommand, e.g., `erb --debug review .`)*
+*(Note: Provider flags, `--model`, `--debug`, and `-y`/`--yes`/`--no-confirmation` can also be specified before the subcommand, e.g., `erb -y --debug review .`)*
 
 ---
 
@@ -422,7 +423,7 @@ erb review . --gemini --vertex-ai --vertex-project "your-gcp-project-id"
 ##### Configuring Zero Data Retention (ZDR) on Vertex AI
 
 > [!NOTE]
-> Google Cloud terms and product features change over time. The official Google Cloud documentation on [Vertex AI Data Governance and Zero Data Retention](https://cloud.google.com/vertex-ai/generative-ai/docs/data-governance) is authoritative. ERB cannot verify or configure these settings on your behalf.
+> Google Cloud rebranded **Vertex AI** to **Gemini Enterprise Agent Platform** (keeping underlying endpoints such as `aiplatform.googleapis.com` and ERB's `--vertex-ai` flag compatible). Terms and product features change over time; the official Google Cloud documentation on [Gemini Enterprise Agent Platform and Zero Data Retention](https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/zero-data-retention) is authoritative. ERB cannot verify or configure these settings on your behalf.
 
 By default, Google Cloud does not use customer data to train foundation models under Google Cloud Customer Data Protection terms. However, achieving complete **Zero Data Retention (ZDR)** is a **project-level configuration** that you must perform in Google Cloud:
 
@@ -488,7 +489,7 @@ Pair any provider with ERB workflow options for automated CI/CD enforcement, web
 ```bash
 # CI/CD Quality Gate (Fail pipeline with exit code 1 if HIGH or CRITICAL issues exist):
 erb review . --vertex-ai --vertex-project "$GOOGLE_CLOUD_PROJECT" \
-  --fail-on high --format json -o erb-report.json
+  --fail-on high --format json -o erb-report.json --no-confirmation
 
 # Interactive HTML Report Dashboard (Serve locally and automatically open default browser):
 erb review . --gemini --serve
@@ -509,6 +510,7 @@ erb review ./candidate-submission --ollama --model "qwen3.5:9b" \
 ### How ERB Handles Your Code
 
 - **Targeted Code Transmission**: During `erb review`, ERB sends selected file excerpts or chunked repository text (`--hiring-signals`) to your chosen LLM provider.
+- **Interactive Data Privacy Notice & Confirmation**: When running interactively in a terminal, `erb review` displays a provider-specific **Data Privacy & Processing Notice** detailing where code will be sent, the provider's retention/training policy (distinguishing local Ollama vs `:cloud` / remote Ollama, Vertex AI / Gemini Enterprise Agent Platform GCP project ADC vs Express keys, Gemini AI Studio tiers, and OpenRouter `:free` vs ZDR routes), and asks for explicit confirmation (`Proceed with sending repository context for review? (yes/no) [n]:`) before making any LLM calls. Pass `-y` / `--yes` / `--no-confirmation` (or set `ERB_NO_CONFIRMATION=1`) to skip this prompt in CI/CD or scripted workflows.
 - **Automatic Secret & Key Exclusion**: Sensitive secret and credential files (`.env`, `.env.*` except safe templates like `.env.example`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`, `*.tfvars`, `.npmrc`, `.pypirc`, `.netrc`, `credentials.json`, `.aws/`, and `.ssh/`) are automatically excluded from scanning and context dumps.
 - **Provider-Level Data Retention**: Prompts cannot instruct a cloud LLM provider to delete server-side logs after processing; data retention and training policies are governed strictly by the provider and tier you select.
 
@@ -1020,6 +1022,7 @@ jobs:
             --profile quality \
             --fail-on high \
             --format json \
+            --no-confirmation \
             -o erb-report.json
 
       - name: Upload Review Artifact

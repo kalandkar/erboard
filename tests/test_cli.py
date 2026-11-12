@@ -51,11 +51,135 @@ def _mock_review_state_with_findings(
     return state
 
 
+_ERB_ENV_KEYS = (
+    "ERB_LLM_PROVIDER",
+    "ERB_LLM_MODEL",
+    "ERB_GEMINI_API_KEY",
+    "ERB_GEMINI_MODEL",
+    "ERB_VERTEX_PROJECT",
+    "ERB_VERTEX_LOCATION",
+    "ERB_VERTEX_API_KEY",
+    "ERB_VERTEX_MODEL",
+    "ERB_OPENROUTER_API_KEY",
+    "ERB_OPENROUTER_MODEL",
+    "ERB_OLLAMA_MODEL",
+    "ERB_OLLAMA_BASE_URL",
+    "GOOGLE_CLOUD_PROJECT",
+    "GOOGLE_CLOUD_LOCATION",
+)
+
+
+def _clear_erb_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in _ERB_ENV_KEYS:
+        # Ensure monkeypatch tracks the original state even when load_layered_env() sets keys later
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key, raising=False)
+
+
+_UNIFIED_TAGLINE = (
+    "Multi-agent AI engineering review & hiring-signals assessment CLI for software repositories."
+)
+
+
 def test_hello() -> None:
     result = runner.invoke(app, ["hello"])
 
     assert result.exit_code == 0
     assert "Engineering Review Board is ready." in result.stdout
+    assert "Engineering Review Board (ERB) v" in result.stdout
+    assert _UNIFIED_TAGLINE in " ".join(result.stdout.split())
+    assert "24 defect specialist agents" in result.stdout
+    assert "--hiring-signals" in result.stdout
+    assert "--fail-on" in result.stdout
+    assert "Active Configuration:" in result.stdout
+    assert "Next Steps:" in result.stdout
+    assert "erb setup" in result.stdout
+    assert "erb review ." in result.stdout
+    assert "erb dashboard ." in result.stdout
+    assert "erb --help" in result.stdout
+
+    wide_result = CliRunner(env={"COLUMNS": "140"}).invoke(app, ["hello"])
+    assert wide_result.exit_code == 0
+    assert _UNIFIED_TAGLINE in wide_result.stdout
+
+
+def test_hello_unconfigured_shows_setup_hint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_erb_env(monkeypatch)
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    result = runner.invoke(app, ["hello"])
+
+    assert result.exit_code == 0
+    assert "Engineering Review Board is ready." in result.stdout
+    assert "gemini (default)" in result.stdout
+    assert "gemini-3.1-flash-lite" in result.stdout
+    assert "Not configured yet" in result.stdout
+    assert "erb setup" in result.stdout
+
+
+def test_hello_configured_never_leaks_api_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_erb_env(monkeypatch)
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    env_file = tmp_path / ".erb" / ".env"
+    env_file.parent.mkdir(parents=True, exist_ok=True)
+    env_file.write_text(
+        "ERB_GEMINI_API_KEY=super-secret-gemini-api-key-98765\n"
+        "ERB_LLM_MODEL=gemini-custom-test\n",
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(app, ["hello"])
+
+    assert result.exit_code == 0
+    assert "Engineering Review Board is ready." in result.stdout
+    assert "Provider:  gemini" in result.stdout
+    assert "Model:     gemini-custom-test" in result.stdout
+    assert "Configured (API key from ~/.erb/.env)" in result.stdout
+    assert "super-secret-gemini-api-key-98765" not in result.output
+    assert "98765" not in result.output
+
+
+def test_cli_bare_invocation_shows_intro_and_help() -> None:
+    wide_runner = CliRunner(env={"COLUMNS": "140"})
+    result = wide_runner.invoke(app, [])
+    help_result = wide_runner.invoke(app, ["--help"])
+
+    assert result.exit_code == 0
+    assert result.output == help_result.output
+    assert "Missing command." not in result.output
+    assert "Engineering Review Board (ERB)" in result.stdout
+    assert _UNIFIED_TAGLINE in result.stdout
+    assert "Defect Review" in result.stdout
+    assert "Hiring Signals" in result.stdout
+    assert "Interactive Dashboards" in result.stdout
+    assert "erb dashboard [repo]" in result.stdout
+    assert "Quick Start:" in result.stdout
+    assert "erb setup" in result.stdout
+    assert "erb review ." in result.stdout
+    assert "erb review . --hiring-signals" in result.stdout
+    assert "erb dashboard ." in result.stdout
+    for cmd_name in ("review", "dashboard", "setup", "hello", "version"):
+        assert cmd_name in result.stdout
+
+
+def test_cli_root_help_displays_intro_and_quick_start() -> None:
+    wide_runner = CliRunner(env={"COLUMNS": "140"})
+    result = wide_runner.invoke(app, ["--help"])
+
+    assert result.exit_code == 0
+    assert "Engineering Review Board (ERB)" in result.stdout
+    assert _UNIFIED_TAGLINE in result.stdout
+    assert "erb dashboard [repo]" in result.stdout
+    assert "Quick Start:" in result.stdout
+    assert "erb setup" in result.stdout
+    assert "erb review . --hiring-signals" in result.stdout
+    assert "erb dashboard ." in result.stdout
 
 
 def test_version() -> None:
@@ -2436,5 +2560,298 @@ def test_cli_partial_review_cwd_uses_dot_heal_hint_and_keeps_json_stdout_clean(
     stderr_text = getattr(res, "stderr", "") or ""
     assert "run 'erb review .' again to retry only the failed steps" in stderr_text
     assert "Re-run 'erb review .' to retry only the failed agent(s) (scalability)" in stderr_text
+
+
+def test_cli_review_privacy_prompt_displays_provider_details_and_proceeds_on_yes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("erb.cli._is_interactive_stdin", lambda: True)
+    monkeypatch.delenv("ERB_NO_CONFIRMATION", raising=False)
+    monkeypatch.delenv("ERB_OLLAMA_BASE_URL", raising=False)
+    mock_state = _mock_review_state(tmp_path)
+    wide_runner = CliRunner(env={"COLUMNS": "160"})
+
+    cases: list[tuple[list[str], str, list[str]]] = [
+        (
+            ["review", str(tmp_path), "--gemini", "--model", "gemini-2.5-pro", "--no-serve"],
+            "yes\n",
+            [
+                "Google Gemini",
+                "generativelanguage.googleapis.com",
+                "https://aistudio.google.com/docs/terms",
+                "Standard Defect Review",
+                "Secret Exclusion",
+                "Proceed with sending repository context for review? (yes/no) [n]:",
+            ],
+        ),
+        (
+            [
+                "review",
+                str(tmp_path),
+                "--vertex-ai",
+                "--vertex-project",
+                "acme-proj",
+                "--vertex-location",
+                "us-central1",
+                "--no-serve",
+            ],
+            "y\n",
+            [
+                "Vertex AI (Gemini Enterprise)",
+                "Google Cloud Vertex AI / Gemini Enterprise Agent Platform",
+                "aiplatform.googleapis.com",
+                "acme-proj",
+                "us-central1",
+                "does NOT use customer prompts",
+                (
+                    "https://docs.cloud.google.com/"
+                    "gemini-enterprise-agent-platform/resources/zero-data-retention"
+                ),
+            ],
+        ),
+        (
+            [
+                "review",
+                str(tmp_path),
+                "--openrouter",
+                "--model",
+                "qwen/qwen-2.5-coder-32b-instruct:free",
+                "--no-serve",
+            ],
+            "yes\n",
+            [
+                "OpenRouter",
+                "openrouter.ai",
+                ":free",
+                "CSAM",
+                "https://openrouter.ai/docs/guides/privacy/provider-logging",
+                "https://openrouter.ai/docs/guides/privacy/data-collection",
+            ],
+        ),
+        (
+            [
+                "review",
+                str(tmp_path),
+                "--openrouter",
+                "--model",
+                "anthropic/claude-3.5-sonnet",
+                "--no-serve",
+            ],
+            "yes\n",
+            [
+                "OpenRouter",
+                "Guardrails",
+                '"zdr": true',
+                "CSAM",
+                "https://openrouter.ai/settings/privacy",
+                "https://openrouter.ai/docs/guides/features/zdr",
+                "https://openrouter.ai/docs/guides/privacy/provider-logging",
+                "https://openrouter.ai/docs/guides/privacy/data-collection",
+            ],
+        ),
+        (
+            ["review", str(tmp_path), "--ollama", "--model", "qwen3.5:9b", "--no-serve"],
+            "yes\n",
+            [
+                "Ollama (Local Offline)",
+                "100% local on this device",
+                "zero repository code or prompts leave your machine",
+            ],
+        ),
+        (
+            ["review", str(tmp_path), "--ollama", "--model", "gemma4:31b-cloud", "--no-serve"],
+            "yes\n",
+            [
+                "Ollama Cloud (Proxied",
+                "proxied via your local Ollama daemon to Ollama Cloud infrastructure",
+                "prompts and code are not stored, logged, or used for model training",
+            ],
+        ),
+    ]
+
+    for args, user_input, expected_fragments in cases:
+        with (
+            patch("erb.cli.create_llm_provider"),
+            patch("erb.cli.AgentRunner") as mock_runner_cls,
+        ):
+            mock_runner_cls.return_value.run_review.return_value = mock_state
+            res = wide_runner.invoke(app, args, input=user_input)
+
+            assert res.exit_code == 0, res.output
+            stderr_text = getattr(res, "stderr", "") or ""
+            flat_stderr = " ".join(stderr_text.replace("│", " ").split())
+            for fragment in expected_fragments:
+                assert fragment in flat_stderr
+            mock_runner_cls.return_value.run_review.assert_called_once()
+
+    # Remote Ollama URL detection via ERB_OLLAMA_BASE_URL
+    monkeypatch.setenv("ERB_OLLAMA_BASE_URL", "http://gpu-server.internal:11434")
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        remote_res = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--ollama", "--model", "qwen3.5:9b", "--no-serve"],
+            input="yes\n",
+        )
+        assert remote_res.exit_code == 0, remote_res.output
+        remote_stderr = " ".join(
+            (getattr(remote_res, "stderr", "") or "").replace("│", " ").split()
+        )
+        assert "Ollama Cloud / Remote" in remote_stderr
+        assert "gpu-server.internal" in remote_stderr
+
+    monkeypatch.delenv("ERB_OLLAMA_BASE_URL", raising=False)
+
+    # --format json keeps stdout strictly pure JSON even when interactive prompt renders to stderr
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        json_res = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--gemini", "--format", "json", "--no-serve"],
+            input="yes\n",
+        )
+        assert json_res.exit_code == 0, json_res.output
+        payload = json.loads(json_res.stdout)
+        assert isinstance(payload, dict)
+        assert "Data Privacy" not in json_res.stdout
+        assert "Proceed with sending" not in json_res.stdout
+        assert "Google Gemini" in (getattr(json_res, "stderr", "") or "")
+
+    # --hiring-signals reports full-repo context.md scope in the notice
+    with (
+        patch("erb.cli.create_llm_provider"),
+        patch("erb.cli._run_hiring_signals_workflow") as mock_hs,
+    ):
+        hs_res = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--gemini", "--hiring-signals", "--no-serve"],
+            input="yes\n",
+        )
+        assert hs_res.exit_code == 0, hs_res.output
+        hs_stderr = " ".join((getattr(hs_res, "stderr", "") or "").replace("│", " ").split())
+        assert "chunked full-repository text" in hs_stderr
+        assert "context.md" in hs_stderr
+        mock_hs.assert_called_once()
+
+    # OSC-8 hyperlink preserves complete Vertex ZDR URL even when wrapped at 80 columns
+    import io
+
+    from rich.console import Console
+    from rich.panel import Panel
+
+    from erb.cli import _build_privacy_notice
+    from erb.llm.config import LLMProviderName
+
+    v_title, v_style, v_body = _build_privacy_notice(
+        LLMProviderName.VERTEX_AI, "gemini-3.5-flash-lite", "standard"
+    )
+    buf = io.StringIO()
+    tty_console = Console(file=buf, width=80, force_terminal=True, color_system="truecolor")
+    tty_console.print(Panel(v_body, title=f"[bold]{v_title}[/bold]", border_style=v_style))
+    expected_zdr = (
+        "https://docs.cloud.google.com/"
+        "gemini-enterprise-agent-platform/resources/zero-data-retention"
+    )
+    assert f";{expected_zdr}\x1b\\" in buf.getvalue()
+
+
+def test_cli_review_privacy_prompt_cancels_on_no_or_empty(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("erb.cli._is_interactive_stdin", lambda: True)
+    monkeypatch.delenv("ERB_NO_CONFIRMATION", raising=False)
+
+    for user_input in ("no\n", "n\n", "\n", ""):
+        with (
+            patch("erb.cli.RepositoryAnalyzer") as mock_analyzer,
+            patch("erb.cli.create_llm_provider") as mock_create,
+            patch("erb.cli.AgentRunner") as mock_runner_cls,
+        ):
+            res = runner.invoke(
+                app,
+                ["review", str(tmp_path), "--gemini", "--no-serve"],
+                input=user_input,
+            )
+            assert res.exit_code == 1
+            stderr_text = getattr(res, "stderr", "") or ""
+            assert "Review cancelled — data processing was not confirmed." in stderr_text
+            mock_analyzer.assert_not_called()
+            mock_create.assert_not_called()
+            mock_runner_cls.assert_not_called()
+            assert not (tmp_path / "report.html").exists()
+
+    # Ctrl+C (KeyboardInterrupt) cancels cleanly with exit code 130 and no traceback
+    def _raise_interrupt() -> str:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("erb.cli._read_confirmation_line", _raise_interrupt)
+    with (
+        patch("erb.cli.create_llm_provider") as mock_create,
+        patch("erb.cli.AgentRunner") as mock_runner_cls,
+    ):
+        res = runner.invoke(app, ["review", str(tmp_path), "--gemini", "--no-serve"])
+        assert res.exit_code == 130
+        assert "Traceback" not in res.output
+        stderr_text = getattr(res, "stderr", "") or ""
+        assert "Review cancelled — data processing was not confirmed." in stderr_text
+        mock_create.assert_not_called()
+        mock_runner_cls.assert_not_called()
+
+
+def test_cli_review_no_confirmation_flag_skips_prompt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("erb.cli._is_interactive_stdin", lambda: True)
+    monkeypatch.delenv("ERB_NO_CONFIRMATION", raising=False)
+    mock_state = _mock_review_state(tmp_path)
+
+    flag_invocations = [
+        ["review", str(tmp_path), "-y", "--no-serve"],
+        ["review", str(tmp_path), "--yes", "--no-serve"],
+        ["review", str(tmp_path), "--no-confirmation", "--no-serve"],
+        ["-y", "review", str(tmp_path), "--no-serve"],
+        ["--yes", "review", str(tmp_path), "--no-serve"],
+        ["--no-confirmation", "review", str(tmp_path), "--no-serve"],
+    ]
+
+    for args in flag_invocations:
+        with (
+            patch("erb.cli.create_llm_provider"),
+            patch("erb.cli.AgentRunner") as mock_runner_cls,
+        ):
+            mock_runner_cls.return_value.run_review.return_value = mock_state
+            res = runner.invoke(app, args, input="")
+            assert res.exit_code == 0, res.output
+            stderr_text = getattr(res, "stderr", "") or ""
+            assert "Data Privacy & Processing Notice" not in stderr_text
+            assert "Proceed with sending repository context for review?" not in stderr_text
+            mock_runner_cls.return_value.run_review.assert_called_once()
+
+    for env_val in ("1", "true", "YES"):
+        monkeypatch.setenv("ERB_NO_CONFIRMATION", env_val)
+        with (
+            patch("erb.cli.create_llm_provider"),
+            patch("erb.cli.AgentRunner") as mock_runner_cls,
+        ):
+            mock_runner_cls.return_value.run_review.return_value = mock_state
+            res = runner.invoke(
+                app,
+                ["review", str(tmp_path), "--no-serve"],
+                input="",
+            )
+            assert res.exit_code == 0, res.output
+            stderr_text = getattr(res, "stderr", "") or ""
+            assert "Data Privacy & Processing Notice" not in stderr_text
+            mock_runner_cls.return_value.run_review.assert_called_once()
+
 
 
