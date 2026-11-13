@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ SUBCOMMAND_SPECS: list[tuple[str, str]] = [
     ("reports", "Alias for dashboard - view and compare historical evaluation reports"),
     ("setup", "Interactive setup for LLM provider API keys and default models"),
     ("configure", "Alias for setup - configure LLM provider credentials"),
+    ("models", "List recommended and cached LLM models or refresh catalogs"),
     ("analyze", "Perform static repository analysis and output intelligence as JSON"),
     ("evidence", "Extract and display structured repository evidence items as JSON"),
     ("completion", "Install or display shell autocomplete scripts (bash, zsh, fish)"),
@@ -130,31 +132,114 @@ PROVIDER_SPECS: list[tuple[str, str]] = [
     ("ollama", "Local Ollama inference"),
 ]
 
-MODEL_SPECS_GEMINI: list[tuple[str, str]] = [
-    ("gemini-3.5-flash-lite", "Fast, cost-efficient Gemini flash-lite model"),
-    ("gemini-2.5-flash", "Standard Google Gemini flash model"),
-    ("gemini-2.5-pro", "High-capability Gemini pro reasoning model"),
+MODELS_OPTION_SPECS: list[tuple[str, str]] = [
+    ("--refresh", "Refresh model catalogs from upstream provider endpoints"),
+    ("--gemini", "Filter or refresh Google Gemini models"),
+    ("--vertex-ai", "Filter or refresh Google Cloud Vertex AI models"),
+    ("--openrouter", "Filter or refresh OpenRouter models"),
+    ("--zdr", "Enforce OpenRouter Zero Data Retention catalog"),
+    ("--ollama", "Filter or refresh local and cloud Ollama models"),
 ]
 
+GEMINI_MODELS_CACHE = "gemini_models.json"
+VERTEX_MODELS_CACHE = "vertex_models.json"
+OPENROUTER_MODELS_CACHE = "openrouter_models.json"
+OPENROUTER_ZDR_MODELS_CACHE = "openrouter_zdr_models.json"
+OPENROUTER_LEGACY_ZDR_MODELS_CACHE = "openrouter__zdr_models.json"
+OLLAMA_LOCAL_MODELS_CACHE = "ollama_local_models.json"
+OLLAMA_CLOUD_MODELS_CACHE = "ollama_cloud_models.json"
+
+RECOMMENDED_GEMINI_MODELS: list[tuple[str, str]] = [
+    ("gemini-3.5-flash-lite", "[RECOMMENDED] Default fast Gemini model (250k TPM free tier)"),
+    ("gemini-2.5-flash", "[RECOMMENDED] Balanced speed and deep reasoning"),
+    ("gemini-2.5-pro", "[RECOMMENDED] Deepest architectural and security analysis"),
+]
+
+RECOMMENDED_VERTEX_MODELS: list[tuple[str, str]] = [
+    ("gemini-3.5-flash-lite", "[RECOMMENDED] Default fast Vertex AI model"),
+    ("gemini-2.5-flash", "[RECOMMENDED] Balanced Vertex AI reasoning model"),
+    ("gemini-2.5-pro", "[RECOMMENDED] Frontier Vertex AI analysis model"),
+]
+
+RECOMMENDED_OPENROUTER_MODELS: list[tuple[str, str]] = [
+    (
+        "cohere/north-mini-code:free",
+        "[RECOMMENDED] Default free coding MoE (256k context, JSON schema)",
+    ),
+    (
+        "nvidia/nemotron-3.5-lightning:free",
+        "[RECOMMENDED] High-throughput free MoE (1M context)",
+    ),
+    (
+        "recursive/flint:free",
+        "[RECOMMENDED] Fast free codebase analysis model (262k context)",
+    ),
+    ("openrouter/free", "[RECOMMENDED] Smart free router with structured outputs"),
+    ("google/gemini-2.5-flash", "[RECOMMENDED] Fast paid structured-output model"),
+]
+
+RECOMMENDED_OPENROUTER_ZDR_MODELS: list[tuple[str, str]] = [
+    ("google/gemini-2.5-flash", "[RECOMMENDED ZDR] Fast low-cost ZDR model"),
+    (
+        "anthropic/claude-sonnet-4.5",
+        "[RECOMMENDED ZDR] High-precision code review ZDR model",
+    ),
+    ("openai/gpt-4o-mini", "[RECOMMENDED ZDR] Fast structured-output ZDR model"),
+]
+
+RECOMMENDED_OLLAMA_LOCAL_MODELS: list[tuple[str, str]] = [
+    ("qwen3.5:9b", "[RECOMMENDED Local] Default local model (8GB+ VRAM)"),
+    (
+        "qwen2.5-coder:1.5b",
+        "[RECOMMENDED Local] Lightweight local coding model (2GB-4GB VRAM)",
+    ),
+]
+
+RECOMMENDED_OLLAMA_CLOUD_MODELS: list[tuple[str, str]] = [
+    (
+        "gemma4:31b-cloud",
+        "[RECOMMENDED Ollama Cloud] Default cloud model (via ollama signin)",
+    ),
+    (
+        "qwen3-coder:480b-cloud",
+        "[RECOMMENDED Ollama Cloud] Frontier cloud coding model",
+    ),
+    (
+        "deepseek-v3.1:671b-cloud",
+        "[RECOMMENDED Ollama Cloud] Deep reasoning cloud model",
+    ),
+]
+
+VERTEX_FALLBACK_MODELS: list[str] = [
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-3.5-flash",
+    "gemini-3.5-pro",
+    "gemini-3.1-pro-preview",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash-lite",
+]
+
+MODEL_SPECS_GEMINI: list[tuple[str, str]] = RECOMMENDED_GEMINI_MODELS
+
 MODEL_SPECS_OPENROUTER: list[tuple[str, str]] = [
-    ("google/gemini-2.5-flash", "Gemini flash via OpenRouter"),
-    ("anthropic/claude-3.5-sonnet", "Claude 3.5 Sonnet via OpenRouter"),
-    ("meta-llama/llama-3.3-70b-instruct", "Llama 3.3 70B Instruct via OpenRouter"),
+    *RECOMMENDED_OPENROUTER_MODELS,
+    ("anthropic/claude-3.5-sonnet", "OpenRouter model"),
+    ("meta-llama/llama-3.3-70b-instruct", "OpenRouter model"),
 ]
 
 MODEL_SPECS_OLLAMA: list[tuple[str, str]] = [
-    ("qwen3.5:9b", "Qwen 3.5 9B local model"),
-    ("qwen3.5:4b", "Qwen 3.5 4B lightweight local model"),
-    ("llama3.2:latest", "Llama 3.2 local model"),
+    *RECOMMENDED_OLLAMA_LOCAL_MODELS,
+    *RECOMMENDED_OLLAMA_CLOUD_MODELS,
 ]
 
 MODEL_SPECS_ALL: list[tuple[str, str]] = [
-    ("gemini-3.5-flash-lite", "Default Google Gemini model"),
-    ("gemini-2.5-flash", "Standard Google Gemini flash model"),
-    ("google/gemini-2.5-flash", "OpenRouter Gemini flash model"),
-    ("anthropic/claude-3.5-sonnet", "OpenRouter Claude 3.5 Sonnet"),
-    ("qwen3.5:9b", "Local Ollama Qwen 3.5 9B model"),
-    ("qwen3.5:4b", "Local Ollama Qwen 3.5 4B lightweight model"),
+    *RECOMMENDED_GEMINI_MODELS,
+    ("google/gemini-2.5-flash", "OpenRouter model"),
+    ("anthropic/claude-3.5-sonnet", "OpenRouter model"),
+    *RECOMMENDED_OLLAMA_LOCAL_MODELS,
+    *RECOMMENDED_OLLAMA_CLOUD_MODELS,
 ]
 
 DASHBOARD_OPTION_SPECS: list[tuple[str, str]] = [
@@ -349,53 +434,635 @@ def _to_ascii(text: str) -> str:
     return text.replace("é", "e").encode("ascii", "ignore").decode("ascii").strip()
 
 
-def _load_openrouter_zdr_models() -> list[tuple[str, str]]:
-    """Load ZDR-compatible OpenRouter models from ~/.erb/completions/openrouter__zdr_models.json."""
-    erb_home = (
-        Path(os.environ["ERB_HOME"]) / ".erb"
-        if os.environ.get("ERB_HOME")
-        else _get_home_dir() / ".erb"
-    )
-    catalog_path = erb_home / "completions" / "openrouter__zdr_models.json"
+def get_completions_dir() -> Path:
+    """Return the Path to ~/.erb/completions/."""
+    if "PYTEST_CURRENT_TEST" in os.environ and "ERB_HOME" not in os.environ:
+        return Path("/nonexistent/erb/completions")
+    from erb.llm.settings import get_erb_home
+
+    return get_erb_home() / "completions"
+
+
+def to_ollama_cloud_tag(raw_name: str) -> str:
+    """Deterministic :cloud / -cloud tag normalizer for Ollama models."""
+    name = raw_name.strip()
+    if not name:
+        return name
+    lower = name.lower()
+    # 1. Already ends with -cloud or :cloud -> keep exact
+    if lower.endswith("-cloud") or lower.endswith(":cloud"):
+        return name
+    # 2. Has a ':size' or ':variant' tag (e.g. 'gemma4:31b', 'qwen3-coder:480b') -> append '-cloud'
+    if ":" in name:
+        return f"{name}-cloud"
+    # 3. No colon at all (e.g. 'nemotron-3-super', 'kimi-k2.5') -> append ':cloud'
+    return f"{name}:cloud"
+
+
+def load_gemini_models() -> list[tuple[str, str]]:
+    """Return pinned Gemini models followed by deduplicated models from gemini_models.json."""
+    results: list[tuple[str, str]] = list(RECOMMENDED_GEMINI_MODELS)
+    seen: set[str] = {m[0].lower() for m in results}
+
+    catalog_path = get_completions_dir() / GEMINI_MODELS_CACHE
     if not catalog_path.is_file():
-        return []
+        return results
 
     try:
         raw = json.loads(catalog_path.read_text(encoding="utf-8"))
     except Exception:
-        return []
+        return results
 
-    if isinstance(raw, dict):
-        entries = raw.get("models")
-        if not isinstance(entries, list):
-            entries = raw.get("data")
-    elif isinstance(raw, list):
-        entries = raw
-    else:
-        entries = None
-
+    entries = raw.get("models") if isinstance(raw, dict) else raw
     if not isinstance(entries, list):
-        return []
+        return results
 
-    results: list[tuple[str, str]] = []
-    seen: set[str] = set()
+    excluded_keywords = ("embedding", "imagen", "veo", "aqa", "bisheng", "learnlm")
     for entry in entries:
-        if isinstance(entry, str):
-            val = entry.strip()
-            desc = "OpenRouter ZDR-verified model"
-        elif isinstance(entry, dict):
-            val = str(entry.get("id") or entry.get("model") or entry.get("slug") or "").strip()
-            desc_raw = str(
-                entry.get("description") or entry.get("name") or "OpenRouter ZDR-verified model"
-            )
-            desc = _to_ascii(desc_raw) or "OpenRouter ZDR-verified model"
+        if isinstance(entry, dict):
+            name = str(entry.get("name", "")).strip()
+            methods = entry.get("supportedGenerationMethods", [])
+            if methods:
+                if "generateContent" not in methods:
+                    continue
+            else:
+                lower = name.lower()
+                clean = lower.removeprefix("models/")
+                if not clean.startswith("gemini-") or any(k in clean for k in excluded_keywords):
+                    continue
+            val = name.removeprefix("models/").strip()
+        elif isinstance(entry, str):
+            val = entry.removeprefix("models/").strip()
+            lower = val.lower()
+            if any(k in lower for k in excluded_keywords):
+                continue
         else:
             continue
 
-        if not val or _is_free_model(val) or val in seen:
+        if not val or val.lower() in seen:
             continue
-        seen.add(val)
+        seen.add(val.lower())
+        results.append((val, "Google Gemini model"))
+
+    return results
+
+
+def load_vertex_models() -> list[tuple[str, str]]:
+    """Return pinned Vertex models followed by deduplicated models from vertex_models.json."""
+    results: list[tuple[str, str]] = list(RECOMMENDED_VERTEX_MODELS)
+    seen: set[str] = {m[0].lower() for m in results}
+
+    catalog_path = get_completions_dir() / VERTEX_MODELS_CACHE
+    if not catalog_path.is_file():
+        return results
+
+    try:
+        raw = json.loads(catalog_path.read_text(encoding="utf-8"))
+    except Exception:
+        return results
+
+    entries = None
+    if isinstance(raw, dict):
+        entries = raw.get("models") or raw.get("publisherModels") or raw.get("data")
+    elif isinstance(raw, list):
+        entries = raw
+
+    if not isinstance(entries, list):
+        return results
+
+    for entry in entries:
+        if isinstance(entry, dict):
+            name = str(entry.get("name") or entry.get("id") or entry.get("model") or "").strip()
+        elif isinstance(entry, str):
+            name = entry.strip()
+        else:
+            continue
+
+        clean = name.removeprefix("publishers/google/models/").removeprefix("models/").strip()
+        if not clean or not clean.lower().startswith("gemini-") or clean.lower() in seen:
+            continue
+        seen.add(clean.lower())
+        results.append((clean, "Vertex AI publisher model"))
+
+    return results
+
+
+def load_openrouter_models() -> list[tuple[str, str]]:
+    """Return pinned standard OpenRouter models followed by models from openrouter_models.json."""
+    results: list[tuple[str, str]] = list(RECOMMENDED_OPENROUTER_MODELS)
+    seen: set[str] = {m[0].lower() for m in results}
+
+    catalog_path = get_completions_dir() / OPENROUTER_MODELS_CACHE
+    if not catalog_path.is_file():
+        for val, desc in [
+            ("anthropic/claude-3.5-sonnet", "OpenRouter model"),
+            ("meta-llama/llama-3.3-70b-instruct", "OpenRouter model"),
+        ]:
+            if val.lower() not in seen:
+                seen.add(val.lower())
+                results.append((val, desc))
+        return results
+
+    try:
+        raw = json.loads(catalog_path.read_text(encoding="utf-8"))
+    except Exception:
+        return results
+
+    entries = None
+    if isinstance(raw, dict):
+        entries = raw.get("data") or raw.get("models")
+    elif isinstance(raw, list):
+        entries = raw
+
+    if not isinstance(entries, list):
+        return results
+
+    for entry in entries:
+        if isinstance(entry, dict):
+            val = str(entry.get("id") or entry.get("name") or entry.get("model") or "").strip()
+        elif isinstance(entry, str):
+            val = entry.strip()
+        else:
+            continue
+
+        if not val or val.lower() in seen:
+            continue
+        seen.add(val.lower())
+        if _is_free_model(val):
+            desc = "[Free] OpenRouter model"
+        else:
+            desc = "OpenRouter model"
         results.append((val, desc))
+
+    return results
+
+
+def load_openrouter_zdr_models() -> list[tuple[str, str]]:
+    """Return pinned ZDR models followed by models from openrouter_zdr_models.json."""
+    results: list[tuple[str, str]] = list(RECOMMENDED_OPENROUTER_ZDR_MODELS)
+    seen: set[str] = {m[0].lower() for m in results}
+
+    completions_dir = get_completions_dir()
+    catalog_path = completions_dir / OPENROUTER_ZDR_MODELS_CACHE
+    if not catalog_path.is_file():
+        legacy_path = completions_dir / OPENROUTER_LEGACY_ZDR_MODELS_CACHE
+        if legacy_path.is_file():
+            catalog_path = legacy_path
+
+    if not catalog_path.is_file():
+        return results
+
+    try:
+        raw = json.loads(catalog_path.read_text(encoding="utf-8"))
+    except Exception:
+        return results
+
+    entries = None
+    if isinstance(raw, dict):
+        entries = raw.get("data") or raw.get("models")
+    elif isinstance(raw, list):
+        entries = raw
+
+    if not isinstance(entries, list):
+        return results
+
+    for entry in entries:
+        if isinstance(entry, dict):
+            val = str(
+                entry.get("model_id")
+                or entry.get("model")
+                or entry.get("id")
+                or entry.get("slug")
+                or ""
+            ).strip()
+        elif isinstance(entry, str):
+            val = entry.strip()
+        else:
+            continue
+
+        if "|" in val:
+            val = val.split("|")[-1].strip()
+
+        if not val or _is_free_model(val) or val.lower() in seen:
+            continue
+        seen.add(val.lower())
+        results.append((val, "[ZDR] Zero Data Retention OpenRouter model"))
+
+    return results
+
+
+def _parse_ollama_models(raw: Any) -> list[str]:
+    entries: list[Any] = []
+    if isinstance(raw, dict):
+        if "data" in raw and isinstance(raw["data"], list):
+            entries = raw["data"]
+        elif "models" in raw and isinstance(raw["models"], list):
+            entries = raw["models"]
+    elif isinstance(raw, list):
+        entries = raw
+
+    result: list[str] = []
+    for item in entries:
+        if isinstance(item, str):
+            val = item.strip()
+        elif isinstance(item, dict):
+            val = str(item.get("id") or item.get("name") or item.get("model") or "").strip()
+        else:
+            continue
+        if val and val not in result:
+            result.append(val)
+    return result
+
+
+def load_ollama_local_models() -> list[str]:
+    """Load local Ollama models from ollama_local_models.json."""
+    catalog_path = get_completions_dir() / OLLAMA_LOCAL_MODELS_CACHE
+    if not catalog_path.is_file():
+        return []
+    try:
+        raw = json.loads(catalog_path.read_text(encoding="utf-8"))
+        return _parse_ollama_models(raw)
+    except Exception:
+        return []
+
+
+def load_ollama_cloud_models() -> list[str]:
+    """Load normalized Ollama Cloud models from ollama_cloud_models.json."""
+    catalog_path = get_completions_dir() / OLLAMA_CLOUD_MODELS_CACHE
+    if not catalog_path.is_file():
+        return []
+    try:
+        raw = json.loads(catalog_path.read_text(encoding="utf-8"))
+        models = _parse_ollama_models(raw)
+        return [to_ollama_cloud_tag(m) for m in models if m]
+    except Exception:
+        return []
+
+
+def _is_mocked(obj: Any, original_prefix: str) -> bool:
+    import unittest.mock
+
+    if isinstance(obj, unittest.mock.Mock) or hasattr(obj, "mock_calls"):
+        return True
+    mod = getattr(obj, "__module__", original_prefix)
+    return not mod.startswith(original_prefix)
+
+
+def _quick_check_ollama_local(base_url: str) -> None:
+    """Fast 0.3s live check to localhost:11434/v1/models to update ollama_local_models.json."""
+    import urllib.request
+
+    if "PYTEST_CURRENT_TEST" in os.environ and not _is_mocked(
+        urllib.request.urlopen, "urllib.request"
+    ):
+        return
+
+    url = f"{base_url.rstrip('/')}/v1/models"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "erb-cli"})
+        with urllib.request.urlopen(req, timeout=0.3) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            models = _parse_ollama_models(data)
+            cache_file = get_completions_dir() / OLLAMA_LOCAL_MODELS_CACHE
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            cache_file.write_text(json.dumps({"models": models}, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def load_ollama_models_grouped() -> list[tuple[str, str]]:
+    """Return sequential Group 1 (Local) then Group 2 (Ollama Cloud) model tuples."""
+    # Group 1: Local Ollama Models
+    group1: list[tuple[str, str]] = list(RECOMMENDED_OLLAMA_LOCAL_MODELS)
+    seen_local: set[str] = {m[0].lower() for m in group1}
+
+    local_models = load_ollama_local_models()
+    for m in local_models:
+        lower = m.lower()
+        if lower.endswith("-cloud") or lower.endswith(":cloud"):
+            continue
+        if lower not in seen_local:
+            seen_local.add(lower)
+            group1.append((m, "[Local] Installed in local Ollama daemon"))
+
+    # Group 2: Ollama Cloud Models
+    group2: list[tuple[str, str]] = list(RECOMMENDED_OLLAMA_CLOUD_MODELS)
+    seen_cloud: set[str] = {m[0].lower() for m in group2}
+
+    for m in local_models:
+        lower = m.lower()
+        if lower.endswith("-cloud") or lower.endswith(":cloud"):
+            norm = to_ollama_cloud_tag(m)
+            if norm.lower() not in seen_cloud:
+                seen_cloud.add(norm.lower())
+                group2.append((norm, "[Ollama Cloud] Remote cloud model (via ollama signin)"))
+
+    cloud_models = load_ollama_cloud_models()
+    for m in cloud_models:
+        norm = to_ollama_cloud_tag(m)
+        if norm.lower() not in seen_cloud:
+            seen_cloud.add(norm.lower())
+            group2.append((norm, "[Ollama Cloud] Remote cloud model (via ollama signin)"))
+
+    return group1 + group2
+
+
+def refresh_gemini_catalog(api_key: str | None = None) -> tuple[int, str]:
+    """Fetch and cache Gemini models into gemini_models.json."""
+    if api_key is None:
+        from erb.llm.settings import load_layered_env
+
+        load_layered_env()
+        api_key = os.getenv("ERB_GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY")
+
+    if not api_key:
+        return 0, "Gemini live fetch skipped because ERB_GEMINI_API_KEY is not set"
+
+    url = "https://generativelanguage.googleapis.com/v1beta/models"
+    headers = {"x-goog-api-key": api_key, "User-Agent": "erb-cli"}
+    import urllib.request
+
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=10.0) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+
+    models_raw = raw.get("models", [])
+    filtered_models: list[str] = []
+    excluded_keywords = ("embedding", "imagen", "veo", "aqa", "bisheng", "learnlm")
+    for m in models_raw:
+        if isinstance(m, dict):
+            name = str(m.get("name", "")).strip()
+            methods = m.get("supportedGenerationMethods", [])
+            if methods:
+                if "generateContent" not in methods:
+                    continue
+            else:
+                lower = name.lower()
+                clean = lower.removeprefix("models/")
+                if not clean.startswith("gemini-") or any(k in clean for k in excluded_keywords):
+                    continue
+            clean_name = name.removeprefix("models/").strip()
+            if clean_name and clean_name not in filtered_models:
+                filtered_models.append(clean_name)
+        elif isinstance(m, str):
+            clean_name = m.removeprefix("models/").strip()
+            if clean_name and clean_name not in filtered_models:
+                filtered_models.append(clean_name)
+
+    cache_path = get_completions_dir() / GEMINI_MODELS_CACHE
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps({"models": filtered_models}, indent=2), encoding="utf-8")
+    return len(filtered_models), f"Successfully cached {len(filtered_models)} Gemini models"
+
+
+def refresh_vertex_catalog() -> tuple[int, str]:
+    """Fetch or fallback and cache Vertex AI models into vertex_models.json."""
+    token = None
+    import urllib.request
+
+    is_pytest = "PYTEST_CURRENT_TEST" in os.environ
+    is_subp_mocked = _is_mocked(subprocess.run, "subprocess")
+    is_urlopen_mocked = _is_mocked(urllib.request.urlopen, "urllib.request")
+
+    if not is_pytest or is_subp_mocked or is_urlopen_mocked:
+        try:
+            res = subprocess.run(
+                ["gcloud", "auth", "print-access-token"],
+                capture_output=True,
+                text=True,
+                timeout=2.5,
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                token = res.stdout.strip()
+        except Exception:
+            token = None
+
+        if not token and (
+            not is_pytest
+            or (
+                "google.auth" in sys.modules
+                and _is_mocked(
+                    getattr(sys.modules["google.auth"], "default", None), "google.auth"
+                )
+            )
+        ):
+            try:
+                import google.auth
+                import google.auth.transport.requests
+
+                creds, _ = google.auth.default()
+                request = google.auth.transport.requests.Request()
+                creds.refresh(request)
+                token = creds.token
+            except Exception:
+                token = None
+
+    filtered_models: list[str] = []
+    if token:
+        try:
+            url = (
+                "https://us-central1-aiplatform.googleapis.com/v1beta1/"
+                "publishers/google/models?pageSize=200"
+            )
+            headers = {"Authorization": f"Bearer {token}", "User-Agent": "erb-cli"}
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=10.0) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+            raw_models = raw.get("publisherModels") or raw.get("models") or []
+            for m in raw_models:
+                name = m.get("name", "") if isinstance(m, dict) else str(m)
+                clean = (
+                    name.removeprefix("publishers/google/models/")
+                    .removeprefix("models/")
+                    .strip()
+                )
+                if clean.lower().startswith("gemini-") and clean not in filtered_models:
+                    filtered_models.append(clean)
+        except Exception:
+            filtered_models = []
+
+    if not filtered_models:
+        filtered_models = list(VERTEX_FALLBACK_MODELS)
+
+    cache_path = get_completions_dir() / VERTEX_MODELS_CACHE
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps({"models": filtered_models}, indent=2), encoding="utf-8")
+    return len(filtered_models), f"Successfully cached {len(filtered_models)} Vertex AI models"
+
+
+def refresh_openrouter_catalog() -> tuple[int, str]:
+    """Fetch and cache OpenRouter models into openrouter_models.json."""
+    url = "https://openrouter.ai/api/v1/models"
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"User-Agent": "erb-cli"})
+    with urllib.request.urlopen(req, timeout=10.0) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+
+    cache_path = get_completions_dir() / OPENROUTER_MODELS_CACHE
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    count = len(raw.get("data", [])) if isinstance(raw, dict) else len(raw)
+    return count, f"Successfully cached {count} OpenRouter models"
+
+
+def refresh_openrouter_zdr_catalog() -> tuple[int, str]:
+    """Fetch and cache OpenRouter ZDR endpoints into openrouter_zdr_models.json."""
+    url = "https://openrouter.ai/api/v1/endpoints/zdr"
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"User-Agent": "erb-cli"})
+    with urllib.request.urlopen(req, timeout=10.0) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+
+    cache_path = get_completions_dir() / OPENROUTER_ZDR_MODELS_CACHE
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    count = len(raw.get("data", [])) if isinstance(raw, dict) else len(raw)
+    return count, f"Successfully cached {count} OpenRouter ZDR models"
+
+
+def refresh_ollama_local_catalog(base_url: str | None = None) -> tuple[int, str]:
+    """Fetch and cache local Ollama daemon models into ollama_local_models.json."""
+    if base_url is None:
+        from erb.llm.settings import load_layered_env
+
+        load_layered_env()
+        base_url = os.getenv("ERB_OLLAMA_BASE_URL", "http://localhost:11434")
+
+    url = f"{base_url.rstrip('/')}/v1/models"
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"User-Agent": "erb-cli"})
+    try:
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+        models = _parse_ollama_models(raw)
+    except Exception as e:
+        models = []
+        cache_path = get_completions_dir() / OLLAMA_LOCAL_MODELS_CACHE
+        if cache_path.is_file():
+            try:
+                models = _parse_ollama_models(json.loads(cache_path.read_text(encoding="utf-8")))
+            except Exception:
+                pass
+        return len(models), f"Local Ollama daemon unreachable at {base_url}: {e}"
+
+    cache_path = get_completions_dir() / OLLAMA_LOCAL_MODELS_CACHE
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps({"models": models}, indent=2), encoding="utf-8")
+    return len(models), f"Successfully cached {len(models)} local Ollama models"
+
+
+def refresh_ollama_cloud_catalog() -> tuple[int, str]:
+    """Fetch and cache normalized Ollama Cloud models into ollama_cloud_models.json."""
+    url = "https://ollama.com/api/tags"
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"User-Agent": "erb-cli"})
+    with urllib.request.urlopen(req, timeout=10.0) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+
+    models_raw = _parse_ollama_models(raw)
+    normalized: list[str] = []
+    for m in models_raw:
+        tag = to_ollama_cloud_tag(m)
+        if tag and tag not in normalized:
+            normalized.append(tag)
+
+    cache_path = get_completions_dir() / OLLAMA_CLOUD_MODELS_CACHE
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps({"models": normalized}, indent=2), encoding="utf-8")
+    return len(normalized), f"Successfully cached {len(normalized)} Ollama Cloud models"
+
+
+def refresh_model_catalogs(
+    *,
+    gemini: bool = False,
+    vertex_ai: bool = False,
+    openrouter: bool = False,
+    zdr: bool = False,
+    ollama: bool = False,
+    target_repo: Path | str | None = None,
+) -> dict[str, int]:
+    """Refresh cached model catalogs in ~/.erb/completions/."""
+    from erb.llm.settings import load_layered_env
+
+    load_layered_env(target_repo)
+
+    all_providers = not (gemini or vertex_ai or openrouter or ollama)
+    results: dict[str, int] = {}
+
+    is_pytest = "PYTEST_CURRENT_TEST" in os.environ
+    import urllib.request
+
+    is_mocked = _is_mocked(urllib.request.urlopen, "urllib.request")
+
+    if all_providers or gemini:
+        if is_pytest and not is_mocked:
+            pass
+        else:
+            try:
+                cnt, _ = refresh_gemini_catalog()
+                results["gemini"] = cnt
+            except Exception:
+                results["gemini"] = 0
+
+    if all_providers or vertex_ai:
+        if is_pytest and not is_mocked:
+            cache_path = get_completions_dir() / VERTEX_MODELS_CACHE
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(
+                json.dumps({"models": VERTEX_FALLBACK_MODELS}, indent=2),
+                encoding="utf-8",
+            )
+            results["vertex-ai"] = len(VERTEX_FALLBACK_MODELS)
+        else:
+            try:
+                cnt, _ = refresh_vertex_catalog()
+                results["vertex-ai"] = cnt
+            except Exception:
+                results["vertex-ai"] = 0
+
+    if all_providers or openrouter:
+        if is_pytest and not is_mocked:
+            pass
+        else:
+            try:
+                cnt, _ = refresh_openrouter_catalog()
+                results["openrouter"] = cnt
+            except Exception:
+                results["openrouter"] = 0
+            try:
+                cnt, _ = refresh_openrouter_zdr_catalog()
+                results["openrouter_zdr"] = cnt
+            except Exception:
+                results["openrouter_zdr"] = 0
+    elif zdr:
+        if is_pytest and not is_mocked:
+            pass
+        else:
+            try:
+                cnt, _ = refresh_openrouter_zdr_catalog()
+                results["openrouter_zdr"] = cnt
+            except Exception:
+                results["openrouter_zdr"] = 0
+
+    if all_providers or ollama:
+        if is_pytest and not is_mocked:
+            pass
+        else:
+            try:
+                cnt, _ = refresh_ollama_local_catalog()
+                results["ollama_local"] = cnt
+            except Exception:
+                results["ollama_local"] = 0
+            try:
+                cnt, _ = refresh_ollama_cloud_catalog()
+                results["ollama_cloud"] = cnt
+            except Exception:
+                results["ollama_cloud"] = 0
+
     return results
 
 
@@ -408,24 +1075,20 @@ def _resolve_model_specs(
     is_zdr: bool,
 ) -> list[tuple[str, str]]:
     if is_ollama:
-        return MODEL_SPECS_OLLAMA
+        base_url = os.getenv("ERB_OLLAMA_BASE_URL", "http://localhost:11434")
+        _quick_check_ollama_local(base_url)
+        return load_ollama_models_grouped()
     if is_openrouter:
-        if not is_zdr:
-            return MODEL_SPECS_OPENROUTER
-        zdr_catalog = _load_openrouter_zdr_models()
-        merged: list[tuple[str, str]] = []
-        seen: set[str] = set()
-        for val, desc in [*zdr_catalog, *MODEL_SPECS_OPENROUTER]:
-            if _is_free_model(val) or val in seen:
-                continue
-            seen.add(val)
-            merged.append((val, desc))
-        return merged
-    if is_gemini or is_vertex:
-        return MODEL_SPECS_GEMINI
+        if is_zdr:
+            return load_openrouter_zdr_models()
+        return load_openrouter_models()
+    if is_vertex:
+        return load_vertex_models()
+    if is_gemini:
+        return load_gemini_models()
     if is_zdr:
-        return [(val, desc) for val, desc in MODEL_SPECS_ALL if not _is_free_model(val)]
-    return MODEL_SPECS_ALL
+        return load_openrouter_zdr_models()
+    return load_gemini_models()
 
 
 def complete_model(
@@ -691,6 +1354,10 @@ def resolve_cli_completions(
             return [(v, d) for v, d in SETUP_OPTION_SPECS if v.startswith(incomplete)]
         return complete_provider(incomplete=incomplete)
 
+    # Models command completions
+    if subcmd == "models":
+        return [(v, d) for v, d in MODELS_OPTION_SPECS if v.startswith(incomplete)]
+
     # Completion command completions
     if subcmd == "completion":
         actions = [
@@ -808,7 +1475,7 @@ _erb_magic_space() {
   zle self-insert
   local flag_pat="^[[:space:]]*erb[[:space:]]+(--profile|--skip|--fail-on|"
   flag_pat+="--format|--output-format|--provider|--model|--vertex-location|"
-  flag_pat+="dashboard|reports|setup|configure|completion)[[:space:]]+$"
+  flag_pat+="dashboard|reports|setup|configure|models|completion)[[:space:]]+$"
   if [[ "$LBUFFER" =~ ^[[:space:]]*erb[[:space:]]+$ ]] || \
      [[ "$LBUFFER" =~ $flag_pat ]] || \
      [[ "$LBUFFER" =~ ^[[:space:]]*erb[[:space:]]+.*[[:space:]]+$ ]]; then

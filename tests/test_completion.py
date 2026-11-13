@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -14,9 +15,19 @@ from erb.completion import (
     EVIDENCE_OPTION_SPECS,
     FAIL_ON_SPECS,
     MODEL_SPECS_ALL,
+    MODEL_SPECS_GEMINI,
+    MODEL_SPECS_OLLAMA,
+    MODEL_SPECS_OPENROUTER,
+    MODELS_OPTION_SPECS,
     OUTPUT_FORMAT_SPECS,
     PROFILE_SPECS,
     PROVIDER_SPECS,
+    RECOMMENDED_GEMINI_MODELS,
+    RECOMMENDED_OLLAMA_CLOUD_MODELS,
+    RECOMMENDED_OLLAMA_LOCAL_MODELS,
+    RECOMMENDED_OPENROUTER_MODELS,
+    RECOMMENDED_OPENROUTER_ZDR_MODELS,
+    RECOMMENDED_VERTEX_MODELS,
     REVIEW_OPTION_SPECS,
     SETUP_OPTION_SPECS,
     SPECIALIST_AGENT_SPECS,
@@ -33,8 +44,15 @@ from erb.completion import (
     generate_fish_completion,
     generate_zsh_completion,
     install_completion,
+    load_gemini_models,
+    load_openrouter_models,
+    load_vertex_models,
+    refresh_gemini_catalog,
+    refresh_openrouter_catalog,
+    refresh_vertex_catalog,
     resolve_cli_completions,
     run_cli_completion,
+    to_ollama_cloud_tag,
     uninstall_completion,
 )
 
@@ -277,7 +295,17 @@ def test_descriptions_are_pure_ascii() -> None:
         FAIL_ON_SPECS,
         OUTPUT_FORMAT_SPECS,
         PROVIDER_SPECS,
+        MODELS_OPTION_SPECS,
         MODEL_SPECS_ALL,
+        MODEL_SPECS_GEMINI,
+        MODEL_SPECS_OPENROUTER,
+        MODEL_SPECS_OLLAMA,
+        RECOMMENDED_GEMINI_MODELS,
+        RECOMMENDED_VERTEX_MODELS,
+        RECOMMENDED_OPENROUTER_MODELS,
+        RECOMMENDED_OPENROUTER_ZDR_MODELS,
+        RECOMMENDED_OLLAMA_LOCAL_MODELS,
+        RECOMMENDED_OLLAMA_CLOUD_MODELS,
         DASHBOARD_OPTION_SPECS,
         SETUP_OPTION_SPECS,
     ]
@@ -566,8 +594,12 @@ def test_zdr_option_and_model_completion_filters_free_and_uses_zdr_catalog(
         "",
     )
     model_ids = [val for val, _ in completions]
-    assert model_ids[0] == "openai/gpt-4.1"
-    assert "anthropic/claude-3.5-sonnet" in model_ids
+    assert model_ids[:3] == [
+        "google/gemini-2.5-flash",
+        "anthropic/claude-sonnet-4.5",
+        "openai/gpt-4o-mini",
+    ]
+    assert "openai/gpt-4.1" in model_ids
     assert all(not m.endswith(":free") and m != "openrouter/free" for m in model_ids)
 
     # 3. ERB_OPENROUTER_ZDR=1 also triggers ZDR catalog & filtering for OpenRouter
@@ -575,5 +607,358 @@ def test_zdr_option_and_model_completion_filters_free_and_uses_zdr_catalog(
     mock_ctx = MagicMock()
     mock_ctx.params = {"openrouter": True}
     ctx_models = [val for val, _ in complete_model(mock_ctx, "")]
-    assert ctx_models[0] == "openai/gpt-4.1"
+    assert ctx_models[:3] == [
+        "google/gemini-2.5-flash",
+        "anthropic/claude-sonnet-4.5",
+        "openai/gpt-4o-mini",
+    ]
+    assert "openai/gpt-4.1" in ctx_models
     assert all(not m.endswith(":free") and m != "openrouter/free" for m in ctx_models)
+
+
+def test_gemini_models_discovery_header_and_pinning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifies Gemini models discovery sends x-goog-api-key header (never in URL),
+
+    pins [RECOMMENDED] models first, and uses ~/.erb/completions/gemini_models.json on disk.
+    """
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    monkeypatch.setenv("ERB_GEMINI_API_KEY", "test-secret-key-123")
+
+    fake_api_response = {
+        "models": [
+            {
+                "name": "models/gemini-2.5-flash",
+                "supportedGenerationMethods": ["generateContent"],
+            },
+            {
+                "name": "models/gemini-1.5-pro",
+                "supportedGenerationMethods": ["generateContent"],
+            },
+            {
+                "name": "models/text-embedding-004",
+                "supportedGenerationMethods": ["embedContent"],
+            },
+        ]
+    }
+
+    recorded_requests = []
+
+    class FakeResponse:
+        def read(self) -> bytes:
+            return json.dumps(fake_api_response).encode("utf-8")
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+            pass
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> FakeResponse:
+        recorded_requests.append(req)
+        return FakeResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+
+    count, msg = refresh_gemini_catalog()
+    assert count == 2
+    assert "Successfully cached" in msg
+
+    assert len(recorded_requests) == 1
+    req = recorded_requests[0]
+    assert req.full_url == "https://generativelanguage.googleapis.com/v1beta/models"
+    assert "key=" not in req.full_url
+    assert req.headers.get("X-goog-api-key") == "test-secret-key-123"
+
+    cache_file = tmp_path / ".erb" / "completions" / "gemini_models.json"
+    assert cache_file.is_file()
+
+    models = load_gemini_models()
+    assert models[0] == (
+        "gemini-3.5-flash-lite",
+        "[RECOMMENDED] Default fast Gemini model (250k TPM free tier)",
+    )
+    assert models[1] == (
+        "gemini-2.5-flash",
+        "[RECOMMENDED] Balanced speed and deep reasoning",
+    )
+    assert models[2] == (
+        "gemini-2.5-pro",
+        "[RECOMMENDED] Deepest architectural and security analysis",
+    )
+    assert any(m[0] == "gemini-1.5-pro" for m in models)
+    assert all("embedding" not in m[0] for m in models)
+
+    # Subsequent complete_model reads disk cache in 0ms without network call
+    recorded_requests.clear()
+    mock_ctx = MagicMock()
+    mock_ctx.params = {"gemini": True}
+    res = complete_model(mock_ctx, "")
+    assert len(recorded_requests) == 0
+    assert res[0][0] == "gemini-3.5-flash-lite"
+    assert any(r[0] == "gemini-1.5-pro" for r in res)
+
+
+def test_gemini_models_fallback_without_api_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifies that if no API key is configured, Gemini live fetch is skipped and falls back."""
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    monkeypatch.delenv("ERB_GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    count, msg = refresh_gemini_catalog()
+    assert count == 0
+    assert "skipped because ERB_GEMINI_API_KEY is not set" in msg
+
+    models = load_gemini_models()
+    assert len(models) == 3
+    assert models[0][0] == "gemini-3.5-flash-lite"
+
+
+def test_vertex_ai_models_discovery_and_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifies Vertex AI models use ~/.erb/completions/vertex_models.json,
+
+    pins [RECOMMENDED] models, and uses verified fallback when no OAuth2 token is found.
+    """
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    # 1. Fallback when gcloud token unavailable
+    monkeypatch.setattr(
+        "subprocess.run",
+        lambda *args, **kwargs: MagicMock(returncode=1, stdout=""),
+    )
+    count, msg = refresh_vertex_catalog()
+    assert count >= 8
+    cache_file = tmp_path / ".erb" / "completions" / "vertex_models.json"
+    assert cache_file.is_file()
+
+    models = load_vertex_models()
+    assert models[0] == (
+        "gemini-3.5-flash-lite",
+        "[RECOMMENDED] Default fast Vertex AI model",
+    )
+    assert models[1] == (
+        "gemini-2.5-flash",
+        "[RECOMMENDED] Balanced Vertex AI reasoning model",
+    )
+    assert models[2] == (
+        "gemini-2.5-pro",
+        "[RECOMMENDED] Frontier Vertex AI analysis model",
+    )
+    assert any(m[0] == "gemini-3.5-flash" for m in models)
+
+    # 2. Live discovery with OAuth2 token
+    recorded_requests = []
+    fake_vertex_resp = {
+        "publisherModels": [
+            {"name": "publishers/google/models/gemini-2.5-flash"},
+            {"name": "publishers/google/models/gemini-2.0-flash-exp"},
+        ]
+    }
+
+    class FakeResponse:
+        def read(self) -> bytes:
+            return json.dumps(fake_vertex_resp).encode("utf-8")
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+            pass
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> FakeResponse:
+        recorded_requests.append(req)
+        return FakeResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        "subprocess.run",
+        lambda *args, **kwargs: MagicMock(returncode=0, stdout="mock-token-xyz"),
+    )
+
+    count_live, msg_live = refresh_vertex_catalog()
+    assert count_live == 2
+    assert len(recorded_requests) == 1
+    req = recorded_requests[0]
+    assert req.headers.get("Authorization") == "Bearer mock-token-xyz"
+    assert "us-central1-aiplatform.googleapis.com" in req.full_url
+
+    models_live = load_vertex_models()
+    assert any(m[0] == "gemini-2.0-flash-exp" for m in models_live)
+
+
+def test_openrouter_standard_pinned_and_catalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifies standard OpenRouter pins 5 recommended models in exact order."""
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    fake_or_data = {
+        "data": [
+            {"id": "cohere/north-mini-code:free", "name": "North Mini Free"},
+            {"id": "openai/gpt-4o", "name": "GPT 4o"},
+            {"id": "meta-llama/llama-3.1-8b:free", "name": "Llama 3.1 8B Free"},
+        ]
+    }
+
+    class FakeResponse:
+        def read(self) -> bytes:
+            return json.dumps(fake_or_data).encode("utf-8")
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+            pass
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=10.0: FakeResponse())
+    refresh_openrouter_catalog()
+
+    models = load_openrouter_models()
+    assert models[0][0] == "cohere/north-mini-code:free"
+    assert models[1][0] == "nvidia/nemotron-3.5-lightning:free"
+    assert models[2][0] == "recursive/flint:free"
+    assert models[3][0] == "openrouter/free"
+    assert models[4][0] == "google/gemini-2.5-flash"
+
+    # Additional discovered models
+    paid_m = [m for m in models if m[0] == "openai/gpt-4o"][0]
+    assert paid_m[1] == "OpenRouter model"
+    free_m = [m for m in models if m[0] == "meta-llama/llama-3.1-8b:free"][0]
+    assert free_m[1] == "[Free] OpenRouter model"
+
+
+def test_ollama_cloud_tag_normalization() -> None:
+    """Verifies deterministic :cloud / -cloud tag normalization."""
+    assert to_ollama_cloud_tag("gemma4:31b") == "gemma4:31b-cloud"
+    assert to_ollama_cloud_tag("nemotron-3-super") == "nemotron-3-super:cloud"
+    assert to_ollama_cloud_tag("gemma4:31b-cloud") == "gemma4:31b-cloud"
+    assert to_ollama_cloud_tag("kimi-k2.5:cloud") == "kimi-k2.5:cloud"
+    assert to_ollama_cloud_tag("qwen3-coder:480b") == "qwen3-coder:480b-cloud"
+    assert to_ollama_cloud_tag("  deepseek-v3.1:671b  ") == "deepseek-v3.1:671b-cloud"
+
+
+def test_ollama_completion_two_groups_and_fast_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifies complete_model for --ollama runs fast 0.3s check and returns two distinct groups."""
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    # Populate cloud models
+    cloud_catalog = tmp_path / ".erb" / "completions" / "ollama_cloud_models.json"
+    cloud_catalog.parent.mkdir(parents=True, exist_ok=True)
+    cloud_catalog.write_text(
+        json.dumps({"models": ["gemma4:31b-cloud", "nemotron-3-super:cloud"]}),
+        encoding="utf-8",
+    )
+
+    fake_local_models = {
+        "data": [
+            {"id": "qwen3.5:9b"},
+            {"id": "llama3:latest"},
+            {"id": "custom-cloud:cloud"},
+        ]
+    }
+
+    recorded_timeouts = []
+
+    class FakeResponse:
+        def read(self) -> bytes:
+            return json.dumps(fake_local_models).encode("utf-8")
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+            pass
+
+    mock_urlopen = MagicMock(side_effect=lambda req, timeout=0.3: (
+        recorded_timeouts.append(timeout),
+        FakeResponse(),
+    )[1])
+    monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
+
+    mock_ctx = MagicMock()
+    mock_ctx.params = {"ollama": True}
+    results = complete_model(mock_ctx, "")
+
+    assert len(recorded_timeouts) >= 1
+    assert recorded_timeouts[0] == 0.3
+
+    names = [r[0] for r in results]
+    descs = {r[0]: r[1] for r in results}
+
+    # Group 1 Local
+    assert names[0] == "qwen3.5:9b"
+    assert "[RECOMMENDED Local]" in descs["qwen3.5:9b"]
+    assert names[1] == "qwen2.5-coder:1.5b"
+    assert "[RECOMMENDED Local]" in descs["qwen2.5-coder:1.5b"]
+    assert "llama3:latest" in names
+    assert descs["llama3:latest"] == "[Local] Installed in local Ollama daemon"
+
+    # Group 2 Cloud comes after Group 1
+    idx_rec_local = names.index("qwen3.5:9b")
+    idx_rec_cloud = names.index("gemma4:31b-cloud")
+    assert idx_rec_local < idx_rec_cloud
+    assert "[RECOMMENDED Ollama Cloud]" in descs["gemma4:31b-cloud"]
+    assert "[RECOMMENDED Ollama Cloud]" in descs["qwen3-coder:480b-cloud"]
+    assert "[RECOMMENDED Ollama Cloud]" in descs["deepseek-v3.1:671b-cloud"]
+    assert "nemotron-3-super:cloud" in names
+    assert "[Ollama Cloud]" in descs["nemotron-3-super:cloud"]
+    assert "custom-cloud:cloud" in names
+    assert "[Ollama Cloud]" in descs["custom-cloud:cloud"]
+
+
+def test_smart_ollama_cloud_recognition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifies smart Ollama Cloud model recognition."""
+    from erb.cli import _is_ollama_cloud_model
+
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    # 1. Ends with -cloud or :cloud
+    assert _is_ollama_cloud_model("gemma4:31b-cloud") is True
+    assert _is_ollama_cloud_model("nemotron-3-super:cloud") is True
+    assert _is_ollama_cloud_model("custom-model-cloud") is True
+
+    # 2. Present in cloud catalog and not in local daemon
+    cloud_catalog = tmp_path / ".erb" / "completions" / "ollama_cloud_models.json"
+    cloud_catalog.parent.mkdir(parents=True, exist_ok=True)
+    cloud_catalog.write_text(
+        json.dumps({"models": ["gemma4:31b-cloud", "nemotron-3-super:cloud"]}),
+        encoding="utf-8",
+    )
+    local_catalog = tmp_path / ".erb" / "completions" / "ollama_local_models.json"
+    local_catalog.write_text(
+        json.dumps({"models": ["qwen3.5:9b"]}),
+        encoding="utf-8",
+    )
+
+    # Untagged gemma4:31b normalizes to gemma4:31b-cloud which is in cloud catalog and not local
+    assert _is_ollama_cloud_model("gemma4:31b") is True
+
+    # qwen3.5:9b is in local daemon -> False
+    assert _is_ollama_cloud_model("qwen3.5:9b") is False
+
+    # Completely unknown model not in cloud catalog -> False
+    assert _is_ollama_cloud_model("unknown-local-model") is False
+
+
+def test_models_autocomplete_subcommand_and_options() -> None:
+    """Verifies erb models subcommand and option autocompletions."""
+    subcmds = resolve_cli_completions(["erb", "mod"], 1, "mod")
+    assert any(s[0] == "models" for s in subcmds)
+
+    opts = resolve_cli_completions(["erb", "models", "--"], 2, "--")
+    opt_names = [o[0] for o in opts]
+    assert "--refresh" in opt_names
+    assert "--gemini" in opt_names
+    assert "--vertex-ai" in opt_names
+    assert "--openrouter" in opt_names
+    assert "--zdr" in opt_names
+    assert "--ollama" in opt_names

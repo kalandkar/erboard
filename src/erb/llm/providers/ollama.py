@@ -27,11 +27,37 @@ T = TypeVar("T", bound=BaseModel)
 
 
 def is_ollama_cloud_model(model: str | None) -> bool:
-    """Return True if model is an Ollama Cloud model (ending with :cloud or -cloud)."""
+    """Return True if model is an Ollama Cloud model."""
     if not model or not isinstance(model, str):
         return False
     norm = model.strip().lower()
-    return norm.endswith(":cloud") or norm.endswith("-cloud")
+    if norm.endswith(":cloud") or norm.endswith("-cloud"):
+        return True
+
+    try:
+        from erb.completion import (
+            load_ollama_cloud_models,
+            load_ollama_local_models,
+            to_ollama_cloud_tag,
+        )
+
+        cloud_models = {m.strip().lower() for m in load_ollama_cloud_models()}
+        tagged = to_ollama_cloud_tag(model).lower()
+        if norm in cloud_models or tagged in cloud_models:
+            local_models = {
+                m.strip().lower()
+                for m in load_ollama_local_models()
+                if not (
+                    m.strip().lower().endswith("-cloud")
+                    or m.strip().lower().endswith(":cloud")
+                )
+            }
+            if norm not in local_models:
+                return True
+    except Exception:
+        pass
+
+    return False
 
 
 class OllamaProvider(LLMProvider):

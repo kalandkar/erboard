@@ -65,6 +65,7 @@ flowchart TD
 ```
 
 > For comprehensive execution flows and sequence diagrams, see the [Documentation Index](docs/README.md):
+> - [Custom Multi-Agent Orchestration & Agentic Design](docs/agentic-architecture.md)
 > - [System Flow Diagram](docs/diagrams/system-flow.md)
 > - [Review Sequence Diagram](docs/diagrams/review-sequence.md)
 
@@ -281,6 +282,7 @@ The ERB CLI entry point is `erb` (run with `uv run erb` or installed directly).
 | `erb analyze` | `<repository>` | Perform static repository analysis and output structure intelligence as JSON (supports `-o` / `--output <file>`). |
 | `erb evidence` | `<repository>` | Extract and display structured repository evidence items as JSON (supports `-o` / `--output <file>`). |
 | `erb setup` | *None* | Interactive first-time setup for LLM provider API keys and default models. |
+| `erb models` | `[--refresh] [--gemini] [--vertex-ai] [--openrouter] [--zdr] [--ollama]` | List recommended and cached LLM models or refresh provider catalogs (`~/.erb/completions/`). |
 | `erb completion` | `[install\|show\|uninstall]` | Install, display, or manage terminal autocomplete scripts (bash, zsh, fish). |
 | `erb hello` | *None* | Verify CLI availability and configuration. |
 | `erb version` | *None* | Display the installed ERB version. |

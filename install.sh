@@ -204,6 +204,7 @@ fi
 
 # ---- Ensure ~/.erb Directory ------------------------------------------------
 mkdir -p "$ERB_HOME"
+mkdir -p "$ERB_HOME/completions"
 
 if [ "$IS_LOCAL_SOURCE" -eq 1 ] && [ -f "$SCRIPT_DIR/src/erb/llm/vertex_locations.json" ] && [ ! -f "$ERB_HOME/vertex_locations.json" ]; then
     cp "$SCRIPT_DIR/src/erb/llm/vertex_locations.json" "$ERB_HOME/vertex_locations.json" 2>/dev/null || true
@@ -244,6 +245,11 @@ if [ ! -f "$ENV_FILE" ]; then
     fi
 else
     ok "Found existing global configuration at $ENV_FILE."
+fi
+
+# ---- Pre-fetch Model Catalogs for 0ms Tab Completion ------------------------
+if check_cmd erb; then
+    erb models --refresh >/dev/null 2>&1 || true
 fi
 
 echo

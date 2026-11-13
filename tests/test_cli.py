@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -3058,6 +3059,143 @@ def test_cli_ollama_cloud_vs_local_notices_and_auth_line(
         assert "zero repository code or prompts leave your machine" in flat_stderr
         assert "Ollama Cloud" not in flat_stderr
         assert mock_runner_cls.call_args.kwargs.get("model") == "gpt-oss:120b"
+
+
+def test_cli_models_display(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verifies erb models command displays recommended and cached models."""
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    runner = CliRunner()
+
+    # 1. All providers display
+    res_all = runner.invoke(app, ["models"])
+    assert res_all.exit_code == 0
+    assert "Google Gemini Models" in res_all.stdout
+    assert "Google Cloud Vertex AI Models" in res_all.stdout
+    assert "OpenRouter Models" in res_all.stdout
+    assert "Ollama [Local] Models" in res_all.stdout
+    assert "Ollama [Ollama Cloud] Models" in res_all.stdout
+    assert "gemini-3.5-flash-lite" in res_all.stdout
+    assert "qwen3.5:9b" in res_all.stdout
+    assert "gemma4:31b-cloud" in res_all.stdout
+
+    # 2. Individual provider flags
+    res_gemini = runner.invoke(app, ["models", "--gemini"])
+    assert res_gemini.exit_code == 0
+    assert "Google Gemini Models" in res_gemini.stdout
+    assert "Ollama [Local] Models" not in res_gemini.stdout
+
+    res_vertex = runner.invoke(app, ["models", "--vertex-ai"])
+    assert res_vertex.exit_code == 0
+    assert "Google Cloud Vertex AI Models" in res_vertex.stdout
+    assert "Google Gemini Models" not in res_vertex.stdout
+
+    res_or = runner.invoke(app, ["models", "--openrouter"])
+    assert res_or.exit_code == 0
+    assert "OpenRouter Models" in res_or.stdout
+    assert "cohere/north-mini-code:free" in res_or.stdout
+
+    res_zdr = runner.invoke(app, ["models", "--openrouter", "--zdr"])
+    assert res_zdr.exit_code == 0
+    assert "OpenRouter (Zero Data Retention / ZDR) Models" in res_zdr.stdout
+    assert "anthropic/claude-sonnet-4.5" in res_zdr.stdout
+
+    res_ollama = runner.invoke(app, ["models", "--ollama"])
+    assert res_ollama.exit_code == 0
+    assert "Ollama [Local] Models" in res_ollama.stdout
+    assert "Ollama [Ollama Cloud] Models" in res_ollama.stdout
+    assert "Google Gemini Models" not in res_ollama.stdout
+
+
+def test_cli_models_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verifies erb models --refresh populates ~/.erb/completions/*.json and exits 0."""
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    monkeypatch.setenv("ERB_GEMINI_API_KEY", "mock-gemini-key")
+    monkeypatch.setenv("ERB_OLLAMA_BASE_URL", "http://localhost:11434")
+
+    fake_gemini_resp = {
+        "models": [
+            {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+        ]
+    }
+    fake_or_resp = {"data": [{"id": "google/gemini-2.5-flash"}]}
+    fake_zdr_resp = {"data": [{"id": "google/gemini-2.5-flash"}]}
+    fake_ollama_local = {"data": [{"id": "qwen3.5:9b"}]}
+    fake_ollama_cloud = {"models": [{"name": "gemma4:31b"}]}
+
+    class FakeResponse:
+        def __init__(self, data: dict[str, Any]) -> None:
+            self._data = data
+
+        def read(self) -> bytes:
+            return json.dumps(self._data).encode("utf-8")
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+            pass
+
+    def mock_urlopen(req: Any, timeout: float = 10.0) -> FakeResponse:
+        url = getattr(req, "full_url", str(req))
+        if "generativelanguage.googleapis.com" in url:
+            return FakeResponse(fake_gemini_resp)
+        if "openrouter.ai/api/v1/endpoints/zdr" in url:
+            return FakeResponse(fake_zdr_resp)
+        if "openrouter.ai/api/v1/models" in url:
+            return FakeResponse(fake_or_resp)
+        if "ollama.com/api/tags" in url:
+            return FakeResponse(fake_ollama_cloud)
+        if "localhost:11434" in url:
+            return FakeResponse(fake_ollama_local)
+        return FakeResponse({})
+
+    monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
+
+    runner = CliRunner()
+    res = runner.invoke(app, ["models", "--refresh"])
+    assert res.exit_code == 0, res.output
+    assert "Refreshed model catalogs in" in res.stdout
+    assert "completions" in res.stdout
+
+    completions_dir = tmp_path / ".erb" / "completions"
+    assert (completions_dir / "gemini_models.json").is_file()
+    assert (completions_dir / "vertex_models.json").is_file()
+    assert (completions_dir / "openrouter_models.json").is_file()
+    assert (completions_dir / "openrouter_zdr_models.json").is_file()
+    assert (completions_dir / "ollama_local_models.json").is_file()
+    assert (completions_dir / "ollama_cloud_models.json").is_file()
+
+
+def test_cli_setup_refreshes_model_catalogs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifies erb setup triggers model catalog refresh for the configured provider."""
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    refreshed_providers = []
+
+    def mock_refresh(**kwargs: Any) -> dict[str, int]:
+        refreshed_providers.append(kwargs)
+        return {"test": 1}
+
+    monkeypatch.setattr("erb.completion.refresh_model_catalogs", mock_refresh)
+
+    runner = CliRunner()
+    res = runner.invoke(
+        app,
+        [
+            "setup",
+            "--provider",
+            "gemini",
+            "--api-key",
+            "AIzaSyMockKeyForTesting1234567890",
+            "--model",
+            "gemini-2.5-flash",
+            "--non-interactive",
+        ],
+    )
+    assert res.exit_code == 0
+    assert len(refreshed_providers) == 1
+    assert refreshed_providers[0].get("gemini") is True
 
 
 

@@ -198,6 +198,13 @@ def _format_vertex_privacy(
     )
 
 
+def _is_ollama_cloud_model(model_name: str | None) -> bool:
+    """Return True if model is an Ollama Cloud model."""
+    from erb.llm.providers.ollama import is_ollama_cloud_model
+
+    return is_ollama_cloud_model(model_name)
+
+
 def _format_ollama_privacy(
     model: str,
     ollama_base_url: str | None,
@@ -206,7 +213,6 @@ def _format_ollama_privacy(
     from urllib.parse import urlparse
 
     from erb.llm.defaults import DEFAULT_BASE_URLS
-    from erb.llm.providers.ollama import is_ollama_cloud_model
 
     endpoint = (
         ollama_base_url
@@ -216,7 +222,7 @@ def _format_ollama_privacy(
     parsed = urlparse(endpoint if "://" in endpoint else f"http://{endpoint}")
     host = (parsed.hostname or "localhost").lower()
     is_local_host = host in {"localhost", "127.0.0.1", "::1"}
-    is_cloud_model = is_ollama_cloud_model(model)
+    is_cloud_model = _is_ollama_cloud_model(model)
 
     if not is_cloud_model and is_local_host:
         return (
@@ -842,6 +848,12 @@ def setup(
             model_to_use = model or DEFAULT_MODELS[LLMProviderName.VERTEX_AI]
             to_save["ERB_LLM_MODEL"] = model_to_use
             save_global_env_vars(to_save)
+            try:
+                from erb.completion import refresh_model_catalogs
+
+                refresh_model_catalogs(vertex_ai=True)
+            except Exception:
+                pass
             console.print(f"Configuration saved to {env_path}")
             return
 
@@ -866,6 +878,17 @@ def setup(
             to_save["ERB_OLLAMA_MODEL"] = model_to_use
 
         save_global_env_vars(to_save)
+        try:
+            from erb.completion import refresh_model_catalogs
+
+            refresh_model_catalogs(
+                gemini=(chosen_provider == "gemini"),
+                vertex_ai=(chosen_provider == "vertex-ai"),
+                openrouter=(chosen_provider == "openrouter"),
+                ollama=(chosen_provider == "ollama"),
+            )
+        except Exception:
+            pass
         console.print(f"Configuration saved to {env_path}")
         return
 
@@ -1069,6 +1092,18 @@ def setup(
                 to_save["ERB_OLLAMA_MODEL"] = model_input
 
         save_global_env_vars(to_save)
+        # Refresh model cache for the configured provider so <Tab> autocomplete updates immediately
+        try:
+            from erb.completion import refresh_model_catalogs
+
+            refresh_model_catalogs(
+                gemini=(prov == "gemini"),
+                vertex_ai=(prov == "vertex-ai"),
+                openrouter=(prov == "openrouter"),
+                ollama=(prov == "ollama"),
+            )
+        except Exception:
+            pass
         console.print(f"\n[green]✓ Configuration successfully saved to {env_path}[/green]")
         console.print("\nYou're all set! Run your first review with:")
         console.print("  [bold]erb review .[/bold]\n")
@@ -1101,6 +1136,184 @@ def configure(
         vertex_location=vertex_location,
         non_interactive=non_interactive,
     )
+
+
+@app.command(name="models")
+def models_command(
+    refresh: bool = typer.Option(
+        False,
+        "--refresh",
+        help="Refresh model catalogs from upstream provider endpoints.",
+    ),
+    gemini: bool = typer.Option(
+        False,
+        "--gemini",
+        help="Filter or refresh Google Gemini models.",
+    ),
+    vertex_ai: bool = typer.Option(
+        False,
+        "--vertex-ai",
+        "--vertex",
+        help="Filter or refresh Google Cloud Vertex AI models.",
+    ),
+    openrouter: bool = typer.Option(
+        False,
+        "--openrouter",
+        help="Filter or refresh OpenRouter models.",
+    ),
+    zdr: bool = typer.Option(
+        False,
+        "--zdr",
+        help="Filter for OpenRouter Zero Data Retention models.",
+    ),
+    ollama: bool = typer.Option(
+        False,
+        "--ollama",
+        help="Filter or refresh local and cloud Ollama models.",
+    ),
+) -> None:
+    """List recommended and cached LLM models or refresh catalogs."""
+    from rich.panel import Panel
+    from rich.table import Table
+
+    from erb.completion import (
+        RECOMMENDED_GEMINI_MODELS,
+        RECOMMENDED_OLLAMA_CLOUD_MODELS,
+        RECOMMENDED_OLLAMA_LOCAL_MODELS,
+        RECOMMENDED_OPENROUTER_MODELS,
+        RECOMMENDED_OPENROUTER_ZDR_MODELS,
+        RECOMMENDED_VERTEX_MODELS,
+        get_completions_dir,
+        load_gemini_models,
+        load_ollama_cloud_models,
+        load_ollama_local_models,
+        load_openrouter_models,
+        load_openrouter_zdr_models,
+        load_vertex_models,
+        refresh_model_catalogs,
+        to_ollama_cloud_tag,
+    )
+    from erb.llm.settings import load_layered_env
+
+    load_layered_env()
+
+    if zdr and not openrouter and not gemini and not vertex_ai and not ollama:
+        openrouter = True
+
+    all_providers = not (gemini or vertex_ai or openrouter or ollama)
+
+    if refresh:
+        results = refresh_model_catalogs(
+            gemini=gemini,
+            vertex_ai=vertex_ai,
+            openrouter=openrouter,
+            zdr=zdr,
+            ollama=ollama,
+        )
+        completions_dir = get_completions_dir()
+        summary_lines = [
+            f"  • [cyan]{prov}:[/cyan] {count} models cached"
+            for prov, count in results.items()
+        ]
+        console.print(
+            Panel(
+                f"[green]✓ Refreshed model catalogs in [bold]{completions_dir}[/bold][/green]\n"
+                + "\n".join(summary_lines),
+                title="[bold]Model Catalog Refresh[/bold]",
+                border_style="green",
+            )
+        )
+        if (all_providers or gemini) and not (
+            os.getenv("ERB_GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY")
+        ):
+            console.print(
+                "[dim]Note: Gemini live fetch skipped because "
+                "ERB_GEMINI_API_KEY is not set.[/dim]\n"
+            )
+
+    def render_model_table(
+        title: str,
+        rec_models: list[tuple[str, str]],
+        all_models: list[tuple[str, str]],
+    ) -> None:
+        table = Table(title=title, show_lines=False, box=None)
+        table.add_column("Model ID", style="bold cyan", no_wrap=True)
+        table.add_column("Type", style="bold", no_wrap=True)
+        table.add_column("Description", style="dim")
+
+        rec_ids = {m[0] for m in rec_models}
+        for model_id, desc in rec_models:
+            table.add_row(model_id, "[green]RECOMMENDED[/green]", desc)
+
+        cached_count = 0
+        for model_id, desc in all_models:
+            if model_id not in rec_ids:
+                cached_count += 1
+                table.add_row(model_id, "[dim]Available[/dim]", desc)
+
+        if cached_count == 0 and not rec_models:
+            table.add_row(
+                "(none)", "", "No models cached yet. Run 'erb models --refresh' to populate."
+            )
+        console.print(table)
+        console.print()
+
+    # 1. Google Gemini
+    if all_providers or gemini:
+        all_gemini = load_gemini_models()
+        render_model_table("Google Gemini Models", RECOMMENDED_GEMINI_MODELS, all_gemini)
+
+    # 2. Google Cloud Vertex AI
+    if all_providers or vertex_ai:
+        all_vertex = load_vertex_models()
+        render_model_table(
+            "Google Cloud Vertex AI Models", RECOMMENDED_VERTEX_MODELS, all_vertex
+        )
+
+    # 3. OpenRouter
+    if all_providers or openrouter:
+        if zdr:
+            all_zdr = load_openrouter_zdr_models()
+            render_model_table(
+                "OpenRouter (Zero Data Retention / ZDR) Models",
+                RECOMMENDED_OPENROUTER_ZDR_MODELS,
+                all_zdr,
+            )
+        else:
+            all_or = load_openrouter_models()
+            render_model_table("OpenRouter Models", RECOMMENDED_OPENROUTER_MODELS, all_or)
+
+    # 4. Ollama (Separate Groups)
+    if all_providers or ollama:
+        # Group 1: Local Ollama
+        local_raw = load_ollama_local_models()
+        local_models: list[tuple[str, str]] = []
+        for m in local_raw:
+            if not (m.lower().endswith("-cloud") or m.lower().endswith(":cloud")):
+                local_models.append((m, "[Local] Installed in local Ollama daemon"))
+        render_model_table(
+            "Ollama [Local] Models", RECOMMENDED_OLLAMA_LOCAL_MODELS, local_models
+        )
+
+        # Group 2: Ollama Cloud
+        cloud_raw = load_ollama_cloud_models()
+        cloud_local = [
+            m
+            for m in local_raw
+            if m.lower().endswith("-cloud") or m.lower().endswith(":cloud")
+        ]
+        cloud_models: list[tuple[str, str]] = []
+        seen_cloud: set[str] = set()
+        for m in [*cloud_local, *cloud_raw]:
+            norm = to_ollama_cloud_tag(m)
+            if norm.lower() not in seen_cloud:
+                seen_cloud.add(norm.lower())
+                cloud_models.append(
+                    (norm, "[Ollama Cloud] Remote cloud model (via ollama signin)")
+                )
+        render_model_table(
+            "Ollama [Ollama Cloud] Models", RECOMMENDED_OLLAMA_CLOUD_MODELS, cloud_models
+        )
 
 
 @app.command()
