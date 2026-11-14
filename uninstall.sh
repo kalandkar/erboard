@@ -7,7 +7,7 @@ set -euo pipefail
 
 # ---- Configuration ---------------------------------------------------------
 PACKAGE_NAME="engineering-review-board"
-BIN_FILE="$HOME/.local/bin/erb"
+BIN_FILE="$HOME/.local/bin/erboard"
 VENV_DIR="$HOME/.local/share/erb"
 ERB_HOME="$HOME/.erb"
 # ----------------------------------------------------------------------------
@@ -69,14 +69,20 @@ printf '%s%s============================================================%s\n\n' 
 UNINSTALLED=0
 
 # ---- Shell Autocomplete Cleanup --------------------------------------------
-if check_cmd erb; then
+if check_cmd erboard; then
+    erboard completion uninstall 2>/dev/null || true
+elif check_cmd erb; then
     erb completion uninstall 2>/dev/null || true
 fi
 rm -rf "$ERB_HOME/completions"
-rm -f "$HOME/.config/fish/completions/erb.fish"
-for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
+rm -f "$HOME/.bash_completions/erboard.sh" "$HOME/.bash_completion.d/erboard"
+rm -f "$HOME/.config/fish/completions/erboard.fish" "$HOME/.config/fish/completions/erb.fish"
+rm -f "$HOME/.zfunc/_erboard" "$HOME/.zsh/completion/_erboard"
+for rc in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.config/fish/config.fish"; do
     if [ -f "$rc" ]; then
+        sed -i.bak '/# ERBOARD CLI Autocomplete/,+1d' "$rc" 2>/dev/null || true
         sed -i.bak '/# ERB CLI Autocomplete/,+1d' "$rc" 2>/dev/null || true
+        sed -i.bak '/\.erb\/completions\/erboard\./d' "$rc" 2>/dev/null || true
         sed -i.bak '/\.erb\/completions\/erb\./d' "$rc" 2>/dev/null || true
         rm -f "${rc}.bak"
     fi
@@ -110,12 +116,15 @@ if [ -d "$VENV_DIR" ]; then
     UNINSTALLED=1
 fi
 
-# 4. Binary / Symlink Cleanup (~/.local/bin/erb)
+# 4. Binary / Symlink Cleanup (~/.local/bin/erboard)
 if [ -e "$BIN_FILE" ] || [ -L "$BIN_FILE" ]; then
     info "Removing executable at $BIN_FILE..."
     rm -f "$BIN_FILE"
     ok "Removed $BIN_FILE."
     UNINSTALLED=1
+fi
+if [ -e "$HOME/.local/bin/erb" ] || [ -L "$HOME/.local/bin/erb" ]; then
+    rm -f "$HOME/.local/bin/erb"
 fi
 
 if [ "$UNINSTALLED" -eq 0 ]; then

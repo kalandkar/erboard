@@ -127,7 +127,7 @@ Install ERB globally with a single command on Linux, macOS, or WSL:
 curl -fsSL https://raw.githubusercontent.com/kaustubh-26/engineering-review-board/main/install.sh | bash
 ```
 
-The installer automatically detects `uv`, `pipx`, or standard Python `>= 3.13`, installs the standalone executable to `~/.local/bin/erb`, and prompts to configure your credentials.
+The installer automatically detects `uv`, `pipx`, or standard Python `>= 3.13`, installs the standalone executable to `~/.local/bin/erboard`, and prompts to configure your credentials.
 
 ### Option B: Global Install via `uv tool` or `pipx`
 
@@ -150,18 +150,18 @@ cd engineering-review-board
 uv sync
 ```
 
-To link your local development build globally to `~/.local/bin/erb` in **editable mode** (so any changes you make in this repository take effect immediately everywhere in your shell):
+To link your local development build globally to `~/.local/bin/erboard` in **editable mode** (so any changes you make in this repository take effect immediately everywhere in your shell):
 
 ```bash
 # Install / link locally in editable mode
 uv tool install --reinstall --editable .
 ```
 
-You can now run `erb` globally anywhere on your system:
+You can now run `erboard` globally anywhere on your system:
 
 ```bash
 cd /path/to/any-repo
-erb review .
+erboard review .
 ```
 
 ### Uninstallation
@@ -197,15 +197,15 @@ ERB resolves configuration with a 3-tier precedence hierarchy:
        ↓
 2. Target Repository .env (<target-repo>/.erb/.env or <target-repo>/.env)
        ↓
-3. Global User Configuration (~/.erb/.env, configured via 'erb setup')
+3. Global User Configuration (~/.erb/.env, configured via 'erboard setup')
 ```
 
-### Interactive Setup (`erb setup`)
+### Interactive Setup (`erboard setup`)
 
 Run the interactive setup wizard to configure your default LLM provider, API keys, and models. Settings are saved to `~/.erb/.env`:
 
 ```bash
-erb setup
+erboard setup
 ```
 
 #### Non-Interactive Setup for Scripts & CI/CD
@@ -214,19 +214,19 @@ Configure any provider non-interactively in automated CI/CD pipelines, container
 
 ```bash
 # 1. Google Gemini (Google AI Studio)
-erb setup --provider gemini --api-key "$GEMINI_API_KEY" --non-interactive
+erboard setup --provider gemini --api-key "$GEMINI_API_KEY" --non-interactive
 
 # 2. Google Cloud Vertex AI (Mode A - ADC / IAM with GCP Project & Location)
-erb setup --provider vertex-ai --vertex-project "$GOOGLE_CLOUD_PROJECT" --vertex-location global --non-interactive
+erboard setup --provider vertex-ai --vertex-project "$GOOGLE_CLOUD_PROJECT" --vertex-location global --non-interactive
 
 # 3. Google Cloud Vertex AI (Mode B - Vertex AI Express API Key)
-erb setup --provider vertex-ai --api-key "$VERTEX_API_KEY" --non-interactive
+erboard setup --provider vertex-ai --api-key "$VERTEX_API_KEY" --non-interactive
 
 # 4. OpenRouter (Multi-Provider Cloud Inference)
-erb setup --provider openrouter --api-key "$OPENROUTER_API_KEY" --model "anthropic/claude-3.5-sonnet" --non-interactive
+erboard setup --provider openrouter --api-key "$OPENROUTER_API_KEY" --model "anthropic/claude-3.5-sonnet" --non-interactive
 
 # 5. Ollama (Local / Offline Inference)
-erb setup --provider ollama --model "qwen3.5:9b" --non-interactive
+erboard setup --provider ollama --model "qwen3.5:9b" --non-interactive
 # Note: To direct Ollama to an external or LAN server, set ERB_OLLAMA_BASE_URL:
 # export ERB_OLLAMA_BASE_URL="http://ollama-server.internal:11434"
 ```
@@ -235,12 +235,12 @@ erb setup --provider ollama --model "qwen3.5:9b" --non-interactive
 
 ## Quick Start
 
-Once installed globally, you can run `erb` from any directory without `uv run`:
+Once installed globally, you can run `erboard` from any directory without `uv run`:
 
 1. **Configure credentials** (if you haven't already):
 
    ```bash
-   erb setup
+   erboard setup
    # Or export in your shell:
    export ERB_GEMINI_API_KEY="your-gemini-api-key"
    ```
@@ -249,43 +249,43 @@ Once installed globally, you can run `erb` from any directory without `uv run`:
 
    ```bash
    # From within the target repository:
-   erb review .
+   erboard review .
    # Or review any specific path:
-   erb review /path/to/my-project
+   erboard review /path/to/my-project
    ```
 
 3. **Run a focused quality review**:
 
    ```bash
-   erb review . --profile quality
+   erboard review . --profile quality
    ```
 
 4. **Run a security review with CI quality gates**:
 
    ```bash
-   erb review . --profile security --fail-on high
+   erboard review . --profile security --fail-on high
    ```
 
 ---
 
 ## CLI Usage
 
-The ERB CLI entry point is `erb` (run with `uv run erb` or installed directly).
+The ERB CLI entry point is `erboard` (run with `uv run erboard` or installed directly).
 
 ### Commands
 
 | Command | Arguments | Description |
 | :--- | :--- | :--- |
-| `erb review` | `<repository>` | Execute an AI engineering review on the target directory. |
-| `erb dashboard` | `[repository_or_project]` | Open or serve local HTML dashboard (`report.html` by default, or `hiring-signals-report.html` with `--hiring-signals`). Omit target to choose interactively, pass `--refresh-ui` to rebuild UI templates without LLM calls, or pass `--all` to refresh all projects. |
-| `erb reports` | `[repository_or_project]` | Alias for `erb dashboard` — view, serve, or refresh historical evaluation reports (`--hiring-signals`, `--refresh-ui`, `--all`). |
-| `erb analyze` | `<repository>` | Perform static repository analysis and output structure intelligence as JSON (supports `-o` / `--output <file>`). |
-| `erb evidence` | `<repository>` | Extract and display structured repository evidence items as JSON (supports `-o` / `--output <file>`). |
-| `erb setup` | *None* | Interactive first-time setup for LLM provider API keys and default models. |
-| `erb models` | `[--refresh] [--gemini] [--vertex-ai] [--openrouter] [--zdr] [--ollama]` | List recommended and cached LLM models or refresh provider catalogs (`~/.erb/completions/`). |
-| `erb completion` | `[install\|show\|uninstall]` | Install, display, or manage terminal autocomplete scripts (bash, zsh, fish). |
-| `erb hello` | *None* | Verify CLI availability and configuration. |
-| `erb version` | *None* | Display the installed ERB version. |
+| `erboard review` | `<repository>` | Execute an AI engineering review on the target directory. |
+| `erboard dashboard` | `[repository_or_project]` | Open or serve local HTML dashboard (`report.html` by default, or `hiring-signals-report.html` with `--hiring-signals`). Omit target to choose interactively, pass `--refresh-ui` to rebuild UI templates without LLM calls, or pass `--all` to refresh all projects. |
+| `erboard reports` | `[repository_or_project]` | Alias for `erboard dashboard` — view, serve, or refresh historical evaluation reports (`--hiring-signals`, `--refresh-ui`, `--all`). |
+| `erboard analyze` | `<repository>` | Perform static repository analysis and output structure intelligence as JSON (supports `-o` / `--output <file>`). |
+| `erboard evidence` | `<repository>` | Extract and display structured repository evidence items as JSON (supports `-o` / `--output <file>`). |
+| `erboard setup` | *None* | Interactive first-time setup for LLM provider API keys and default models. |
+| `erboard models` | `[--refresh] [--gemini] [--vertex-ai] [--openrouter] [--zdr] [--ollama]` | List recommended and cached LLM models or refresh provider catalogs (`~/.erb/completions/`). |
+| `erboard completion` | `[install\|show\|uninstall]` | Install, display, or manage terminal autocomplete scripts (bash, zsh, fish). |
+| `erboard hello` | *None* | Verify CLI availability and configuration. |
+| `erboard version` | *None* | Display the installed ERB version. |
 
 ---
 
@@ -294,7 +294,7 @@ The ERB CLI entry point is `erb` (run with `uv run erb` or installed directly).
 ERB includes a zero-latency terminal autocomplete experience for `bash`, `zsh`, and `fish` triggered on `<Space>` and `<Tab>`, featuring a highlight theme and commands ordered by practical relevance:
 
 ```text
-$ erb █
+$ erboard █
 ┌──────────────────────────────────────────────────────────────────────────┐
 │ ▸ review      Execute an AI engineering review on the target directory   │ ← Highlighted
 │   dashboard   Open or serve the local HTML report dashboard              │
@@ -313,26 +313,26 @@ $ erb █
 
 ```bash
 # Auto-detect shell and install completions
-erb completion install
+erboard completion install
 
 # Install for a specific shell
-erb completion install bash
-erb completion install zsh
-erb completion install fish
+erboard completion install bash
+erboard completion install zsh
+erboard completion install fish
 
 # Display completion script to stdout
-erb completion show zsh
+erboard completion show zsh
 
 # Uninstall completions and remove shell hooks
-erb completion uninstall
+erboard completion uninstall
 ```
 
 ---
 
-### `erb review` Options
+### `erboard review` Options
 
 ```bash
-uv run erb review [OPTIONS] {repository}
+uv run erboard review [OPTIONS] {repository}
 ```
 
 | Option | Flag(s) | Allowed Values | Default | Description |
@@ -360,7 +360,7 @@ uv run erb review [OPTIONS] {repository}
 | **Debug** | `--debug` | *Flag* | `False` | Emit diagnostics (provider timing, retry events, Ollama thinking trace) to stderr. |
 | **Skip Confirmation** | `-y`, `--yes`, `--no-confirmation` | *Flag* | `False` | Skip interactive data privacy confirmation prompt before sending code (also honors `ERB_NO_CONFIRMATION=1`). |
 
-*(Note: Provider flags, `--model`, `--debug`, and `-y`/`--yes`/`--no-confirmation` can also be specified before the subcommand, e.g., `erb -y --debug review .`)*
+*(Note: Provider flags, `--model`, `--debug`, and `-y`/`--yes`/`--no-confirmation` can also be specified before the subcommand, e.g., `erboard -y --debug review .`)*
 
 ---
 
@@ -385,11 +385,11 @@ ERB supports direct inline execution one-liners, persistent shell environment co
 
 ```bash
 # Self-contained one-liner with model override:
-ERB_GEMINI_API_KEY="AIza..." erb review . --model gemini-2.5-pro
+ERB_GEMINI_API_KEY="AIza..." erboard review . --model gemini-2.5-pro
 
 # Shell environment workflow:
 export ERB_GEMINI_API_KEY="your-api-key"
-erb review .
+erboard review .
 ```
 
 #### 2. Google Cloud Vertex AI (`--vertex-ai` / `--vertex`)
@@ -400,18 +400,18 @@ erb review .
 ```bash
 # Mode A: Enterprise ADC / IAM (Project Mode with IAM / ADC Credentials)
 gcloud auth application-default login
-erb review . --vertex-ai --vertex-project "your-gcp-project-id" --vertex-location global
+erboard review . --vertex-ai --vertex-project "your-gcp-project-id" --vertex-location global
 
 # Mode A via Shell Environment:
 export ERB_VERTEX_PROJECT="your-gcp-project-id"
 export ERB_VERTEX_LOCATION="us-central1"
-erb review . --vertex-ai
+erboard review . --vertex-ai
 
 # Mode B: Vertex AI Express Mode (API Key without GCP Project ID)
-ERB_VERTEX_API_KEY="AQ..." erb review . --vertex-ai
+ERB_VERTEX_API_KEY="AQ..." erboard review . --vertex-ai
 
 # Flag precedence: When both --gemini and --vertex-ai are supplied, Vertex AI takes precedence:
-erb review . --gemini --vertex-ai --vertex-project "your-gcp-project-id"
+erboard review . --gemini --vertex-ai --vertex-project "your-gcp-project-id"
 ```
 
 > [!IMPORTANT]
@@ -454,17 +454,17 @@ curl -H "Authorization: Bearer $(gcloud auth print-access-token)" \
 
 ```bash
 # Self-contained one-liner with custom frontier model:
-ERB_OPENROUTER_API_KEY="sk-or-..." erb review . --openrouter --model "anthropic/claude-3.5-sonnet"
+ERB_OPENROUTER_API_KEY="sk-or-..." erboard review . --openrouter --model "anthropic/claude-3.5-sonnet"
 
 # OpenRouter with enforced Zero Data Retention (routes strictly to ZDR endpoints):
-ERB_OPENROUTER_API_KEY="sk-or-..." erb review . --openrouter --zdr --model "anthropic/claude-3.5-sonnet"
+ERB_OPENROUTER_API_KEY="sk-or-..." erboard review . --openrouter --zdr --model "anthropic/claude-3.5-sonnet"
 
 # DeepSeek Reasoning Model via OpenRouter:
-ERB_OPENROUTER_API_KEY="sk-or-..." erb review . --openrouter --model "deepseek/deepseek-r1"
+ERB_OPENROUTER_API_KEY="sk-or-..." erboard review . --openrouter --model "deepseek/deepseek-r1"
 
 # Shell environment workflow:
 export ERB_OPENROUTER_API_KEY="your-api-key"
-erb review . --openrouter --model "meta-llama/llama-3.3-70b-instruct"
+erboard review . --openrouter --model "meta-llama/llama-3.3-70b-instruct"
 ```
 
 > [!NOTE]
@@ -476,14 +476,14 @@ erb review . --openrouter --model "meta-llama/llama-3.3-70b-instruct"
 
 ```bash
 # 100% Offline Local Inference (Zero data leaves your machine):
-erb review . --ollama --model "qwen3.5:9b"
+erboard review . --ollama --model "qwen3.5:9b"
 
 # Ollama Cloud Inference (Proxied via local daemon, no API key needed):
 ollama signin
-erb review . --ollama --model "gemma4:31b-cloud"
+erboard review . --ollama --model "gemma4:31b-cloud"
 
 # Remote / LAN Ollama Server:
-ERB_OLLAMA_BASE_URL="http://192.168.1.100:11434" erb review . --ollama --model "llama3.3:70b"
+ERB_OLLAMA_BASE_URL="http://192.168.1.100:11434" erboard review . --ollama --model "llama3.3:70b"
 ```
 
 > [!NOTE]
@@ -497,18 +497,18 @@ Pair any provider with ERB workflow options for automated CI/CD enforcement, web
 
 ```bash
 # CI/CD Quality Gate (Fail pipeline with exit code 1 if HIGH or CRITICAL issues exist):
-erb review . --vertex-ai --vertex-project "$GOOGLE_CLOUD_PROJECT" \
+erboard review . --vertex-ai --vertex-project "$GOOGLE_CLOUD_PROJECT" \
   --fail-on high --format json -o erb-report.json --no-confirmation
 
 # Interactive HTML Report Dashboard (Serve locally and automatically open default browser):
-erb review . --gemini --serve
+erboard review . --gemini --serve
 
 # Focused Security & Architecture Audit (Execute specific agent clusters):
-erb review . --openrouter --model "anthropic/claude-3.5-sonnet" \
+erboard review . --openrouter --model "anthropic/claude-3.5-sonnet" \
   --profile security,architecture
 
 # Offline Candidate Code Evaluation (Run isolated hiring assessment & generate markdown report):
-erb review ./candidate-submission --ollama --model "qwen3.5:9b" \
+erboard review ./candidate-submission --ollama --model "qwen3.5:9b" \
   --hiring-signals -o candidate-eval.md
 ```
 
@@ -518,8 +518,8 @@ erb review ./candidate-submission --ollama --model "qwen3.5:9b" \
 
 ### How ERB Handles Your Code
 
-- **Targeted Code Transmission**: During `erb review`, ERB sends selected file excerpts or chunked repository text (`--hiring-signals`) to your chosen LLM provider.
-- **Interactive Data Privacy Notice & Confirmation**: When running interactively in a terminal, `erb review` displays a provider-specific **Data Privacy & Processing Notice** detailing where code will be sent, the provider's retention/training policy (distinguishing local Ollama vs `:cloud` / remote Ollama, Vertex AI / Gemini Enterprise Agent Platform GCP project ADC vs Express keys, Gemini AI Studio tiers, and OpenRouter `:free` vs ZDR routes), and asks for explicit confirmation (`Proceed with sending repository context for review? (yes/no) [n]:`) before making any LLM calls. Pass `-y` / `--yes` / `--no-confirmation` (or set `ERB_NO_CONFIRMATION=1`) to skip this prompt in CI/CD or scripted workflows.
+- **Targeted Code Transmission**: During `erboard review`, ERB sends selected file excerpts or chunked repository text (`--hiring-signals`) to your chosen LLM provider.
+- **Interactive Data Privacy Notice & Confirmation**: When running interactively in a terminal, `erboard review` displays a provider-specific **Data Privacy & Processing Notice** detailing where code will be sent, the provider's retention/training policy (distinguishing local Ollama vs `:cloud` / remote Ollama, Vertex AI / Gemini Enterprise Agent Platform GCP project ADC vs Express keys, Gemini AI Studio tiers, and OpenRouter `:free` vs ZDR routes), and asks for explicit confirmation (`Proceed with sending repository context for review? (yes/no) [n]:`) before making any LLM calls. Pass `-y` / `--yes` / `--no-confirmation` (or set `ERB_NO_CONFIRMATION=1`) to skip this prompt in CI/CD or scripted workflows.
 - **Automatic Secret & Key Exclusion**: Sensitive secret and credential files (`.env`, `.env.*` except safe templates like `.env.example`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`, `*.tfvars`, `.npmrc`, `.pypirc`, `.netrc`, `credentials.json`, `.aws/`, and `.ssh/`) are automatically excluded from scanning and context dumps.
 - **Provider-Level Data Retention**: Prompts cannot instruct a cloud LLM provider to delete server-side logs after processing; data retention and training policies are governed strictly by the provider and tier you select.
 
@@ -536,10 +536,10 @@ erb review ./candidate-submission --ollama --model "qwen3.5:9b" \
 
 ### Local Network Dashboard Security Note
 
-By default, `erb dashboard` binds to `0.0.0.0` so reports can be viewed across your local network/WSL, and users on shared networks can pass `--host 127.0.0.1` to restrict access strictly to `localhost`:
+By default, `erboard dashboard` binds to `0.0.0.0` so reports can be viewed across your local network/WSL, and users on shared networks can pass `--host 127.0.0.1` to restrict access strictly to `localhost`:
 
 ```bash
-erb dashboard . --host 127.0.0.1
+erboard dashboard . --host 127.0.0.1
 ```
 
 ---
@@ -582,7 +582,7 @@ erb dashboard . --host 127.0.0.1
 You can specify `--profile` multiple times to run targeted multi-discipline reviews. ERB computes the deterministic union of the requested agents, ensures prerequisites run first, and executes each agent exactly once:
 
 ```bash
-uv run erb review . --profile architecture --profile security --profile caching
+uv run erboard review . --profile architecture --profile security --profile caching
 ```
 
 ### Skipping Individual Agents
@@ -591,11 +591,11 @@ Use `--skip` to exclude specific agents without changing your profile:
 
 ```bash
 # Skip a single agent
-uv run erb review . --skip devops
+uv run erboard review . --skip devops
 
 # Skip multiple agents (comma-separated or repeated flag)
-uv run erb review . --skip devops,caching
-uv run erb review . --skip devops --skip caching
+uv run erboard review . --skip devops,caching
+uv run erboard review . --skip devops --skip caching
 ```
 
 ### Agent Configuration (`agent_config.json`)
@@ -670,7 +670,7 @@ ERB is architected around two fundamentally distinct execution intents. Because 
 
 | Dimension | Intent 1: Engineering Defect Review | Intent 2: Hiring Signals Assessment |
 | :--- | :--- | :--- |
-| **CLI Command** | `erb review <repo>` (or `--profile <name>`) | `erb review <repo> --hiring-signals` |
+| **CLI Command** | `erboard review <repo>` (or `--profile <name>`) | `erboard review <repo> --hiring-signals` |
 | **Execution Model** | 24 independent specialist agents executed via topological dependency graph | 1 unified full-repo engine (`HiringSignalAgent`) analyzing sequential chunks |
 | **Repository Ingestion** | High-signal sample of 12–24 files & manifests selected by `EvidenceSelector` | 100% repository context dump (`context.md`), safely chunked at `<= 175k` tokens |
 | **Evaluation Scope** | Defect hunting within specific engineering boundaries (Architecture, Security, etc.) | 18 dimensions, 4 evidence states, and 3 stakeholder evaluation lenses |
@@ -680,7 +680,7 @@ ERB is architected around two fundamentally distinct execution intents. Because 
 
 ---
 
-### 1. Intent: Engineering Defect Review (`erb review <repo>`) — 24 Agents
+### 1. Intent: Engineering Defect Review (`erboard review <repo>`) — 24 Agents
 
 The Defect Review suite consists of **24 specialized agents** (1 foundation agent + 23 defect specialists). Every specialist agent depends on and consumes the structured intelligence produced by `repository-analyst`:
 
@@ -713,7 +713,7 @@ The Defect Review suite consists of **24 specialized agents** (1 foundation agen
 
 ---
 
-### 2. Intent: Hiring Signals Assessment (`erb review <repo> --hiring-signals`) — Full-Repository 18-Dimension Engine
+### 2. Intent: Hiring Signals Assessment (`erboard review <repo> --hiring-signals`) — Full-Repository 18-Dimension Engine
 
 The Hiring Signals engine (`HiringSignalAgent`) runs as a dedicated, isolated assessment workflow that evaluates the repository as an engineering portfolio piece across 100% of its codebase:
 
@@ -804,7 +804,7 @@ If interrupted via `Ctrl+C` (`SIGINT`):
 When running with `--format json`, ERB outputs machine-readable JSON suitable for CI/CD integration:
 
 ```bash
-uv run erb review . --format json
+uv run erboard review . --format json
 ```
 
 ### Representative Output
@@ -867,23 +867,23 @@ To view or serve your dashboards locally at any time without re-running an LLM r
 
 ```bash
 # Open dashboard for the current project
-erb dashboard .
+erboard dashboard .
 # or by alias:
-erb reports .
+erboard reports .
 
 # Specify port or host
-erb dashboard . --port 9000
+erboard dashboard . --port 9000
 
 # Refresh UI assets (report.html, main.js, style.css, docs.json) to latest templates
-erb dashboard . --refresh-ui
+erboard dashboard . --refresh-ui
 
 # Refresh all historical project dashboards at once
-erb dashboard --all --refresh-ui
+erboard dashboard --all --refresh-ui
 ```
 
 ### When & Why to Run `--refresh-ui`
 
-Running `erb dashboard . --refresh-ui` (or across all projects with `--all`) rebuilds UI assets directly from packaged templates:
+Running `erboard dashboard . --refresh-ui` (or across all projects with `--all`) rebuilds UI assets directly from packaged templates:
 
 - **Zero Token Cost (< 1s)**: Overwrites `report.html`, `style.css`, `main.js`, and `docs.json` in `< 1` second without invoking any LLM providers or spending tokens.
 - **Post-Upgrade Feature Sync**: Run after upgrading ERB to instantly upgrade existing review and hiring signals reports with the latest dashboard features, triage filters, and styling enhancements.
@@ -895,15 +895,15 @@ Running `erb dashboard . --refresh-ui` (or across all projects with `--all`) reb
 
 The **Hiring Signals Assessment** is completely separated from the standard defect review flow:
 
-- **No Interactive Interruption**: Running `erb review .` focuses 100% on standard engineering defects and **never** asks interactively whether to include hiring signals.
+- **No Interactive Interruption**: Running `erboard review .` focuses 100% on standard engineering defects and **never** asks interactively whether to include hiring signals.
 - **Explicit Trigger**: To assess engineering craft, architectural maturity, and hiring signals, explicitly pass `--hiring-signals`:
 
 ```bash
 # Run isolated full-repo hiring signals assessment on current repo:
-erb review . --hiring-signals
+erboard review . --hiring-signals
 
 # Or analyze another repository:
-erb review /path/to/my-repo --hiring-signals
+erboard review /path/to/my-repo --hiring-signals
 ```
 
 ### 3-Step Execution Architecture
@@ -949,9 +949,9 @@ When running `--hiring-signals`, ERB writes dedicated files separate from the de
 Open the dedicated hiring signals dashboard directly at any time:
 
 ```bash
-erb dashboard . --hiring-signals
+erboard dashboard . --hiring-signals
 # or
-erb reports . --hiring-signals
+erboard reports . --hiring-signals
 ```
 
 - **Dual View Modes**:
@@ -972,9 +972,9 @@ erb reports . --hiring-signals
 To regenerate and update the dropdown list in `hiring-signals_manifest.json` after manually adding a report file, run:
 
 ```bash
-uv run erb dashboard <repository-or-project-name> --hiring-signals --refresh-ui
+uv run erboard dashboard <repository-or-project-name> --hiring-signals --refresh-ui
 # or via:
-uv run erb reports <repository-or-project-name> --hiring-signals --refresh-ui
+uv run erboard reports <repository-or-project-name> --hiring-signals --refresh-ui
 ```
 
 **What this does**:
@@ -1027,7 +1027,7 @@ jobs:
         env:
           ERB_GEMINI_API_KEY: ${{ secrets.ERB_GEMINI_API_KEY }}
         run: |
-          uv run erb review . \
+          uv run erboard review . \
             --profile quality \
             --fail-on high \
             --format json \

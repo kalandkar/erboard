@@ -254,7 +254,7 @@ def test_zsh_bash_fish_scripts_contain_blue_theme_and_space_trigger() -> None:
     zsh = generate_zsh_completion()
     assert "48;5;25" in zsh
     assert "-V" in zsh
-    assert "_erb_magic_space" in zsh
+    assert "_erboard_magic_space" in zsh
     assert "bindkey" in zsh
 
     bash = generate_bash_completion()
@@ -267,17 +267,17 @@ def test_zsh_bash_fish_scripts_contain_blue_theme_and_space_trigger() -> None:
     assert "inner_width=" in bash
     assert "desc_width=" in bash
     assert "\\r%s(Press <Tab> to insert '%s'" in bash
-    assert "_erb_interactive_menu" in bash
+    assert "_erboard_interactive_menu" in bash
     assert "selected_idx" in bash
-    assert "_erb_magic_space" in bash
+    assert "_erboard_magic_space" in bash
     assert "bind -x" in bash
-    assert "complete -o default -F _erb_completion erb" in bash
+    assert "complete -o default -F _erboard_completion erboard" in bash
 
     fish = generate_fish_completion()
     assert "1d4ed8" in fish
     assert "-k" in fish
-    assert "_erb_magic_space" in fish
-    assert "bind ' ' _erb_magic_space" in fish
+    assert "_erboard_magic_space" in fish
+    assert "bind ' ' _erboard_magic_space" in fish
 
 
 def test_descriptions_are_pure_ascii() -> None:
@@ -333,24 +333,24 @@ def test_completion_install_and_uninstall_idempotent(tmp_path: Path) -> None:
     # 1. Install completion
     installed = install_completion(home=tmp_path)
     assert len(installed) >= 2
-    assert (tmp_path / ".erb" / "completions" / "erb.bash").is_file()
-    assert (tmp_path / ".erb" / "completions" / "erb.zsh").is_file()
+    assert (tmp_path / ".erb" / "completions" / "erboard.bash").is_file()
+    assert (tmp_path / ".erb" / "completions" / "erboard.zsh").is_file()
 
     bashrc_content = mock_bashrc.read_text(encoding="utf-8")
-    assert "# ERB CLI Autocomplete" in bashrc_content
-    assert 'source "$HOME/.erb/completions/erb.bash"' in bashrc_content
+    assert "# ERBOARD CLI Autocomplete" in bashrc_content
+    assert 'source "$HOME/.erb/completions/erboard.bash"' in bashrc_content
     assert "export PATH=/usr/bin:$PATH" in bashrc_content
 
     zshrc_content = mock_zshrc.read_text(encoding="utf-8")
-    assert "# ERB CLI Autocomplete" in zshrc_content
-    assert 'source "$HOME/.erb/completions/erb.zsh"' in zshrc_content
+    assert "# ERBOARD CLI Autocomplete" in zshrc_content
+    assert 'source "$HOME/.erb/completions/erboard.zsh"' in zshrc_content
     assert "export THEME=awesome" in zshrc_content
 
     # 2. Re-install is idempotent (does not duplicate lines)
     install_completion(home=tmp_path)
     bashrc_content_2 = mock_bashrc.read_text(encoding="utf-8")
-    assert bashrc_content_2.count("# ERB CLI Autocomplete") == 1
-    assert bashrc_content_2.count('source "$HOME/.erb/completions/erb.bash"') == 1
+    assert bashrc_content_2.count("# ERBOARD CLI Autocomplete") == 1
+    assert bashrc_content_2.count('source "$HOME/.erb/completions/erboard.bash"') == 1
 
     # 3. Uninstall cleanly removes ERB completions and preserves user lines
     removed = uninstall_completion(home=tmp_path)
@@ -358,14 +358,14 @@ def test_completion_install_and_uninstall_idempotent(tmp_path: Path) -> None:
     assert not (tmp_path / ".erb" / "completions").exists()
 
     bashrc_cleaned = mock_bashrc.read_text(encoding="utf-8")
-    assert "# ERB CLI Autocomplete" not in bashrc_cleaned
-    assert "erb.bash" not in bashrc_cleaned
+    assert "# ERBOARD CLI Autocomplete" not in bashrc_cleaned
+    assert "erboard.bash" not in bashrc_cleaned
     assert "export PATH=/usr/bin:$PATH" in bashrc_cleaned
     assert "alias ll='ls -l'" in bashrc_cleaned
 
     zshrc_cleaned = mock_zshrc.read_text(encoding="utf-8")
-    assert "# ERB CLI Autocomplete" not in zshrc_cleaned
-    assert "erb.zsh" not in zshrc_cleaned
+    assert "# ERBOARD CLI Autocomplete" not in zshrc_cleaned
+    assert "erboard.zsh" not in zshrc_cleaned
     assert "export THEME=awesome" in zshrc_cleaned
 
     # 4. Uninstall again is safe
@@ -379,13 +379,13 @@ def test_cli_completion_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     # Show bash
     res_bash = runner.invoke(app, ["completion", "show", "bash"])
     assert res_bash.exit_code == 0
-    assert "_erb_completion" in res_bash.stdout
+    assert "_erboard_completion" in res_bash.stdout
     assert "48;5;25" in res_bash.stdout
 
     # Show zsh
     res_zsh = runner.invoke(app, ["completion", "show", "zsh"])
     assert res_zsh.exit_code == 0
-    assert "_erb_magic_space" in res_zsh.stdout
+    assert "_erboard_magic_space" in res_zsh.stdout
 
     # Show fish
     res_fish = runner.invoke(app, ["completion", "show", "fish"])
@@ -398,7 +398,7 @@ def test_cli_completion_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     res_install = runner.invoke(app, ["completion", "install", "bash"])
     assert res_install.exit_code == 0
     assert "Installed blue-themed autocomplete" in res_install.stdout
-    assert (tmp_path / ".erb" / "completions" / "erb.bash").is_file()
+    assert (tmp_path / ".erb" / "completions" / "erboard.bash").is_file()
 
     res_uninstall = runner.invoke(app, ["completion", "uninstall"])
     assert res_uninstall.exit_code == 0
@@ -409,13 +409,13 @@ def test_cli_completion_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 def test_cli_hidden_complete_subcommand() -> None:
     """Verifies erb _complete hidden command via Typer runner and direct function."""
     runner = CliRunner()
-    res = runner.invoke(app, ["_complete", "--cword", "1", "--", "erb"])
+    res = runner.invoke(app, ["_complete", "--cword", "1", "--", "erboard"])
     assert res.exit_code == 0
     assert "review\tExecute an AI engineering review" in res.stdout
     assert "dashboard\tOpen or serve" in res.stdout
 
     # Direct run_cli_completion
-    ret = run_cli_completion(["--cword", "3", "--", "erb", "review", ".", "-"])
+    ret = run_cli_completion(["--cword", "3", "--", "erboard", "review", ".", "-"])
     assert ret == 0
 
 

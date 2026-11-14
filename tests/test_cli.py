@@ -95,10 +95,10 @@ def test_hello() -> None:
     assert "--fail-on" in result.stdout
     assert "Active Configuration:" in result.stdout
     assert "Next Steps:" in result.stdout
-    assert "erb setup" in result.stdout
-    assert "erb review ." in result.stdout
-    assert "erb dashboard ." in result.stdout
-    assert "erb --help" in result.stdout
+    assert "erboard setup" in result.stdout
+    assert "erboard review ." in result.stdout
+    assert "erboard dashboard ." in result.stdout
+    assert "erboard --help" in result.stdout
 
     wide_result = CliRunner(env={"COLUMNS": "140"}).invoke(app, ["hello"])
     assert wide_result.exit_code == 0
@@ -119,7 +119,7 @@ def test_hello_unconfigured_shows_setup_hint(
     assert "gemini (default)" in result.stdout
     assert "gemini-3.1-flash-lite" in result.stdout
     assert "Not configured yet" in result.stdout
-    assert "erb setup" in result.stdout
+    assert "erboard setup" in result.stdout
 
 
 def test_hello_configured_never_leaks_api_key(
@@ -160,12 +160,12 @@ def test_cli_bare_invocation_shows_intro_and_help() -> None:
     assert "Defect Review" in result.stdout
     assert "Hiring Signals" in result.stdout
     assert "Interactive Dashboards" in result.stdout
-    assert "erb dashboard [repo]" in result.stdout
+    assert "erboard dashboard [repo]" in result.stdout
     assert "Quick Start:" in result.stdout
-    assert "erb setup" in result.stdout
-    assert "erb review ." in result.stdout
-    assert "erb review . --hiring-signals" in result.stdout
-    assert "erb dashboard ." in result.stdout
+    assert "erboard setup" in result.stdout
+    assert "erboard review ." in result.stdout
+    assert "erboard review . --hiring-signals" in result.stdout
+    assert "erboard dashboard ." in result.stdout
     for cmd_name in ("review", "dashboard", "setup", "hello", "version"):
         assert cmd_name in result.stdout
 
@@ -177,11 +177,11 @@ def test_cli_root_help_displays_intro_and_quick_start() -> None:
     assert result.exit_code == 0
     assert "Engineering Review Board (ERB)" in result.stdout
     assert _UNIFIED_TAGLINE in result.stdout
-    assert "erb dashboard [repo]" in result.stdout
+    assert "erboard dashboard [repo]" in result.stdout
     assert "Quick Start:" in result.stdout
-    assert "erb setup" in result.stdout
-    assert "erb review . --hiring-signals" in result.stdout
-    assert "erb dashboard ." in result.stdout
+    assert "erboard setup" in result.stdout
+    assert "erboard review . --hiring-signals" in result.stdout
+    assert "erboard dashboard ." in result.stdout
 
 
 def test_version() -> None:
@@ -2558,10 +2558,13 @@ def test_cli_partial_review_cwd_uses_dot_heal_hint_and_keeps_json_stdout_clean(
     payload = json.loads(res.stdout)
     assert payload["incomplete_review"] is True
     assert payload["failed_agent_names"] == ["scalability"]
-    assert payload["recovery_command"] == "erb review ."
+    assert payload["recovery_command"] == "erboard review ."
     stderr_text = getattr(res, "stderr", "") or ""
-    assert "run 'erb review .' again to retry only the failed steps" in stderr_text
-    assert "Re-run 'erb review .' to retry only the failed agent(s) (scalability)" in stderr_text
+    assert "run 'erboard review .' again to retry only the failed steps" in stderr_text
+    assert (
+        "Re-run 'erboard review .' to retry only the failed agent(s) (scalability)"
+        in stderr_text
+    )
 
 
 def test_cli_review_privacy_prompt_displays_provider_details_and_proceeds_on_yes(

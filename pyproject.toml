@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.scripts]
-erb = "erb.cli:app"
+erboard = "erb.cli:app"
 
 [dependency-groups]
 dev = [

@@ -165,39 +165,39 @@ elif [ "$INSTALL_METHOD" = "venv" ]; then
     else
         "$VENV_DIR/bin/pip" install "git+${REPO_URL}.git" --quiet
     fi
-    ln -sf "$VENV_DIR/bin/erb" "$BIN_DIR/erb"
-    ok "Installed standalone into $VENV_DIR with symlink at $BIN_DIR/erb."
+    ln -sf "$VENV_DIR/bin/erboard" "$BIN_DIR/erboard"
+    ok "Installed standalone into $VENV_DIR with symlink at $BIN_DIR/erboard."
 fi
 
 # ---- Verify PATH -----------------------------------------------------------
 echo
-if ! check_cmd erb; then
+if ! check_cmd erboard; then
     warn "$BIN_DIR is not currently in your PATH."
-    info "To use 'erb' from anywhere, add this line to your ~/.bashrc or ~/.zshrc:"
+    info "To use 'erboard' from anywhere, add this line to your ~/.bashrc or ~/.zshrc:"
     echo
     echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
     echo
     export PATH="$BIN_DIR:$PATH"
 fi
 
-if check_cmd erb; then
-    VERSION_OUTPUT="$(erb version 2>/dev/null || true)"
+if check_cmd erboard; then
+    VERSION_OUTPUT="$(erboard version 2>/dev/null || true)"
     ok "$VERSION_OUTPUT successfully installed and verified!"
 else
-    warn "Executable installed to $BIN_DIR/erb."
+    warn "Executable installed to $BIN_DIR/erboard."
 fi
 
 # ---- Install Shell Autocompletion -------------------------------------------
-if check_cmd erb; then
+if check_cmd erboard; then
     USER_SHELL="$(basename "${SHELL:-bash}")"
     if [ "$USER_SHELL" = "zsh" ] || [ -f "$HOME/.zshrc" ]; then
-        erb completion install zsh >/dev/null 2>&1 || true
+        erboard completion install zsh >/dev/null 2>&1 || true
     fi
     if [ "$USER_SHELL" = "bash" ] || [ -f "$HOME/.bashrc" ]; then
-        erb completion install bash >/dev/null 2>&1 || true
+        erboard completion install bash >/dev/null 2>&1 || true
     fi
     if [ "$USER_SHELL" = "fish" ] || [ -d "$HOME/.config/fish" ]; then
-        erb completion install fish >/dev/null 2>&1 || true
+        erboard completion install fish >/dev/null 2>&1 || true
     fi
     ok "Installed blue-themed interactive Tab/Space autocomplete for $USER_SHELL (run 'source ~/.${USER_SHELL}rc' or open a new terminal to activate)."
 fi
@@ -208,13 +208,13 @@ mkdir -p "$ERB_HOME/completions"
 
 if [ "$IS_LOCAL_SOURCE" -eq 1 ] && [ -f "$SCRIPT_DIR/src/erb/llm/vertex_locations.json" ] && [ ! -f "$ERB_HOME/vertex_locations.json" ]; then
     cp "$SCRIPT_DIR/src/erb/llm/vertex_locations.json" "$ERB_HOME/vertex_locations.json" 2>/dev/null || true
-elif check_cmd erb && [ ! -f "$ERB_HOME/vertex_locations.json" ]; then
+elif check_cmd erboard && [ ! -f "$ERB_HOME/vertex_locations.json" ]; then
     python3 -c "from erb.llm.settings import ensure_vertex_locations_file; ensure_vertex_locations_file()" 2>/dev/null || true
 fi
 
 # ---- Refresh Existing Project Reports UI Assets & docs.json -----------------
-if [ -d "$ERB_HOME/reports" ] && [ -n "$(ls -A "$ERB_HOME/reports" 2>/dev/null)" ] && check_cmd erb; then
-    erb dashboard --all --refresh-ui --no-serve >/dev/null 2>&1 || true
+if [ -d "$ERB_HOME/reports" ] && [ -n "$(ls -A "$ERB_HOME/reports" 2>/dev/null)" ] && check_cmd erboard; then
+    erboard dashboard --all --refresh-ui --no-serve >/dev/null 2>&1 || true
 fi
 
 # ---- Interactive Setup Prompt ----------------------------------------------
@@ -225,36 +225,36 @@ if [ ! -f "$ENV_FILE" ]; then
     info "ERB needs an LLM provider (Google Gemini, Vertex AI, OpenRouter, or Ollama) to run reviews."
     echo
     if [[ -t 0 ]] && [[ -t 1 ]]; then
-        read -r -p "Would you like to run 'erb setup' now to configure credentials? [Y/n] " response || response="y"
+        read -r -p "Would you like to run 'erboard setup' now to configure credentials? [Y/n] " response || response="y"
         response="${response:-y}"
         if [[ "$response" =~ ^([yY][eE][sS]|[yY])$ ]]; then
-            erb setup
+            erboard setup
         else
-            info "You can configure your credentials anytime by running: erb setup"
+            info "You can configure your credentials anytime by running: erboard setup"
         fi
     elif [[ -t 1 ]] && [[ -r /dev/tty ]]; then
-        read -r -p "Would you like to run 'erb setup' now to configure credentials? [Y/n] " response < /dev/tty || response="y"
+        read -r -p "Would you like to run 'erboard setup' now to configure credentials? [Y/n] " response < /dev/tty || response="y"
         response="${response:-y}"
         if [[ "$response" =~ ^([yY][eE][sS]|[yY])$ ]]; then
-            erb setup < /dev/tty
+            erboard setup < /dev/tty
         else
-            info "You can configure your credentials anytime by running: erb setup"
+            info "You can configure your credentials anytime by running: erboard setup"
         fi
     else
-        info "Run 'erb setup' anytime to configure your credentials."
+        info "Run 'erboard setup' anytime to configure your credentials."
     fi
 else
     ok "Found existing global configuration at $ENV_FILE."
 fi
 
 # ---- Pre-fetch Model Catalogs for 0ms Tab Completion ------------------------
-if check_cmd erb; then
-    erb models --refresh >/dev/null 2>&1 || true
+if check_cmd erboard; then
+    erboard models --refresh >/dev/null 2>&1 || true
 fi
 
 echo
 printf '%s%s🎉 ERB is ready to use!%s\n' "$BOLD" "$GREEN" "$RESET"
 echo "Run reviews from any project directory:"
-echo "  erb review <path-to-repo>"
-echo "  erb review ."
+echo "  erboard review <path-to-repo>"
+echo "  erboard review ."
 echo

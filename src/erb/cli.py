@@ -75,32 +75,32 @@ ERB_TAGLINE = (
 _ROOT_CLI_HELP = (
     f"[bold cyan]Engineering Review Board (ERB)[/bold cyan] — {ERB_TAGLINE}\n\n"
     "[not dim]"
-    "• [bold]Defect Review[/bold] ([cyan]erb review <repo>[/cyan]): "
+    "• [bold]Defect Review[/bold] ([cyan]erboard review <repo>[/cyan]): "
     "Runs up to 24 specialized engineering agents (Architecture, Security, Reliability, "
     "Performance, Testing, DevOps, etc.) with context-aware auto-selection, cross-agent "
     "synthesis, P0–P3 prioritization, and CI/CD quality gates ([cyan]--fail-on[/cyan]).\n"
-    "• [bold]Hiring Signals[/bold] ([cyan]erb review <repo> --hiring-signals[/cyan]): "
+    "• [bold]Hiring Signals[/bold] ([cyan]erboard review <repo> --hiring-signals[/cyan]): "
     "Evaluates 100% of the repository across 18 engineering craft dimensions "
     "and 3 stakeholder lenses.\n"
-    "• [bold]Interactive Dashboards[/bold] ([cyan]erb dashboard \\[repo][/cyan]): "
+    "• [bold]Interactive Dashboards[/bold] ([cyan]erboard dashboard \\[repo][/cyan]): "
     "Serves offline HTML dashboards (report.html & hiring-signals-report.html) "
     "with triage, delta comparison, and WYSIWYG PDF export."
     "[/not dim]\n\n"
     "[bold not dim]Quick Start:[/bold not dim]\n"
     "[not dim]"
-    "  $ [bold cyan]erb setup[/bold cyan]                      "
+    "  $ [bold cyan]erboard setup[/bold cyan]                      "
     "Configure LLM credentials (~/.erb/.env)\n"
-    "  $ [bold cyan]erb review .[/bold cyan]                   "
+    "  $ [bold cyan]erboard review .[/bold cyan]                   "
     "Run context-aware review on current repo\n"
-    "  $ [bold cyan]erb review . --hiring-signals[/bold cyan]  "
+    "  $ [bold cyan]erboard review . --hiring-signals[/bold cyan]  "
     "Run full-repo hiring & craft assessment\n"
-    "  $ [bold cyan]erb dashboard .[/bold cyan]                "
+    "  $ [bold cyan]erboard dashboard .[/bold cyan]                "
     "Open interactive HTML report dashboard"
     "[/not dim]"
 )
 
 app = typer.Typer(
-    name="erb",
+    name="erboard",
     help=_ROOT_CLI_HELP,
     rich_markup_mode="rich",
 )
@@ -592,7 +592,10 @@ def _resolve_active_llm_status(
             return (
                 raw_env_provider,
                 default_model,
-                f"Invalid ERB_LLM_PROVIDER '{raw_env_provider}' — run 'erb setup' to reconfigure",
+                (
+                    f"Invalid ERB_LLM_PROVIDER '{raw_env_provider}' — "
+                    "run 'erboard setup' to reconfigure"
+                ),
                 False,
             )
 
@@ -618,7 +621,7 @@ def _resolve_active_llm_status(
         return (
             f"{default_provider.value} (default)",
             default_model,
-            "Not configured yet — run 'erb setup' to configure provider credentials",
+            "Not configured yet — run 'erboard setup' to configure provider credentials",
             False,
         )
 
@@ -641,7 +644,7 @@ def _resolve_active_llm_status(
         return (
             selected_provider.value,
             resolved_model,
-            f"Not configured yet (missing {env_var} — run 'erb setup')",
+            f"Not configured yet (missing {env_var} — run 'erboard setup')",
             False,
         )
 
@@ -678,7 +681,8 @@ def _resolve_active_llm_status(
             )
         src_note = f" via {provider_source}" if provider_source else ""
         status_msg = (
-            f"Not configured yet (selected{src_note}, missing project or API key — run 'erb setup')"
+            f"Not configured yet (selected{src_note}, missing project or API key "
+            "— run 'erboard setup')"
         )
         return (
             selected_provider.value,
@@ -731,7 +735,7 @@ def hello(ctx: typer.Context) -> None:
     )
     console.print(
         "  • [bold]HTML Dashboards[/bold]: Offline interactive reports, triage, "
-        "& PDF (erb dashboard)",
+        "& PDF (erboard dashboard)",
         highlight=False,
     )
     console.print()
@@ -746,19 +750,19 @@ def hello(ctx: typer.Context) -> None:
     console.print()
     console.print("[bold]Next Steps:[/bold]", highlight=False)
     console.print(
-        "  [bold cyan]erb setup[/bold cyan]         Configure LLM provider & API key",
+        "  [bold cyan]erboard setup[/bold cyan]         Configure LLM provider & API key",
         highlight=False,
     )
     console.print(
-        "  [bold cyan]erb review .[/bold cyan]      Review current repository",
+        "  [bold cyan]erboard review .[/bold cyan]      Review current repository",
         highlight=False,
     )
     console.print(
-        "  [bold cyan]erb dashboard .[/bold cyan]   View HTML reports",
+        "  [bold cyan]erboard dashboard .[/bold cyan]   View HTML reports",
         highlight=False,
     )
     console.print(
-        "  [bold cyan]erb --help[/bold cyan]        See all commands and options",
+        "  [bold cyan]erboard --help[/bold cyan]        See all commands and options",
         highlight=False,
     )
 
@@ -1106,7 +1110,7 @@ def setup(
             pass
         console.print(f"\n[green]✓ Configuration successfully saved to {env_path}[/green]")
         console.print("\nYou're all set! Run your first review with:")
-        console.print("  [bold]erb review .[/bold]\n")
+        console.print("  [bold]erboard review .[/bold]\n")
     except EOFError:
         err_console = Console(stderr=True)
         err_console.print(
@@ -1127,7 +1131,7 @@ def configure(
     vertex_location: str | None = typer.Option(None, "--vertex-location"),
     non_interactive: bool = typer.Option(False, "--non-interactive"),
 ) -> None:
-    """Alias for erb setup."""
+    """Alias for erboard setup."""
     setup(
         provider=provider,
         api_key=api_key,
@@ -1253,7 +1257,7 @@ def models_command(
 
         if cached_count == 0 and not rec_models:
             table.add_row(
-                "(none)", "", "No models cached yet. Run 'erb models --refresh' to populate."
+                "(none)", "", "No models cached yet. Run 'erboard models --refresh' to populate."
             )
         console.print(table)
         console.print()
@@ -1794,7 +1798,7 @@ def review(
         or "."
     )
     review_target_arg = _format_cli_review_target(raw_repo_path)
-    recovery_command = f"erb review {review_target_arg}"
+    recovery_command = f"erboard review {review_target_arg}"
     is_clean_completion = not final_report.incomplete_review
     if final_report.incomplete_review:
         final_report.recovery_command = recovery_command
@@ -1984,7 +1988,8 @@ def _resolve_dashboard_target(repository_or_project: str | None) -> tuple[Path, 
         if not projects:
             err_console = Console(stderr=True)
             err_console.print(
-                "Error: No review reports found in ~/.erb/reports/. Run 'erb review <path>' first."
+                "Error: No review reports found in ~/.erb/reports/. "
+                "Run 'erboard review <path>' first."
             )
             raise typer.Exit(code=2)
 
@@ -2578,7 +2583,7 @@ def cli_complete(
     words: list[str] = typer.Argument(None, help="Command line words"),
 ) -> None:
     """Internal fast completion helper."""
-    cmd_words = words or ["erb"]
+    cmd_words = words or ["erboard"]
     incomplete = ""
     if 0 <= cword < len(cmd_words):
         incomplete = cmd_words[cword]

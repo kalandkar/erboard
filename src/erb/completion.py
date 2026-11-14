@@ -1386,7 +1386,7 @@ def resolve_cli_completions(
 
 
 def run_cli_completion(args: list[str]) -> int:
-    """Internal fast entrypoint for `erb _complete --cword <N> -- <words...>`."""
+    """Internal fast entrypoint for `erboard _complete --cword <N> -- <words...>`."""
     cword = 1
     words: list[str] = []
     i = 0
@@ -1434,22 +1434,22 @@ def run_cli_completion(args: list[str]) -> int:
 
 def generate_zsh_completion() -> str:
     """Generate Zsh completion script with Royal Blue theme and Space trigger."""
-    return """#compdef erb
+    return """#compdef erboard
 # ==============================================================================
-#  ERB Zsh Autocompletion Script
+#  ERBOARD Zsh Autocompletion Script
 #  Theme: Royal Blue (#2563eb / 48;5;25) selection highlight
 #  Order: Strict relevance ordering via compadd -V (unsorted)
-#  Trigger: <Tab> and <Space> on 'erb' commands
+#  Trigger: <Tab> and <Space> on 'erboard' commands
 # ==============================================================================
 
 zmodload zsh/complist 2>/dev/null || true
-zstyle ':completion:*:*:erb:*' menu yes select
-zstyle ':completion:*:*:erb:*' group-name ''
-zstyle ':completion:*:*:erb:*:default' list-colors \
+zstyle ':completion:*:*:erboard:*' menu yes select
+zstyle ':completion:*:*:erboard:*' group-name ''
+zstyle ':completion:*:*:erboard:*:default' list-colors \
   '=(#b)([a-zA-Z0-9_.,/-]#)( *-- *)=0=1;38;5;39=38;5;245' \
   'ma=48;5;25;38;5;255;1'
 
-_erb() {
+_erboard() {
   local -a raw_values display_descriptions
   local val desc
 
@@ -1462,41 +1462,41 @@ _erb() {
     else
       display_descriptions+=("$val")
     fi
-  done < <(erb _complete --cword "$cword" -- "${words[@]}" 2>/dev/null)
+  done < <(erboard _complete --cword "$cword" -- "${words[@]}" 2>/dev/null)
 
   if [[ ${#raw_values[@]} -gt 0 ]]; then
-    compadd -Q -V erb_suggestions -d display_descriptions -a raw_values
+    compadd -Q -V erboard_suggestions -d display_descriptions -a raw_values
   fi
 }
 
-compdef _erb erb 2>/dev/null || true
+compdef _erboard erboard 2>/dev/null || true
 
-_erb_magic_space() {
+_erboard_magic_space() {
   zle self-insert
-  local flag_pat="^[[:space:]]*erb[[:space:]]+(--profile|--skip|--fail-on|"
+  local flag_pat="^[[:space:]]*erboard[[:space:]]+(--profile|--skip|--fail-on|"
   flag_pat+="--format|--output-format|--provider|--model|--vertex-location|"
   flag_pat+="dashboard|reports|setup|configure|models|completion)[[:space:]]+$"
-  if [[ "$LBUFFER" =~ ^[[:space:]]*erb[[:space:]]+$ ]] || \
+  if [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+$ ]] || \
      [[ "$LBUFFER" =~ $flag_pat ]] || \
-     [[ "$LBUFFER" =~ ^[[:space:]]*erb[[:space:]]+.*[[:space:]]+$ ]]; then
+     [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+.*[[:space:]]+$ ]]; then
     zle expand-or-complete
   fi
 }
-zle -N _erb_magic_space
-bindkey " " _erb_magic_space
+zle -N _erboard_magic_space
+bindkey " " _erboard_magic_space
 """
 
 
 def generate_bash_completion() -> str:
     """Generate Bash completion script with Royal Blue interactive menu and Space trigger."""
     return """# ==============================================================================
-#  ERB Bash Autocompletion Script
+#  ERBOARD Bash Autocompletion Script
 #  Theme: Royal Blue (#2563eb / 48;5;25) selection highlight
 #  Order: Strict relevance ordering (never sorted alphabetically)
-#  Trigger: <Tab> and <Space> on 'erb' commands with interactive arrow keys
+#  Trigger: <Tab> and <Space> on 'erboard' commands with interactive arrow keys
 # ==============================================================================
 
-_erb_draw_menu() {
+_erboard_draw_menu() {
   local sel_idx="$1"
   shift
   local -a items=("$@")
@@ -1566,13 +1566,13 @@ _erb_draw_menu() {
     "$SLATE" "$first_val" "$RESET" >&2
 }
 
-_erb_interactive_menu() {
+_erboard_interactive_menu() {
   local -a items=("$@")
   local n=${#items[@]}
   [[ $n -eq 0 ]] && return 0
 
   local selected_idx=0
-  _erb_draw_menu "$selected_idx" "${items[@]}"
+  _erboard_draw_menu "$selected_idx" "${items[@]}"
 
   local key rest
   while true; do
@@ -1582,11 +1582,11 @@ _erb_interactive_menu() {
       if [[ "$rest" == "[B" ]]; then
         selected_idx=$(( (selected_idx + 1) % n ))
         printf "\\033[%dA\\r\\033[J" "$((n + 4))" >&2
-        _erb_draw_menu "$selected_idx" "${items[@]}"
+        _erboard_draw_menu "$selected_idx" "${items[@]}"
       elif [[ "$rest" == "[A" ]]; then
         selected_idx=$(( (selected_idx - 1 + n) % n ))
         printf "\\033[%dA\\r\\033[J" "$((n + 4))" >&2
-        _erb_draw_menu "$selected_idx" "${items[@]}"
+        _erboard_draw_menu "$selected_idx" "${items[@]}"
       else
         printf "\\033[%dA\\r\\033[J" "$((n + 4))" >&2
         break
@@ -1624,7 +1624,7 @@ _erb_interactive_menu() {
   done
 }
 
-_erb_completion() {
+_erboard_completion() {
   local cur cword
   COMPREPLY=()
   cword=$COMP_CWORD
@@ -1634,7 +1634,7 @@ _erb_completion() {
   local -a matches=()
   while IFS= read -r line; do
     [[ -n "$line" ]] && raw_items+=("$line")
-  done < <(erb _complete --cword "$cword" -- "${COMP_WORDS[@]}" 2>/dev/null)
+  done < <(erboard _complete --cword "$cword" -- "${COMP_WORDS[@]}" 2>/dev/null)
 
   [[ ${#raw_items[@]} -eq 0 ]] && return 0
 
@@ -1653,37 +1653,38 @@ _erb_completion() {
   return 0
 }
 
-_erb_magic_space() {
+_erboard_magic_space() {
   local line="${READLINE_LINE:0:$READLINE_POINT}"
   READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT} ${READLINE_LINE:$READLINE_POINT}"
   READLINE_POINT=$((READLINE_POINT + 1))
-  if [[ "$line" =~ ^[[:space:]]*erb$ ]] || [[ "$line" =~ ^[[:space:]]*erb[[:space:]]+.* ]]; then
+  if [[ "$line" =~ ^[[:space:]]*erboard$ ]] || \
+     [[ "$line" =~ ^[[:space:]]*erboard[[:space:]]+.* ]]; then
     local -a comp_words=($READLINE_LINE)
     local cword=${#comp_words[@]}
     local -a raw_items=()
     while IFS= read -r l; do
       [[ -n "$l" ]] && raw_items+=("$l")
-    done < <(erb _complete --cword "$cword" -- "${comp_words[@]}" 2>/dev/null)
+    done < <(erboard _complete --cword "$cword" -- "${comp_words[@]}" 2>/dev/null)
     if [[ ${#raw_items[@]} -gt 0 && -t 2 && -r /dev/tty ]]; then
-      _erb_interactive_menu "${raw_items[@]}"
+      _erboard_interactive_menu "${raw_items[@]}"
     fi
   fi
 }
 
 if [[ $- == *i* ]]; then
-  bind -x '" ": _erb_magic_space' 2>/dev/null || true
+  bind -x '" ": _erboard_magic_space' 2>/dev/null || true
 fi
-complete -o default -F _erb_completion erb
+complete -o default -F _erboard_completion erboard
 """
 
 
 def generate_fish_completion() -> str:
     """Generate Fish completion script with Royal Blue pager theme (-k) and Space trigger."""
     return """# ==============================================================================
-#  ERB Fish Autocompletion Script
+#  ERBOARD Fish Autocompletion Script
 #  Theme: Royal Blue (1d4ed8) pager highlight
 #  Order: Strict relevance ordering (-k)
-#  Trigger: <Tab> and <Space> on 'erb' commands
+#  Trigger: <Tab> and <Space> on 'erboard' commands
 # ==============================================================================
 
 set -g fish_pager_color_selected_background --background=1d4ed8
@@ -1691,25 +1692,25 @@ set -g fish_pager_color_selected_completion ffffff --bold
 set -g fish_pager_color_completion 38bdf8
 set -g fish_pager_color_description 94a3b8
 
-function __erb_complete
+function __erboard_complete
     set -l cmd (commandline -cop)
     set -l cword (count $cmd)
-    erb _complete --cword $cword -- $cmd 2>/dev/null
+    erboard _complete --cword $cword -- $cmd 2>/dev/null
 end
 
-complete -c erb -f -k -a "(__erb_complete)"
+complete -c erboard -f -k -a "(__erboard_complete)"
 
-function _erb_magic_space
+function _erboard_magic_space
     commandline -i ' '
     set -l cmd (commandline -b)
-    if string match -r '^\\s*erb\\s*$' "$cmd" >/dev/null
+    if string match -r '^\\s*erboard\\s*$' "$cmd" >/dev/null
         commandline -f complete
-    else if string match -r '^\\s*erb\\s+.*' "$cmd" >/dev/null
+    else if string match -r '^\\s*erboard\\s+.*' "$cmd" >/dev/null
         commandline -f complete
     end
 end
 
-bind ' ' _erb_magic_space
+bind ' ' _erboard_magic_space
 """
 
 
@@ -1717,7 +1718,7 @@ bind ' ' _erb_magic_space
 # Installation and Uninstallation Logic
 # ---------------------------------------------------------------------------
 
-AUTOCOMPLETE_HEADER = "# ERB CLI Autocomplete"
+AUTOCOMPLETE_HEADER = "# ERBOARD CLI Autocomplete"
 
 
 def _get_home_dir(home: Path | None = None) -> Path:
@@ -1760,44 +1761,56 @@ def install_completion(
 
     # 1. Bash
     if "bash" in target_shells:
-        bash_script = completions_dir / "erb.bash"
+        bash_script = completions_dir / "erboard.bash"
         bash_script.write_text(generate_bash_completion(), encoding="utf-8")
         installed_files.append(bash_script)
 
         bashrc = home_dir / ".bashrc"
         source_line = (
-            '[ -f "$HOME/.erb/completions/erb.bash" ] && source "$HOME/.erb/completions/erb.bash"'
+            '[ -f "$HOME/.erb/completions/erboard.bash" ] && '
+            'source "$HOME/.erb/completions/erboard.bash"'
         )
         content = bashrc.read_text(encoding="utf-8") if bashrc.exists() else ""
-        if AUTOCOMPLETE_HEADER not in content and "erb.bash" not in content:
+        if (
+            AUTOCOMPLETE_HEADER not in content
+            and "# ERB CLI Autocomplete" not in content
+            and "erboard.bash" not in content
+            and "erb.bash" not in content
+        ):
             new_content = content.rstrip() + f"\n\n{AUTOCOMPLETE_HEADER}\n{source_line}\n"
             bashrc.write_text(new_content, encoding="utf-8")
 
     # 2. Zsh
     if "zsh" in target_shells:
-        zsh_script = completions_dir / "erb.zsh"
+        zsh_script = completions_dir / "erboard.zsh"
         zsh_script.write_text(generate_zsh_completion(), encoding="utf-8")
         installed_files.append(zsh_script)
 
         zshrc = home_dir / ".zshrc"
         source_line = (
-            '[ -f "$HOME/.erb/completions/erb.zsh" ] && source "$HOME/.erb/completions/erb.zsh"'
+            '[ -f "$HOME/.erb/completions/erboard.zsh" ] && '
+            'source "$HOME/.erb/completions/erboard.zsh"'
         )
         content = zshrc.read_text(encoding="utf-8") if zshrc.exists() else ""
-        if AUTOCOMPLETE_HEADER not in content and "erb.zsh" not in content:
+        if (
+            AUTOCOMPLETE_HEADER not in content
+            and "# ERB CLI Autocomplete" not in content
+            and "erboard.zsh" not in content
+            and "erb.zsh" not in content
+        ):
             new_content = content.rstrip() + f"\n\n{AUTOCOMPLETE_HEADER}\n{source_line}\n"
             zshrc.write_text(new_content, encoding="utf-8")
 
     # 3. Fish
     if "fish" in target_shells:
-        fish_script = completions_dir / "erb.fish"
+        fish_script = completions_dir / "erboard.fish"
         fish_content = generate_fish_completion()
         fish_script.write_text(fish_content, encoding="utf-8")
         installed_files.append(fish_script)
 
         fish_user_dir = home_dir / ".config" / "fish" / "completions"
         fish_user_dir.mkdir(parents=True, exist_ok=True)
-        fish_user_file = fish_user_dir / "erb.fish"
+        fish_user_file = fish_user_dir / "erboard.fish"
         fish_user_file.write_text(fish_content, encoding="utf-8")
         installed_files.append(fish_user_file)
 
@@ -1815,31 +1828,43 @@ def uninstall_completion(home: Path | None = None) -> list[Path]:
         shutil.rmtree(completions_dir, ignore_errors=True)
         removed_paths.append(completions_dir)
 
-    # 2. Remove fish completion file
-    fish_user_file = home_dir / ".config" / "fish" / "completions" / "erb.fish"
-    if fish_user_file.exists():
-        try:
-            fish_user_file.unlink()
-            removed_paths.append(fish_user_file)
-        except OSError:
-            pass
+    # 2. Remove fish completion files
+    for fname in ("erboard.fish", "erb.fish"):
+        fish_user_file = home_dir / ".config" / "fish" / "completions" / fname
+        if fish_user_file.exists():
+            try:
+                fish_user_file.unlink()
+                removed_paths.append(fish_user_file)
+            except OSError:
+                pass
 
-    # 3. Clean .bashrc and .zshrc
-    for rc_name in (".bashrc", ".zshrc"):
-        rc_path = home_dir / rc_name
+    # 3. Clean .bashrc, .zshrc, and fish config
+    rc_targets = [
+        home_dir / ".bashrc",
+        home_dir / ".zshrc",
+        home_dir / ".config" / "fish" / "config.fish",
+    ]
+    for rc_path in rc_targets:
         if rc_path.is_file():
             try:
                 lines = rc_path.read_text(encoding="utf-8").splitlines()
                 new_lines: list[str] = []
                 skip = False
                 for line in lines:
-                    if AUTOCOMPLETE_HEADER in line:
+                    if AUTOCOMPLETE_HEADER in line or "# ERB CLI Autocomplete" in line:
                         skip = True
                         continue
-                    if skip and (".erb/completions/erb." in line or "source " in line):
+                    if skip and (
+                        ".erb/completions/erboard." in line
+                        or ".erb/completions/erb." in line
+                        or "source " in line
+                    ):
                         skip = False
                         continue
-                    if ".erb/completions/erb." in line:
+                    if (
+                        ".erb/completions/erboard." in line
+                        or ".erb/completions/erb." in line
+                    ):
                         continue
                     skip = False
                     new_lines.append(line)

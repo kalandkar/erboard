@@ -39,14 +39,14 @@ def test_package_metadata_contract() -> None:
     pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     assert pyproject["project"]["requires-python"] == ">=3.13,<3.14"
     scripts = pyproject["project"]["scripts"]
-    assert "erb" in scripts
-    assert scripts["erb"] == "erb.cli:app"
+    assert "erboard" in scripts
+    assert scripts["erboard"] == "erb.cli:app"
 
 
 def test_cli_entry_point_is_typer_app() -> None:
     """Verify that the entry point script points to a valid Typer application."""
     eps = entry_points(group="console_scripts")
-    erb_ep = next((ep for ep in eps if ep.name == "erb"), None)
+    erb_ep = next((ep for ep in eps if ep.name == "erboard"), None)
     assert erb_ep is not None
     assert erb_ep.value == "erb.cli:app"
 
@@ -206,8 +206,8 @@ def test_uninstall_script_purge_cleans_mock_installation(tmp_path: Path) -> None
 
     mock_bin_dir = mock_home / ".local" / "bin"
     mock_bin_dir.mkdir(parents=True, exist_ok=True)
-    mock_binary = mock_bin_dir / "erb"
-    mock_binary.write_text("#!/bin/sh\necho erb", encoding="utf-8")
+    mock_binary = mock_bin_dir / "erboard"
+    mock_binary.write_text("#!/bin/sh\necho erboard", encoding="utf-8")
 
     mock_erb = mock_home / ".erb"
     mock_reports = mock_erb / "reports" / "my_project"
@@ -245,8 +245,8 @@ def test_uninstall_script_keep_data_preserves_erb_directory(tmp_path: Path) -> N
 
     mock_bin_dir = mock_home / ".local" / "bin"
     mock_bin_dir.mkdir(parents=True, exist_ok=True)
-    mock_binary = mock_bin_dir / "erb"
-    mock_binary.write_text("#!/bin/sh\necho erb", encoding="utf-8")
+    mock_binary = mock_bin_dir / "erboard"
+    mock_binary.write_text("#!/bin/sh\necho erboard", encoding="utf-8")
 
     mock_erb = mock_home / ".erb"
     mock_erb.mkdir(parents=True, exist_ok=True)
