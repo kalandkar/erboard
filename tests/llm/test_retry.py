@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from erb.llm.errors import LLMConfigurationError
-from erb.llm.retry import execute_with_retry
+from erb.llm.retry import execute_with_retry, is_auth_error
 
 
 def test_retry_succeeds_first_attempt() -> None:
@@ -463,3 +463,72 @@ def test_retry_overload_503_exhausts_after_3_retries_with_respect_for_fast_overr
     assert attempts == 4
     assert sleeps == [0.01, 0.02, 0.04]
 
+
+def test_is_auth_error_status_code_and_code() -> None:
+    """Verify is_auth_error accurately identifies 401 and 403 errors across shapes."""
+
+    class CustomStatusError(Exception):
+        def __init__(self, msg: str, status_code: int) -> None:
+            super().__init__(msg)
+            self.status_code = status_code
+
+    class CustomCodeError(Exception):
+        def __init__(self, msg: str, code: int) -> None:
+            super().__init__(msg)
+            self.code = code
+
+    # Direct 401 / 403 status_code
+    assert is_auth_error(CustomStatusError("Unauthorized", 401)) is True
+    assert is_auth_error(CustomStatusError("Forbidden", 403)) is True
+
+    # Direct 401 / 403 code
+    assert is_auth_error(CustomCodeError("Unauthorized", 401)) is True
+    assert is_auth_error(CustomCodeError("Forbidden", 403)) is True
+
+    # Non-auth status codes
+    assert is_auth_error(CustomStatusError("Bad Request", 400)) is False
+    assert is_auth_error(CustomStatusError("Not Found", 404)) is False
+    assert is_auth_error(CustomStatusError("Rate Limit", 429)) is False
+    assert is_auth_error(CustomStatusError("Internal", 500)) is False
+    assert is_auth_error(CustomStatusError("Overload", 503)) is False
+
+    # Chained cause and context
+    cause_exc = CustomStatusError("Nested 401", 401)
+    wrapped_cause = RuntimeError("wrapper")
+    wrapped_cause.__cause__ = cause_exc
+    assert is_auth_error(wrapped_cause) is True
+
+    context_exc = CustomCodeError("Nested 403", 403)
+    wrapped_context = RuntimeError("wrapper")
+    wrapped_context.__context__ = context_exc
+    assert is_auth_error(wrapped_context) is True
+
+    # None and standard exceptions
+    assert is_auth_error(None) is False
+    assert is_auth_error(ValueError("value error")) is False
+    assert is_auth_error(RuntimeError("runtime error")) is False
+
+
+def test_retry_fails_fast_on_auth_error_without_retrying() -> None:
+    """Verify execute_with_retry re-raises immediately on auth error with 0 retries."""
+
+    class AuthError(Exception):
+        status_code = 401
+
+    calls = 0
+
+    def op() -> None:
+        nonlocal calls
+        calls += 1
+        raise AuthError("Unauthorized")
+
+    with pytest.raises(AuthError):
+        execute_with_retry(
+            op,
+            max_retries=5,
+            agent_name="auth-test",
+            base_delay=0.01,
+        )
+
+    # Must fail on the very first attempt without any retry
+    assert calls == 1

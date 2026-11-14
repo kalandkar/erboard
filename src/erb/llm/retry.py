@@ -18,6 +18,21 @@ NON_RETRYABLE_EXCEPTIONS = (
 )
 
 
+def is_auth_error(exc: BaseException | None) -> bool:
+    """Check if exception represents a 401 Unauthorized or 403 Forbidden auth error."""
+    cur: BaseException | None = exc
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        code = getattr(cur, "status_code", None)
+        if code is None:
+            code = getattr(cur, "code", None)
+        if code in (401, 403):
+            return True
+        cur = getattr(cur, "__cause__", None) or getattr(cur, "__context__", None)
+    return False
+
+
 def is_rate_limit_error(exc: Exception) -> bool:
     """Check if exception represents a 429 or quota/TPM resource exhaustion error."""
     status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
@@ -127,6 +142,8 @@ def execute_with_retry[T](
         except NON_RETRYABLE_EXCEPTIONS:
             raise
         except Exception as exc:
+            if is_auth_error(exc):
+                raise
             duration = clock() - start_time
             error_class = exc.__class__.__name__
 

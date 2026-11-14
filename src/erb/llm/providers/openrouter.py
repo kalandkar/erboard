@@ -19,7 +19,7 @@ from erb.llm.format_retry import (
 from erb.llm.json_utils import append_schema_to_prompt
 from erb.llm.models import LLMUsage
 from erb.llm.provider import LLMProvider
-from erb.llm.retry import execute_with_retry
+from erb.llm.retry import execute_with_retry, is_auth_error
 from erb.llm.structured import parse_structured_output
 
 T = TypeVar("T", bound=BaseModel)
@@ -193,7 +193,9 @@ class OpenRouterProvider(LLMProvider):
                 try:
                     kwargs["response_format"] = {"type": "json_object"}
                     return self.client.chat.completions.create(**kwargs)
-                except Exception:
+                except Exception as exc:
+                    if is_auth_error(exc):
+                        raise
                     kwargs.pop("response_format", None)
                     return self.client.chat.completions.create(**kwargs)
 
@@ -230,6 +232,8 @@ class OpenRouterProvider(LLMProvider):
                             return _fallback_create(sys_p, usr_p, temp)
                     return resp
                 except Exception as exc:
+                    if is_auth_error(exc):
+                        raise
                     if "connection" in str(exc).lower() or "timeout" in str(exc).lower():
                         raise
                     if self.debug:

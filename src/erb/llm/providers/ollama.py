@@ -20,7 +20,7 @@ from erb.llm.format_retry import (
 from erb.llm.json_utils import append_schema_to_prompt
 from erb.llm.models import LLMUsage
 from erb.llm.provider import LLMProvider
-from erb.llm.retry import execute_with_retry
+from erb.llm.retry import execute_with_retry, is_auth_error
 from erb.llm.structured import parse_structured_output
 
 T = TypeVar("T", bound=BaseModel)
@@ -48,8 +48,7 @@ def is_ollama_cloud_model(model: str | None) -> bool:
                 m.strip().lower()
                 for m in load_ollama_local_models()
                 if not (
-                    m.strip().lower().endswith("-cloud")
-                    or m.strip().lower().endswith(":cloud")
+                    m.strip().lower().endswith("-cloud") or m.strip().lower().endswith(":cloud")
                 )
             }
             if norm not in local_models:
@@ -341,6 +340,8 @@ class OllamaProvider(LLMProvider):
                 try:
                     return self.client.chat.completions.create(**kwargs)
                 except Exception as exc:
+                    if is_auth_error(exc):
+                        raise
                     if "connection" in str(exc).lower() or "timeout" in str(exc).lower():
                         raise
                     if self.debug:
@@ -351,7 +352,9 @@ class OllamaProvider(LLMProvider):
                     kwargs["response_format"] = {"type": "json_object"}
                     try:
                         return self.client.chat.completions.create(**kwargs)
-                    except Exception:
+                    except Exception as inner_exc:
+                        if is_auth_error(inner_exc):
+                            raise
                         kwargs.pop("response_format", None)
                         return self.client.chat.completions.create(**kwargs)
 
@@ -399,11 +402,7 @@ class OllamaProvider(LLMProvider):
                             content if "content" in locals() and content else None
                         )
                         if raw_c:
-                            preview = (
-                                raw_c[:500] + "... [truncated]"
-                                if len(raw_c) > 500
-                                else raw_c
-                            )
+                            preview = raw_c[:500] + "... [truncated]" if len(raw_c) > 500 else raw_c
                             self._emit_debug(
                                 f"{prefix} raw response preview (first 500 chars):\n{preview}"
                             )
@@ -411,9 +410,7 @@ class OllamaProvider(LLMProvider):
                             exc if isinstance(exc, ValidationError) else None
                         )
                         if val_err:
-                            self._emit_debug(
-                                f"{prefix} validation error details:\n{val_err}"
-                            )
+                            self._emit_debug(f"{prefix} validation error details:\n{val_err}")
                     raise
 
         if last_error is not None:
