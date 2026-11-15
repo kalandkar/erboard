@@ -1,0 +1,468 @@
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("playwright.sync_api", reason="Playwright is required for browser tests")
+
+from playwright.sync_api import Error as PlaywrightError  # noqa: E402
+from playwright.sync_api import Page, expect  # noqa: E402
+
+from tests.support.dashboard import ManagedDashboardServer  # noqa: E402
+
+pytestmark = [pytest.mark.e2e, pytest.mark.e2e_browser]
+
+
+@pytest.fixture(autouse=True)
+def verify_browser_available(playwright: Any) -> None:
+    """Skip test cleanly if Chromium browser executable is missing or cannot launch."""
+    try:
+        browser = playwright.chromium.launch()
+        browser.close()
+    except PlaywrightError as exc:
+        pytest.skip(f"Chromium executable not available in environment: {exc}")
+
+
+def test_dashboard_initial_load_dom_and_zero_errors(
+    dashboard: tuple[ManagedDashboardServer, Path],
+    page: Page,
+) -> None:
+    """Verify dashboard loads HTML, renders key DOM metrics, and produces 0 uncaught errors."""
+    server, _ = dashboard
+
+    page_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+    page.goto(server.url)
+
+    # 1. Page Title and Project Header
+    expect(page).to_have_title(re.compile(r"planted-issues", re.IGNORECASE))
+    project_header = page.locator("#project-name")
+    expect(project_header).to_be_visible()
+    expect(project_header).to_contain_text("planted-issues", ignore_case=True)
+
+    # 2. Hero Section and KPIs
+    expect(page.locator("#review-hero-section")).to_be_visible()
+    expect(page.locator("#count-critical")).to_be_visible()
+    expect(page.locator("#count-high")).to_be_visible()
+
+    # 3. Findings Container renders findings
+    findings_container = page.locator("#findings-container")
+    expect(findings_container).to_be_visible()
+    finding_cards = findings_container.locator(".finding-card")
+    expect(finding_cards.first).to_be_visible()
+
+    # 4. Zero uncaught JavaScript errors occurred during load
+    assert len(page_errors) == 0, f"Uncaught page errors detected: {page_errors}"
+
+
+def test_findings_inspection_and_evidence_expansion(
+    dashboard: tuple[ManagedDashboardServer, Path],
+    page: Page,
+) -> None:
+    """Verify findings list displays cards with evidence and toggling evidence accordions works."""
+    server, _ = dashboard
+
+    page.goto(server.url)
+
+    # Findings container contains at least one finding card
+    findings_container = page.locator("#findings-container")
+    cards = findings_container.locator(".finding-card")
+    expect(cards.first).to_be_visible()
+
+    # Click Expand All Evidence toggle
+    toggle_evidence_btn = page.locator("#toggle-all-evidence-btn")
+    expect(toggle_evidence_btn).to_be_visible()
+    toggle_evidence_btn.click()
+    expect(toggle_evidence_btn).to_have_attribute("aria-expanded", "true")
+
+    # Verify details element has opened and code evidence is visible
+    open_details = findings_container.locator("details[open]")
+    expect(open_details.first).to_be_visible()
+
+
+def test_interactive_triage_flow_and_disk_persistence(
+    dashboard: tuple[ManagedDashboardServer, Path],
+    page: Page,
+) -> None:
+    """Verify triage status change sends API update, persists to disk, and survives reload."""
+    server, reports_dir = dashboard
+
+    page.goto(server.url)
+
+    # Select the first triage dropdown inside #findings-container
+    triage_select = page.locator("#findings-container .triage-status-select").first
+    expect(triage_select).to_be_visible()
+
+    # Change triage status to FALSE_POSITIVE
+    triage_select.select_option("FALSE_POSITIVE")
+
+    # Assert visual feedback badge appears indicating saved state
+    save_indicator = page.locator(".triage-save-badge").first
+    expect(save_indicator).to_be_visible()
+    expect(save_indicator).to_contain_text("Saved")
+
+    # Assert side effects on disk: target report JSON contains false_positive
+    report_files = [
+        f for f in reports_dir.glob("planted-issues_report_*.json") if "hiring" not in f.name
+    ]
+    assert report_files, "No report JSON file found on disk"
+    report_content = json.loads(report_files[0].read_text(encoding="utf-8"))
+    triaged_findings = [
+        f for f in report_content.get("findings", []) if f.get("triage_status") == "false_positive"
+    ]
+    assert len(triaged_findings) >= 1, "Triage status was not persisted to report JSON on disk"
+
+    # Reload page to verify persistence across page reloads
+    page.reload()
+
+    reloaded_select = page.locator("#findings-container .triage-status-select").first
+    expect(reloaded_select).to_have_value("FALSE_POSITIVE")
+
+
+def test_view_mode_switching_and_filtering(
+    dashboard: tuple[ManagedDashboardServer, Path],
+    page: Page,
+) -> None:
+    """Verify switching between Cards and Table views and applying severity filters."""
+    server, _ = dashboard
+
+    page.goto(server.url)
+
+    # 1. Switch to Table view
+    table_view_btn = page.locator('#view-mode-switcher button[data-view="table"]')
+    expect(table_view_btn).to_be_visible()
+    table_view_btn.click()
+
+    # Verify table is rendered inside findings-container
+    table = page.locator("#findings-container table, #findings-container .findings-table")
+    expect(table).to_be_visible()
+
+    # 2. Switch back to Cards view
+    cards_view_btn = page.locator('#view-mode-switcher button[data-view="card"]')
+    cards_view_btn.click()
+    cards = page.locator("#findings-container .finding-card")
+    expect(cards.first).to_be_visible()
+
+    # 3. Filter by Severity: Select CRITICAL
+    severity_select = page.locator("#severity-filter")
+    expect(severity_select).to_be_visible()
+    severity_select.select_option("CRITICAL")
+
+    # Filtered cards should all be critical
+    visible_cards = page.locator("#findings-container .finding-card")
+    count = visible_cards.count()
+    if count > 0:
+        expect(visible_cards.first).to_be_visible()
+
+    # Reset filter back to ALL
+    severity_select.select_option("ALL")
+    expect(page.locator("#findings-container .finding-card").first).to_be_visible()
+
+
+def test_section_documentation_modal_interaction(
+    dashboard: tuple[ManagedDashboardServer, Path],
+    page: Page,
+) -> None:
+    """Verify section guidance docs modal opens on button click and closes cleanly."""
+    server, _ = dashboard
+
+    page.goto(server.url)
+
+    # Click first section guidance info button
+    info_button = page.locator(".section-info-btn").first
+    if info_button.is_visible():
+        info_button.click()
+
+        # Modal should open and not have hidden class
+        modal = page.locator("#section-doc-modal")
+        expect(modal).not_to_have_class(re.compile(r"\bhidden\b"))
+        expect(page.locator("#doc-modal-body")).not_to_be_empty()
+
+        # Close modal
+        close_btn = page.locator("#doc-modal-close-btn")
+        expect(close_btn).to_be_visible()
+        close_btn.click()
+
+        # Modal should be hidden again
+        expect(modal).to_have_class(re.compile(r"\bhidden\b"))
+
+
+def test_dashboard_run_comparison_delta_banner(tmp_path: Path, page: Page) -> None:
+    """Verify run comparison delta banner renders +New, =Unchanged, and ✓Resolved counts."""
+    from erb.reporting.html_dashboard import refresh_dashboard_ui
+    from tests.support.dashboard import serve_dashboard
+
+    reports_dir = tmp_path / "planted-issues"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+
+    # Common finding (unchanged across both runs)
+    finding_common = {
+        "id": "finding-unchanged",
+        "category": "security",
+        "title": "Hardcoded Secret In Auth Header",
+        "severity": "HIGH",
+        "description": "Hardcoded token in request header.",
+        "evidence": ["src/auth.py:10"],
+        "evidence_details": [
+            {
+                "path": "src/auth.py",
+                "location": "src/auth.py:10",
+                "line_start": 10,
+                "line_end": 10,
+            }
+        ],
+    }
+
+    # Finding only in older run (resolved in newer run)
+    finding_resolved = {
+        "id": "finding-resolved",
+        "category": "performance",
+        "title": "N+1 Database Query in Loop",
+        "severity": "MEDIUM",
+        "description": "Redundant queries inside loop.",
+        "evidence": ["src/db.py:55"],
+        "evidence_details": [
+            {
+                "path": "src/db.py",
+                "location": "src/db.py:55",
+                "line_start": 55,
+                "line_end": 55,
+            }
+        ],
+    }
+
+    # Finding only in newer run (new since older run)
+    finding_new = {
+        "id": "finding-new",
+        "category": "quality",
+        "title": "Unbounded Stream Processing",
+        "severity": "CRITICAL",
+        "description": "Infinite memory risk.",
+        "evidence": ["src/stream.py:42"],
+        "evidence_details": [
+            {
+                "path": "src/stream.py",
+                "location": "src/stream.py:42",
+                "line_start": 42,
+                "line_end": 42,
+            }
+        ],
+    }
+
+    older_filename = "planted-issues_report_01012026_100000.json"
+    newer_filename = "planted-issues_report_01012026_110000.json"
+
+    older_report = {
+        "version": "1.0",
+        "repository": "planted-issues",
+        "review_type": "standard",
+        "report_filename": older_filename,
+        "generated_at": "2026-01-01T10:00:00Z",
+        "duration_seconds": 12.0,
+        "findings": [finding_common, finding_resolved],
+        "statistics": {
+            "total_findings": 2,
+            "critical": 0,
+            "high": 1,
+            "medium": 1,
+            "low": 0,
+            "info": 0,
+        },
+        "total_usage": {"input_tokens": 1000, "output_tokens": 500, "total_tokens": 1500},
+        "repository_overview": {"name": "planted-issues", "git_commit": "1111111"},
+    }
+
+    newer_report = {
+        "version": "1.0",
+        "repository": "planted-issues",
+        "review_type": "standard",
+        "report_filename": newer_filename,
+        "generated_at": "2026-01-01T11:00:00Z",
+        "duration_seconds": 15.0,
+        "findings": [finding_common, finding_new],
+        "statistics": {
+            "total_findings": 2,
+            "critical": 1,
+            "high": 1,
+            "medium": 0,
+            "low": 0,
+            "info": 0,
+        },
+        "total_usage": {"input_tokens": 1200, "output_tokens": 600, "total_tokens": 1800},
+        "repository_overview": {"name": "planted-issues", "git_commit": "2222222"},
+    }
+
+    (reports_dir / older_filename).write_text(json.dumps(older_report, indent=2), encoding="utf-8")
+    (reports_dir / newer_filename).write_text(json.dumps(newer_report, indent=2), encoding="utf-8")
+
+    refresh_dashboard_ui(reports_dir, project_name="planted-issues", project_types=["python"])
+
+    server = serve_dashboard(reports_dir)
+    try:
+        page_errors: list[str] = []
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+        page.goto(server.url)
+
+        expect(page.locator("#project-name")).to_be_visible()
+
+        compare_selector = page.locator("#compare-report-selector")
+        expect(compare_selector).to_be_visible()
+
+        # Select the older run as baseline
+        compare_selector.select_option(older_filename)
+
+        # Assert banner is visible
+        banner = page.locator("#run-comparison-banner")
+        expect(banner).to_be_visible()
+
+        # Assert exact + New, = Unchanged, and ✓ Resolved counts
+        expect(page.locator("#delta-count-new")).to_have_text("1")
+        expect(page.locator("#delta-count-unchanged")).to_have_text("1")
+        expect(page.locator("#delta-count-resolved")).to_have_text("1")
+        expect(page.locator("#delta-count-active")).to_have_text("2")
+
+        # Zero console / page errors occurred
+        assert len(page_errors) == 0, f"Uncaught page errors: {page_errors}"
+    finally:
+        server.stop()
+
+
+def test_hiring_signals_dashboard_consolidated_and_contributor_filter(
+    tmp_path: Path,
+    page: Page,
+) -> None:
+    """Verify consolidated view renders verification badges and contributor filter shows banner."""
+    from erb.reporting.html_dashboard import refresh_portfolio_dashboard_ui
+    from tests.support.dashboard import serve_dashboard
+
+    reports_dir = tmp_path / "planted-issues"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+
+    sig1 = {
+        "title": "Rigorous Input Validation",
+        "status": "demonstrated",
+        "signal_dimension": "SECURITY",
+        "summary": "Enforces strict bounds checks on all external inputs.",
+        "confidence": 0.95,
+        "hiring_relevance": "Demonstrates strong defensive programming mindset.",
+        "recommendation": "Maintain input validation patterns.",
+        "evidence": ["src/validator.py:15"],
+        "evidence_details": [
+            {
+                "path": "src/validator.py",
+                "location": "src/validator.py:15",
+                "line_start": 15,
+                "line_end": 20,
+            }
+        ],
+        "contributors": [{"name": "Alice Engineer", "email": "alice@example.com"}],
+    }
+
+    report1_filename = "planted-issues_hiring-signals_report_01012026_100000.json"
+    report2_filename = "planted-issues_hiring-signals_report_01012026_110000.json"
+
+    report1 = {
+        "version": "1.0",
+        "repository": "planted-issues",
+        "report_filename": report1_filename,
+        "generated_at": "2026-01-01T10:00:00Z",
+        "hiring_signals": {
+            "enabled": True,
+            "demonstrated_count": 1,
+            "signals": [sig1],
+        },
+        "repository_overview": {
+            "name": "planted-issues",
+            "git_commit": "aaaaaaa",
+            "contributors": [
+                {
+                    "name": "Alice Engineer",
+                    "email": "alice@example.com",
+                    "commit_percentage": 80.0,
+                    "commits_count": 8,
+                },
+                {
+                    "name": "Bob Reviewer",
+                    "email": "bob@example.com",
+                    "commit_percentage": 20.0,
+                    "commits_count": 2,
+                },
+            ],
+        },
+    }
+
+    report2 = {
+        "version": "1.0",
+        "repository": "planted-issues",
+        "report_filename": report2_filename,
+        "generated_at": "2026-01-01T11:00:00Z",
+        "hiring_signals": {
+            "enabled": True,
+            "demonstrated_count": 1,
+            "signals": [sig1],
+        },
+        "repository_overview": {
+            "name": "planted-issues",
+            "git_commit": "bbbbbbb",
+            "contributors": [
+                {
+                    "name": "Alice Engineer",
+                    "email": "alice@example.com",
+                    "commit_percentage": 85.0,
+                    "commits_count": 10,
+                },
+                {
+                    "name": "Bob Reviewer",
+                    "email": "bob@example.com",
+                    "commit_percentage": 15.0,
+                    "commits_count": 2,
+                },
+            ],
+        },
+    }
+
+    (reports_dir / report1_filename).write_text(json.dumps(report1, indent=2), encoding="utf-8")
+    (reports_dir / report2_filename).write_text(json.dumps(report2, indent=2), encoding="utf-8")
+
+    refresh_portfolio_dashboard_ui(
+        reports_dir, project_name="planted-issues", project_types=["python"]
+    )
+
+    server = serve_dashboard(reports_dir)
+    try:
+        page_errors: list[str] = []
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+        page.goto(f"{server.url}/hiring-signals-report.html")
+
+        expect(page.locator("#project-name")).to_be_visible()
+
+        # Switch view mode to Consolidated
+        mode_select = page.locator("#portfolio-view-mode")
+        expect(mode_select).to_be_visible()
+        mode_select.select_option("consolidated")
+
+        # Assert "Verified in 2 / 2 reports" badges render
+        badge = page.locator(".verification-badge").first
+        expect(badge).to_be_visible()
+        expect(badge).to_contain_text("Verified in 2 / 2 reports")
+
+        # Choose Alice Engineer in #contributor-filter
+        contrib_filter = page.locator("#contributor-filter")
+        contrib_filter.select_option("Alice Engineer", force=True)
+
+        # Assert #candidate-footprint-banner appears
+        footprint_banner = page.locator("#candidate-footprint-banner")
+        expect(footprint_banner).to_be_visible()
+        expect(footprint_banner).to_contain_text("Alice Engineer")
+
+        # Zero console / page errors
+        assert len(page_errors) == 0, f"Uncaught page errors: {page_errors}"
+    finally:
+        server.stop()

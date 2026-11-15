@@ -1,0 +1,353 @@
+from __future__ import annotations
+
+import concurrent.futures
+import json
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from tests.support.dashboard import ManagedDashboardServer
+
+
+def _http_get(url: str) -> tuple[int, dict[str, str], bytes]:
+    """Helper to perform HTTP GET returning (status_code, headers_dict, body_bytes)."""
+    req = urllib.request.Request(url, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=10.0) as resp:
+            headers = {k.lower(): v for k, v in resp.getheaders()}
+            return resp.status, headers, resp.read()
+    except urllib.error.HTTPError as err:
+        headers = {k.lower(): v for k, v in err.headers.items()}
+        return err.code, headers, err.read()
+
+
+def _http_post(
+    url: str, data: bytes | str | dict, content_type: str = "application/json"
+) -> tuple[int, dict[str, str], bytes]:
+    """Helper to perform HTTP POST returning (status_code, headers_dict, body_bytes)."""
+    if isinstance(data, dict):
+        payload = json.dumps(data).encode("utf-8")
+    elif isinstance(data, str):
+        payload = data.encode("utf-8")
+    else:
+        payload = data
+
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Content-Type": content_type, "Content-Length": str(len(payload))},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15.0) as resp:
+            headers = {k.lower(): v for k, v in resp.getheaders()}
+            return resp.status, headers, resp.read()
+    except urllib.error.HTTPError as err:
+        headers = {k.lower(): v for k, v in err.headers.items()}
+        return err.code, headers, err.read()
+
+
+def test_static_assets_served_with_no_store_headers(
+    dashboard: tuple[ManagedDashboardServer, Path],
+) -> None:
+    """Verify static dashboard assets are served with mandatory no-cache/no-store headers."""
+    server, reports_dir = dashboard
+
+    assets = ["/", "/report.html", "/main.js", "/style.css", "/docs.json"]
+    for path in assets:
+        status, headers, body = _http_get(f"{server.url}{path}")
+        assert status == 200, f"Expected 200 for {path}, got {status}"
+        assert len(body) > 0, f"Body empty for asset {path}"
+
+        cache_control = headers.get("cache-control", "").lower()
+        assert "no-cache" in cache_control, f"no-cache missing for {path}: {cache_control}"
+        assert "no-store" in cache_control, f"no-store missing for {path}: {cache_control}"
+        assert "must-revalidate" in cache_control, f"must-revalidate missing for {path}"
+
+
+def test_api_reports_manifest_and_fallback_rescan(
+    dashboard: tuple[ManagedDashboardServer, Path],
+) -> None:
+    """Verify /api/reports serves manifest.json and rescans when manifest is deleted."""
+    server, reports_dir = dashboard
+
+    # 1. First fetch: loads manifest.json
+    status, headers, body = _http_get(f"{server.url}/api/reports")
+    assert status == 200
+    assert "application/json" in headers.get("content-type", "")
+    manifest_data = json.loads(body.decode("utf-8"))
+    assert isinstance(manifest_data, dict)
+    reports = manifest_data.get("reports", [])
+    assert len(reports) >= 1
+    report_filename = reports[0]["filename"]
+    assert report_filename.endswith(".json")
+
+    # 2. Delete manifest.json
+    manifest_path = reports_dir / "manifest.json"
+    if manifest_path.exists():
+        manifest_path.unlink()
+
+    # 3. Second fetch: falls back to scan_reports_dir
+    status2, headers2, body2 = _http_get(f"{server.url}/api/reports")
+    assert status2 == 200
+    scanned_data = json.loads(body2.decode("utf-8"))
+    assert isinstance(scanned_data, dict)
+    scanned_reports = scanned_data.get("reports", [])
+    assert any(r["filename"] == report_filename for r in scanned_reports)
+
+
+def test_api_hiring_signals_reports(
+    dashboard: tuple[ManagedDashboardServer, Path],
+) -> None:
+    """Verify /api/hiring-signals-reports serves reports and handles manifest deletion."""
+    server, reports_dir = dashboard
+
+    # Seed dummy hiring signals report and manifest
+    dummy_report = {
+        "metadata": {
+            "project_name": "planted-issues",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "report_type": "hiring_signals",
+        },
+        "contributors": [],
+        "signals": [],
+    }
+    report_file = reports_dir / "planted-issues_hiring-signals_report_2026-01-01.json"
+    report_file.write_text(json.dumps(dummy_report), encoding="utf-8")
+
+    manifest_file = reports_dir / "hiring-signals_manifest.json"
+    manifest_data = {
+        "project_name": "planted-issues",
+        "latest": report_file.name,
+        "reports": [
+            {
+                "filename": report_file.name,
+                "label": "2026-01-01",
+                "timestamp": "20260101_000000",
+            }
+        ],
+    }
+    manifest_file.write_text(json.dumps(manifest_data), encoding="utf-8")
+
+    # 1. Fetch with manifest present
+    status, headers, body = _http_get(f"{server.url}/api/hiring-signals-reports")
+    assert status == 200
+    data = json.loads(body.decode("utf-8"))
+    assert isinstance(data, dict)
+    assert any(r.get("filename") == report_file.name for r in data.get("reports", []))
+
+    # 2. Delete manifest and assert fallback directory scan works
+    manifest_file.unlink()
+    status2, _, body2 = _http_get(f"{server.url}/api/hiring-signals-reports")
+    assert status2 == 200
+    data2 = json.loads(body2.decode("utf-8"))
+    assert isinstance(data2, dict)
+    assert any(r.get("filename") == report_file.name for r in data2.get("reports", []))
+
+
+def test_api_triage_persistence_and_sync(
+    dashboard: tuple[ManagedDashboardServer, Path],
+) -> None:
+    """Verify /api/triage updates report JSON, triage_state.json, and syncs across reports."""
+    server, reports_dir = dashboard
+
+    # Find the primary review report JSON
+    report_files = [
+        f for f in reports_dir.glob("planted-issues_report_*.json") if "hiring" not in f.name
+    ]
+    assert report_files, "No primary report file found"
+    target_report_file = report_files[0]
+
+    report_data = json.loads(target_report_file.read_text(encoding="utf-8"))
+    findings = report_data.get("findings", [])
+    assert findings, "No findings in report to triage"
+    target_finding = findings[0]
+    finding_id = target_finding["id"]
+
+    # Create a secondary report file containing the same finding to test multi-report sync
+    secondary_report_file = reports_dir / "planted-issues_report_2026-01-01T12-00-00Z.json"
+    secondary_data = {
+        "metadata": {"project_name": "planted-issues", "timestamp": "2026-01-01T12:00:00Z"},
+        "findings": [
+            {
+                "id": finding_id,
+                "category": target_finding.get("category", "security"),
+                "severity": target_finding.get("severity", "critical"),
+                "title": target_finding.get("title", "Test Title"),
+                "description": target_finding.get("description", "Test Desc"),
+                "impact": target_finding.get("impact", "Test Impact"),
+                "recommendation": target_finding.get("recommendation", "Test Rec"),
+                "confidence": 0.9,
+                "evidence_ids": target_finding.get("evidence_ids", []),
+                "triage_status": "open",
+            }
+        ],
+    }
+    secondary_report_file.write_text(json.dumps(secondary_data), encoding="utf-8")
+
+    # POST triage update
+    payload = {
+        "report_filename": target_report_file.name,
+        "finding_id": finding_id,
+        "triage_status": "acknowledged",
+    }
+    status, _, body = _http_post(f"{server.url}/api/triage", payload)
+    assert status == 200
+    resp_data = json.loads(body.decode("utf-8"))
+    assert resp_data["status"] == "ok"
+    assert resp_data["triage_status"] == "acknowledged"
+
+    # Assert 1: Target report JSON updated
+    updated_primary = json.loads(target_report_file.read_text(encoding="utf-8"))
+    matching_primary = [f for f in updated_primary["findings"] if f["id"] == finding_id]
+    assert matching_primary[0]["triage_status"] == "acknowledged"
+
+    # Assert 2: triage_state.json created and updated
+    triage_state_path = reports_dir / "triage_state.json"
+    assert triage_state_path.is_file()
+    triage_map = json.loads(triage_state_path.read_text(encoding="utf-8"))
+    assert triage_map.get(finding_id) == "acknowledged"
+
+    # Assert 3: Secondary report synced
+    updated_secondary = json.loads(secondary_report_file.read_text(encoding="utf-8"))
+    matching_secondary = [f for f in updated_secondary["findings"] if f["id"] == finding_id]
+    assert matching_secondary[0]["triage_status"] == "acknowledged"
+
+
+def test_api_triage_validation_and_rejections(
+    dashboard: tuple[ManagedDashboardServer, Path],
+) -> None:
+    """Verify /api/triage enforces schema validation, safe extensions, and rejects traversal."""
+    server, reports_dir = dashboard
+
+    report_files = list(reports_dir.glob("planted-issues_report_*.json"))
+    valid_filename = report_files[0].name
+
+    # 1. Non-JSON body -> 400
+    status, _, _ = _http_post(f"{server.url}/api/triage", "not-a-json-payload")
+    assert status == 400
+
+    # 2. Invalid triage_status -> 400
+    status, _, _ = _http_post(
+        f"{server.url}/api/triage",
+        {
+            "report_filename": valid_filename,
+            "finding_id": "sec:1",
+            "triage_status": "invalid_status_xyz",
+        },
+    )
+    assert status == 400
+
+    # 3. Missing report_filename -> 400
+    status, _, _ = _http_post(
+        f"{server.url}/api/triage",
+        {"finding_id": "sec:1", "triage_status": "open"},
+    )
+    assert status == 400
+
+    # 4. Non-JSON extension -> 400
+    status, _, _ = _http_post(
+        f"{server.url}/api/triage",
+        {
+            "report_filename": "report.html",
+            "finding_id": "sec:1",
+            "triage_status": "open",
+        },
+    )
+    assert status == 400
+
+    # 5. Path traversal attempt -> 403
+    status, _, _ = _http_post(
+        f"{server.url}/api/triage",
+        {
+            "report_filename": "../../../etc/passwd.json",
+            "finding_id": "sec:1",
+            "triage_status": "open",
+        },
+    )
+    assert status == 403
+
+
+def test_concurrent_triage_thread_safety(
+    dashboard: tuple[ManagedDashboardServer, Path],
+) -> None:
+    """Verify concurrent triage POST requests do not corrupt report files or triage_state."""
+    server, reports_dir = dashboard
+
+    report_files = [
+        f for f in reports_dir.glob("planted-issues_report_*.json") if "hiring" not in f.name
+    ]
+    target_report_file = report_files[0]
+    report_data = json.loads(target_report_file.read_text(encoding="utf-8"))
+    findings = report_data.get("findings", [])
+    finding_id = findings[0]["id"]
+
+    statuses = ["open", "in_progress", "acknowledged", "false_positive"]
+
+    def post_worker(idx: int) -> int:
+        status_to_set = statuses[idx % len(statuses)]
+        code, _, _ = _http_post(
+            f"{server.url}/api/triage",
+            {
+                "report_filename": target_report_file.name,
+                "finding_id": finding_id,
+                "triage_status": status_to_set,
+            },
+        )
+        return code
+
+    # Execute 12 concurrent requests
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
+        results = list(executor.map(post_worker, range(12)))
+
+    assert all(code == 200 for code in results), f"Some concurrent requests failed: {results}"
+
+    # Verify report JSON and triage_state.json remain uncorrupted and syntactically valid
+    final_report = json.loads(target_report_file.read_text(encoding="utf-8"))
+    assert "findings" in final_report
+
+    triage_state_path = reports_dir / "triage_state.json"
+    assert triage_state_path.is_file()
+    final_triage_state = json.loads(triage_state_path.read_text(encoding="utf-8"))
+    assert final_triage_state.get(finding_id) in statuses
+
+
+def test_api_export_pdf_success_and_fallback(
+    dashboard: tuple[ManagedDashboardServer, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify /api/export-pdf produces PDF bytes or fallback status when engine is absent."""
+    server, _ = dashboard
+
+    # 1. Successful PDF render
+    html_sample = (
+        "<!DOCTYPE html><html><head><title>Test</title></head>"
+        "<body><h1>Engineering Review Board Export</h1><p>Test PDF Content</p></body></html>"
+    )
+    status, headers, body = _http_post(
+        f"{server.url}/api/export-pdf",
+        {"html": html_sample, "filename": "sample_export.pdf"},
+    )
+    # On systems with headless browser (google-chrome/chromium), it succeeds with 200 and %PDF-
+    if status == 200:
+        assert headers.get("content-type") == "application/pdf"
+        assert body.startswith(b"%PDF-"), "Generated PDF does not start with %PDF- magic bytes"
+        assert 'filename="sample_export.pdf"' in headers.get("content-disposition", "")
+    else:
+        # Graceful fallback code 501 when no browser is installed
+        assert status == 501
+        resp = json.loads(body.decode("utf-8"))
+        assert resp.get("status") == "fallback"
+
+    # 2. Validation: Non-JSON body -> 400
+    status_bad, _, _ = _http_post(f"{server.url}/api/export-pdf", "not-a-json")
+    assert status_bad == 400
+
+    # 3. Validation: Missing 'html' -> 400
+    status_missing, _, _ = _http_post(
+        f"{server.url}/api/export-pdf",
+        {"filename": "missing_html.pdf"},
+    )
+    assert status_missing == 400

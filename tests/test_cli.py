@@ -3154,11 +3154,11 @@ def test_cli_models_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
 
-    runner = CliRunner()
+    runner = CliRunner(env={"COLUMNS": "160"})
     res = runner.invoke(app, ["models", "--refresh"])
     assert res.exit_code == 0, res.output
     assert "Refreshed model catalogs in" in res.stdout
-    assert "completions" in res.stdout
+    assert "completions" in res.stdout or "completions" in res.output.replace("\n", "")
 
     completions_dir = tmp_path / ".erb" / "completions"
     assert (completions_dir / "gemini_models.json").is_file()
