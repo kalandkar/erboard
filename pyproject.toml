@@ -22,6 +22,9 @@ dev = [
     "pytest>=8.4,<9",
     "pytest-cov>=6,<7",
     "ruff>=0.12,<1",
+    "pytest-xdist>=3.8,<4",
+    "pytest-playwright>=0.10,<1",
+    "playwright==1.62.0",
 ]
 
 [build-system]
@@ -41,6 +44,12 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
+markers = [
+    "integration: Integration tests exercising component boundaries and real HTTP transport",
+    "e2e: End-to-end black-box CLI or browser tests",
+    "e2e_browser: End-to-end browser tests requiring Playwright and Chromium",
+    "live_llm: Tests requiring real LLM provider credentials or running Ollama daemon",
+]
 
 [tool.ruff]
 line-length = 100
