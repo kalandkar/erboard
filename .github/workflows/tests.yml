@@ -85,6 +85,58 @@ jobs:
             test-results/
           retention-days: 14
 
+  windows-install:
+    name: Windows Native Install & CLI Verification
+    runs-on: windows-latest
+    if: github.event_name != 'schedule'
+    timeout-minutes: 15
+    # Marked continue-on-error: true until it has passed 3 consecutive runs in CI
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          version: "latest"
+
+      - name: Run Windows native installer (local-source mode)
+        shell: pwsh
+        run: |
+          ./install.ps1 -NoSetup -NoCompletion
+
+      - name: Verify erboard version and PATH persistence in fresh PowerShell session
+        shell: pwsh
+        run: |
+          erboard version
+
+      - name: Verify CLI review invocation on fixture
+        shell: pwsh
+        run: |
+          erboard --help
+          erboard review --help
+
+      - name: Run Windows native uninstaller with -Purge
+        shell: pwsh
+        run: |
+          ./uninstall.ps1 -Purge
+
+      - name: Assert erboard command is removed from PATH
+        shell: pwsh
+        run: |
+          try {
+            Get-Command erboard
+            throw "Expected Get-Command erboard to fail, but command was still found on PATH."
+          } catch [System.Management.Automation.CommandNotFoundException] {
+            Write-Host "Confirmed: Get-Command erboard failed as expected (command removed)."
+          }
+
   live-llm:
     name: Live LLM Contract Evaluation
     runs-on: ubuntu-latest

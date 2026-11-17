@@ -77,9 +77,8 @@ if [ "$OS" = "windows" ]; then
     warn "Native Windows detected."
     info "This bash script is designed for Linux and macOS."
     echo
-    info "To install on Windows, please install via uv or pipx:"
-    echo "  uv tool install engineering-review-board"
-    echo "  pipx install engineering-review-board"
+    info "To install on native Windows (PowerShell 5.1+ / 7+), run:"
+    echo "  irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.ps1 | iex"
     echo
     exit 0
 fi

@@ -109,7 +109,7 @@ ERB can be installed globally as a standalone CLI tool or set up locally for dev
 
 Before installing ERB, ensure your environment meets the following requirements:
 
-- **Operating System**: Linux (x86_64, aarch64), macOS (Intel, Apple Silicon), or Windows via WSL.
+- **Operating System**: Linux (x86_64, aarch64), macOS (Intel, Apple Silicon), or native Windows (PowerShell 5.1+ / PowerShell 7+, or via WSL).
 - **Python**: Version `3.13` or newer (required by core dependencies and typing constructs).
 - **Package Manager (Optional but recommended)**: [`uv`](https://docs.astral.sh/uv/) or [`pipx`](https://pipx.pypa.io/) for isolated standalone tool installation.
 - **LLM Access**:
@@ -121,13 +121,47 @@ Before installing ERB, ensure your environment meets the following requirements:
 
 ### Option A: One-Line Installer (Recommended)
 
-Install ERB globally with a single command on Linux, macOS, or WSL:
+#### Linux, macOS, or WSL
+
+Install ERB globally with a single command:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.sh | bash
 ```
 
 The installer automatically detects `uv`, `pipx`, or standard Python `>= 3.13`, installs the standalone executable to `~/.local/bin/erboard`, and prompts to configure your credentials.
+
+#### Native Windows (PowerShell 5.1+ / PowerShell 7+)
+
+Install ERB globally on native Windows from PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.ps1 | iex
+```
+
+To pass options through the one-liner installer:
+
+```powershell
+# Skip interactive setup prompt
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.ps1))) -NoSetup
+
+# Automatically install uv if missing
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.ps1))) -InstallUv -NoSetup
+```
+
+Supported installer parameters:
+- `-Editable`: Install from local cloned repository in editable mode (`uv tool install --editable`).
+- `-InstallUv`: Automatically install `uv` if missing, without interactive confirmation.
+- `-NoSetup`: Skip the interactive `erboard setup` credential configuration prompt.
+- `-NoCompletion`: Skip shell autocompletion configuration.
+- `-Help`: Show usage instructions.
+
+#### Windows Notes
+
+- **PATH Persistence**: `install.ps1` appends the tool directory (`uv tool dir --bin` or `%USERPROFILE%\.local\bin`) to your User PATH in the registry. Restart your terminal or open a new PowerShell session for PATH changes to take effect.
+- **Execution Policy**: Running `irm ... | iex` streams code directly into the current session and is not blocked by Windows PowerShell Execution Policy (`Restricted` or `RemoteSigned`).
+- **Git Requirement**: Installing directly from GitHub via `uv tool` or `pipx` requires `git` on PATH. If Git is not installed, install [Git for Windows](https://git-scm.com/download/win) or run `winget install --id Git.Git -e --source winget`.
+- **Shell Autocompletion**: Native PowerShell Tab completion is not yet supported. If Git Bash is present, `install.ps1` configures autocomplete in `%USERPROFILE%\.bashrc`.
 
 ### Option B: Global Install via `uv tool` or `pipx`
 
@@ -169,7 +203,9 @@ erboard review .
 To cleanly remove ERB from your system:
 
 > [!CAUTION]
-> Running `./uninstall.sh --purge` permanently deletes `~/.erb`, removing all saved LLM provider API credentials, custom `agent_config.json` files, and historical HTML/JSON review reports.
+> Running `./uninstall.sh --purge` or `uninstall.ps1 -Purge` permanently deletes `~/.erb`, removing all saved LLM provider API credentials, custom `agent_config.json` files, and historical HTML/JSON review reports.
+
+#### Linux, macOS, or WSL
 
 ```bash
 # One-line uninstaller (handles uv tool, pipx, standalone venv, and binary cleanup)
@@ -180,8 +216,26 @@ curl -fsSL https://raw.githubusercontent.com/kalandkar/engineering-review-board/
 
 # Complete wipe (removes binary + ~/.erb credentials, config, and reports)
 ./uninstall.sh --purge
+```
+
+#### Native Windows (PowerShell 5.1+ / PowerShell 7+)
+
+```powershell
+# Interactive uninstaller (prompts before removing credentials or reports)
+irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/uninstall.ps1 | iex
+
+# Non-interactive uninstall, keeping ~/.erb configuration and reports
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/uninstall.ps1))) -KeepData
+
+# Complete wipe (removes binary + permanently deletes %USERPROFILE%\.erb)
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/uninstall.ps1))) -Purge
+
+# From cloned repository
+.\uninstall.ps1 -Purge
+```
 
 # Or using package managers directly
+```bash
 uv tool uninstall engineering-review-board
 # or: pipx uninstall engineering-review-board
 ```
