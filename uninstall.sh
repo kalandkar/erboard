@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================================
 #  uninstall.sh — One-line uninstaller for Engineering Review Board (ERB)
-#  Usage: curl -fsSL https://raw.githubusercontent.com/kaustubh-26/engineering-review-board/main/uninstall.sh | bash
+#  Usage: curl -fsSL https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/uninstall.sh | bash
 # ============================================================================
 set -euo pipefail
 

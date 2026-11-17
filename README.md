@@ -124,7 +124,7 @@ Before installing ERB, ensure your environment meets the following requirements:
 Install ERB globally with a single command on Linux, macOS, or WSL:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kaustubh-26/engineering-review-board/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.sh | bash
 ```
 
 The installer automatically detects `uv`, `pipx`, or standard Python `>= 3.13`, installs the standalone executable to `~/.local/bin/erboard`, and prompts to configure your credentials.
@@ -136,7 +136,7 @@ The installer automatically detects `uv`, `pipx`, or standard Python `>= 3.13`, 
 uv tool install engineering-review-board
 
 # Or directly from GitHub
-uv tool install git+https://github.com/kaustubh-26/engineering-review-board.git
+uv tool install git+https://github.com/kalandkar/engineering-review-board.git
 
 # Using pipx
 pipx install engineering-review-board
@@ -145,7 +145,7 @@ pipx install engineering-review-board
 ### Option C: Local Repository Setup (Development)
 
 ```bash
-git clone https://github.com/kaustubh-26/engineering-review-board.git
+git clone https://github.com/kalandkar/engineering-review-board.git
 cd engineering-review-board
 uv sync
 ```
@@ -173,7 +173,7 @@ To cleanly remove ERB from your system:
 
 ```bash
 # One-line uninstaller (handles uv tool, pipx, standalone venv, and binary cleanup)
-curl -fsSL https://raw.githubusercontent.com/kaustubh-26/engineering-review-board/main/uninstall.sh | bash
+curl -fsSL https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/uninstall.sh | bash
 
 # From cloned repository
 ./uninstall.sh
@@ -1117,7 +1117,7 @@ engineering-review-board/
 │   ├── repository/           # Static repository analysis and intelligence
 │   ├── review/               # ReviewConfig, ReviewRunner, profiles, AgentConfig, auto-selection
 │   └── synthesis/            # Multi-agent synthesis, deduplication, and themes
-├── tests/                    # 1,120+ automated unit, regression, and CLI tests
+├── tests/                    # automated unit, integration, and E2E tests
 ├── docs/                     # Technical documentation and architecture diagrams
 ├── pyproject.toml            # Project specification, dependencies, tool configurations
 └── README.md                 # Primary documentation
