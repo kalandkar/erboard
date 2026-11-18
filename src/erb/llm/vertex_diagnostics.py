@@ -216,7 +216,7 @@ def format_auth_line(
     Examples:
     Auth: Vertex AI · ADC project my-proj @ global (from ERB_VERTEX_PROJECT, ...)
     Auth: Vertex AI · Express key AQ.…abcd (from ERB_VERTEX_API_KEY)
-    Auth: Gemini · API key …abcd (from ~/.erb/.env)
+    Auth: Gemini · API key …abcd (from ~/.erboard/.env)
     Auth: OpenRouter · API key …abcd (from ERB_OPENROUTER_API_KEY)
     Auth: Ollama · local (no credential)
     """
@@ -322,7 +322,7 @@ def format_vertex_unconfigured_panel(
     lines = [
         "✗ Vertex AI is not configured",
         "Checked: --vertex-project, ERB_VERTEX_PROJECT, GOOGLE_CLOUD_PROJECT, "
-        "--api-key, ERB_VERTEX_API_KEY, <repo>/.env, ~/.erb/.env",
+        "--api-key, ERB_VERTEX_API_KEY, <repo>/.env, ~/.erboard/.env",
     ]
     if state.ignored_gemini_key:
         lines.append(
@@ -342,10 +342,10 @@ def format_vertex_unconfigured_panel(
     proj_hint = state.gcloud_project_hint or "<PROJECT_ID or detected hint>"
     lines.append(f"  2. gcloud services enable aiplatform.googleapis.com --project {proj_hint}")
     lines.append(
-        "  3. erb setup --provider vertex-ai --vertex-project <PROJECT_ID> "
+        "  3. erboard setup --provider vertex-ai --vertex-project <PROJECT_ID> "
         "--vertex-location global --non-interactive\n"
         "     or: export ERB_VERTEX_PROJECT=<PROJECT_ID> ERB_VERTEX_LOCATION=global\n"
-        "     or: erb review . --vertex-ai --vertex-project <PROJECT_ID> "
+        "     or: erboard review . --vertex-ai --vertex-project <PROJECT_ID> "
         "--vertex-location global"
     )
     lines.append("")
@@ -355,7 +355,7 @@ def format_vertex_unconfigured_panel(
         '(Vertex Express keys start with "AQ.")'
     )
     lines.append(
-        '  2. erb setup --provider vertex-ai --api-key "<KEY>" --non-interactive\n'
+        '  2. erboard setup --provider vertex-ai --api-key "<KEY>" --non-interactive\n'
         "     or: export ERB_VERTEX_API_KEY=<KEY>"
     )
     lines.append(
@@ -617,10 +617,10 @@ def format_vertex_error_panel(
         lines.append("  1. gcloud auth application-default login")
         lines.append(f"  2. gcloud services enable aiplatform.googleapis.com --project {cons}")
         lines.append(
-            "  3. erb setup --provider vertex-ai --vertex-project <PROJECT_ID> "
+            "  3. erboard setup --provider vertex-ai --vertex-project <PROJECT_ID> "
             "--vertex-location global --non-interactive\n"
             "     or: export ERB_VERTEX_PROJECT=<PROJECT_ID> ERB_VERTEX_LOCATION=global\n"
-            "     or: erb review . --vertex-ai --vertex-project <PROJECT_ID> "
+            "     or: erboard review . --vertex-ai --vertex-project <PROJECT_ID> "
             "--vertex-location global"
         )
         lines.append("Run with --debug to see Google's full raw response.")
@@ -650,7 +650,7 @@ def format_vertex_error_panel(
         lines.append("Fix:")
         lines.append(
             "  1. Verify the API key at https://console.cloud.google.com/apis/credentials\n"
-            '  2. erb setup --provider vertex-ai --api-key "<KEY>" --non-interactive\n'
+            '  2. erboard setup --provider vertex-ai --api-key "<KEY>" --non-interactive\n'
             "     or: export ERB_VERTEX_API_KEY=<KEY>"
         )
         lines.append("Run with --debug to see Google's full raw response.")
@@ -890,7 +890,7 @@ def check_openrouter_fatal_error(
         fix_lines = (
             "Fix:\n"
             "  1. Verify your OpenRouter API key at https://openrouter.ai/keys\n"
-            "  2. Run 'erb setup --provider openrouter --api-key \"<KEY>\"' or "
+            "  2. Run 'erboard setup --provider openrouter --api-key \"<KEY>\"' or "
             "export ERB_OPENROUTER_API_KEY=<KEY>"
         )
         body = f"{headline}\n{using_line}\n\n{fix_lines}"
@@ -970,7 +970,7 @@ def check_gemini_fatal_error(
         fix_lines = (
             "Fix:\n"
             "  1. Verify your Gemini API key at https://aistudio.google.com/app/apikey\n"
-            "  2. Run 'erb setup --provider gemini --api-key \"<KEY>\"' or "
+            "  2. Run 'erboard setup --provider gemini --api-key \"<KEY>\"' or "
             "export ERB_GEMINI_API_KEY=<KEY>\n"
             "  Note: If you intended to use Google Cloud Vertex AI, pass '--vertex-ai' instead."
         )

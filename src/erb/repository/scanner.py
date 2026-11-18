@@ -3,6 +3,8 @@ from pathlib import Path
 
 DEFAULT_IGNORED_DIRECTORIES = {
     ".git",
+    ".erb",
+    ".erboard",
     ".venv",
     "venv",
     "node_modules",

@@ -1,12 +1,12 @@
-# Engineering Review Board
+# ERBoard - Engineering Review Board
 
-AI-powered engineering review system for evaluating software repositories across production engineering disciplines.
+AI-powered multi-agent engineering review system for evaluating software repositories across production engineering disciplines.
 
 ---
 
 ## Overview
 
-**Engineering Review Board (ERB)** is an automated engineering review framework. Rather than acting as a simple code wrapper or generic prompt assistant, ERB uses specialized review agents—each focused on a specific engineering discipline—operating on static repository intelligence and structured code evidence.
+**ERBoard (Engineering Review Board)** is an automated engineering review framework. Rather than acting as a simple code wrapper or generic prompt assistant, ERB uses specialized review agents—each focused on a specific engineering discipline—operating on static repository intelligence and structured code evidence.
 
 Specialist findings are consolidated and synthesized by a dedicated synthesis agent to eliminate duplicates, identify cross-cutting architectural themes, and derive actionable priorities. The resulting findings can then be evaluated against deterministic quality gates (`--fail-on`) to enforce engineering standards in local development and continuous integration.
 
@@ -14,7 +14,7 @@ Specialist findings are consolidated and synthesized by a dedicated synthesis ag
 flowchart TD
     subgraph Input["Repository & Input"]
         Repo["Target Repository"]
-        Config["Configuration & Signals\n(~/.erb, .env, agent_config.json)"]
+        Config["Configuration & Signals\n(~/.erboard, .env, agent_config.json)"]
     end
 
     subgraph StaticAnalysis["Static Repository Intelligence"]
@@ -75,7 +75,7 @@ flowchart TD
 
 - **25 Implemented Review Agents**: Dedicated agents across architecture, reliability, performance, security, data, DevOps, and code quality.
 - **Context-Aware Auto Profile**: Default `--profile auto` detects project type (service, CLI, worker, frontend, library, …) and selects only the relevant agents, eliminating noise and reducing token costs.
-- **Configurable Agent Selection**: `~/.erb/agent_config.json` (auto-created on first run) defines which agents run per project type and under which signals (CI/infra, AI/LLM, database, event-messaging). Supports a 4-tier fallback hierarchy: CLI override → target-repo config → user global config → built-in defaults.
+- **Configurable Agent Selection**: `~/.erboard/agent_config.json` (auto-created on first run) defines which agents run per project type and under which signals (CI/infra, AI/LLM, database, event-messaging). Supports a 4-tier fallback hierarchy: CLI override → target-repo config → user global config → built-in defaults.
 - **Dependency-First Execution**: Automatic topological ordering of agents ensures foundation analysis precedes specialist evaluation.
 - **Profile-Aware Execution**: Target specific engineering concerns (`--profile security`, `--profile quality`) or run all 24 Engineering Defect Review agents (1 foundation `repository-analyst` + 23 defect specialists) via `--profile full`, while `--hiring-signals` runs the dedicated full-repository Hiring Signals workflow.
 - **Multi-Profile Support**: Combine multiple profiles with automatic agent deduplication and unified reporting.
@@ -126,7 +126,7 @@ Before installing ERB, ensure your environment meets the following requirements:
 Install ERB globally with a single command:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/kalandkar/erboard/main/install.sh | bash
 ```
 
 The installer automatically detects `uv`, `pipx`, or standard Python `>= 3.13`, installs the standalone executable to `~/.local/bin/erboard`, and prompts to configure your credentials.
@@ -136,17 +136,17 @@ The installer automatically detects `uv`, `pipx`, or standard Python `>= 3.13`, 
 Install ERB globally on native Windows from PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/kalandkar/erboard/main/install.ps1 | iex
 ```
 
 To pass options through the one-liner installer:
 
 ```powershell
 # Skip interactive setup prompt
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.ps1))) -NoSetup
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/erboard/main/install.ps1))) -NoSetup
 
 # Automatically install uv if missing
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.ps1))) -InstallUv -NoSetup
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/erboard/main/install.ps1))) -InstallUv -NoSetup
 ```
 
 Supported installer parameters:
@@ -167,20 +167,58 @@ Supported installer parameters:
 
 ```bash
 # Using uv (fastest)
-uv tool install engineering-review-board
+uv tool install erboard
 
 # Or directly from GitHub
-uv tool install git+https://github.com/kalandkar/engineering-review-board.git
+uv tool install git+https://github.com/kalandkar/erboard.git
 
 # Using pipx
-pipx install engineering-review-board
+pipx install erboard
 ```
 
-### Option C: Local Repository Setup (Development)
+### Option C: Run Without Installing (`uvx`)
+
+Try ERBoard with nothing installed permanently. [`uv`](https://docs.astral.sh/uv/) downloads it into a temporary cached environment and runs it across **Linux**, **macOS**, and **Windows**.
 
 ```bash
-git clone https://github.com/kalandkar/engineering-review-board.git
-cd engineering-review-board
+# Run the latest version directly from GitHub (Linux, macOS, and Windows)
+uvx --from git+https://github.com/kalandkar/erboard.git erboard review .
+
+# Pin a specific branch, tag, or commit
+uvx --from git+https://github.com/kalandkar/erboard.git@v0.1.0 erboard review .
+```
+
+`--from git+https://github.com/kalandkar/erboard.git` instructs `uvx` to fetch and run `erboard` directly from the GitHub repository without requiring a prior local clone or global install.
+
+Providing credentials: `erboard setup` saves your settings permanently to `~/.erboard/.env`, so for a one-time run you can pass your API key inline as an environment variable instead:
+
+#### Linux, macOS, or WSL (Bash / Zsh)
+
+```bash
+ERB_GEMINI_API_KEY="your_key" \
+uvx --from git+https://github.com/kalandkar/erboard.git erboard review .
+```
+
+#### Native Windows (PowerShell)
+
+```powershell
+$env:ERB_GEMINI_API_KEY="your_key"; uvx --from git+https://github.com/kalandkar/erboard.git erboard review .
+```
+
+You can also keep your keys in `~/.erboard/.env` (`%USERPROFILE%\.erboard\.env` on Windows) or in the target repo's `.erboard/.env` / `.env` (see [Configuration](#configuration--layered-environment-resolution)). They will be picked up automatically.
+
+#### Notes
+
+- Requires Python `>= 3.13`. `uv` will fetch a suitable Python automatically if you don't have one.
+- The first run is slower while dependencies download. Later runs reuse the cache.
+- Reports are written to the target repository (with `-o`) or `~/.erboard/reports/`, so they remain after the temporary environment is gone.
+- To keep `erboard` permanently, use [Option A](#option-a-one-line-installer-recommended) or [Option B](#option-b-global-install-via-uv-tool-or-pipx).
+
+### Option D: Local Repository Setup (Development)
+
+```bash
+git clone https://github.com/kalandkar/erboard.git
+cd erboard
 uv sync
 ```
 
@@ -203,18 +241,18 @@ erboard review .
 To cleanly remove ERB from your system:
 
 > [!CAUTION]
-> Running `./uninstall.sh --purge` or `uninstall.ps1 -Purge` permanently deletes `~/.erb`, removing all saved LLM provider API credentials, custom `agent_config.json` files, and historical HTML/JSON review reports.
+> Running `./uninstall.sh --purge` or `uninstall.ps1 -Purge` permanently deletes `~/.erboard`, removing all saved LLM provider API credentials, custom `agent_config.json` files, and historical HTML/JSON review reports.
 
 #### Linux, macOS, or WSL
 
 ```bash
 # One-line uninstaller (handles uv tool, pipx, standalone venv, and binary cleanup)
-curl -fsSL https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/uninstall.sh | bash
+curl -fsSL https://raw.githubusercontent.com/kalandkar/erboard/main/uninstall.sh | bash
 
 # From cloned repository
 ./uninstall.sh
 
-# Complete wipe (removes binary + ~/.erb credentials, config, and reports)
+# Complete wipe (removes binary + ~/.erboard credentials, config, and reports)
 ./uninstall.sh --purge
 ```
 
@@ -222,22 +260,22 @@ curl -fsSL https://raw.githubusercontent.com/kalandkar/engineering-review-board/
 
 ```powershell
 # Interactive uninstaller (prompts before removing credentials or reports)
-irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/uninstall.ps1 | iex
+irm https://raw.githubusercontent.com/kalandkar/erboard/main/uninstall.ps1 | iex
 
-# Non-interactive uninstall, keeping ~/.erb configuration and reports
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/uninstall.ps1))) -KeepData
+# Non-interactive uninstall, keeping ~/.erboard configuration and reports
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/erboard/main/uninstall.ps1))) -KeepData
 
-# Complete wipe (removes binary + permanently deletes %USERPROFILE%\.erb)
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/uninstall.ps1))) -Purge
+# Complete wipe (removes binary + permanently deletes %USERPROFILE%\.erboard)
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/erboard/main/uninstall.ps1))) -Purge
 
 # From cloned repository
 .\uninstall.ps1 -Purge
 ```
 
-# Or using package managers directly
 ```bash
-uv tool uninstall engineering-review-board
-# or: pipx uninstall engineering-review-board
+# Or using package managers directly
+uv tool uninstall erboard
+# or: pipx uninstall erboard
 ```
 
 ---
@@ -249,14 +287,14 @@ ERB resolves configuration with a 3-tier precedence hierarchy:
 ```text
 1. Shell Process Environment (Highest priority: export ERB_GEMINI_API_KEY=...)
        ↓
-2. Target Repository .env (<target-repo>/.erb/.env or <target-repo>/.env)
+2. Target Repository .env (<target-repo>/.erboard/.env or <target-repo>/.env)
        ↓
-3. Global User Configuration (~/.erb/.env, configured via 'erboard setup')
+3. Global User Configuration (~/.erboard/.env, configured via 'erboard setup')
 ```
 
 ### Interactive Setup (`erboard setup`)
 
-Run the interactive setup wizard to configure your default LLM provider, API keys, and models. Settings are saved to `~/.erb/.env`:
+Run the interactive setup wizard to configure your default LLM provider, API keys, and models. Settings are saved to `~/.erboard/.env`:
 
 ```bash
 erboard setup
@@ -336,7 +374,7 @@ The ERB CLI entry point is `erboard` (run with `uv run erboard` or installed dir
 | `erboard analyze` | `<repository>` | Perform static repository analysis and output structure intelligence as JSON (supports `-o` / `--output <file>`). |
 | `erboard evidence` | `<repository>` | Extract and display structured repository evidence items as JSON (supports `-o` / `--output <file>`). |
 | `erboard setup` | *None* | Interactive first-time setup for LLM provider API keys and default models. |
-| `erboard models` | `[--refresh] [--gemini] [--vertex-ai] [--openrouter] [--zdr] [--ollama]` | List recommended and cached LLM models or refresh provider catalogs (`~/.erb/completions/`). |
+| `erboard models` | `[--refresh] [--gemini] [--vertex-ai] [--openrouter] [--zdr] [--ollama]` | List recommended and cached LLM models or refresh provider catalogs (`~/.erboard/completions/`). |
 | `erboard completion` | `[install\|show\|uninstall]` | Install, display, or manage terminal autocomplete scripts (bash, zsh, fish). |
 | `erboard hello` | *None* | Verify CLI availability and configuration. |
 | `erboard version` | *None* | Display the installed ERB version. |
@@ -425,7 +463,7 @@ ERB includes a configuration-driven provider layer supporting cloud and local in
 | Provider | CLI Selection | Default Model | Required API Key | Optional Environment Variables |
 | :--- | :--- | :--- | :--- | :--- |
 | **Google Gemini** | `--gemini` *(default)* | `gemini-3.5-flash-lite` | `ERB_GEMINI_API_KEY` | `ERB_GEMINI_MODEL`, `ERB_LLM_MODEL` |
-| **Google Cloud Vertex AI** | `--vertex-ai`, `--vertex` | `gemini-3.5-flash-lite` | *None (ADC / IAM)* or `ERB_VERTEX_API_KEY` | `ERB_VERTEX_PROJECT`, `ERB_VERTEX_LOCATION`, `ERB_VERTEX_API_KEY`, `~/.erb/vertex_locations.json` |
+| **Google Cloud Vertex AI** | `--vertex-ai`, `--vertex` | `gemini-3.5-flash-lite` | *None (ADC / IAM)* or `ERB_VERTEX_API_KEY` | `ERB_VERTEX_PROJECT`, `ERB_VERTEX_LOCATION`, `ERB_VERTEX_API_KEY`, `~/.erboard/vertex_locations.json` |
 | **OpenRouter** | `--openrouter` | `cohere/north-mini-code:free` | `ERB_OPENROUTER_API_KEY` | `ERB_OPENROUTER_MODEL`, `ERB_OPENROUTER_BASE_URL`, `ERB_OPENROUTER_ZDR` |
 | **Ollama** | `--ollama` | `qwen3.5:9b` (local), `gemma4:31b-cloud` (cloud) | *None (Local or signed-in `ollama signin`)* | `ERB_OLLAMA_MODEL`, `ERB_OLLAMA_BASE_URL` |
 
@@ -448,7 +486,7 @@ erboard review .
 
 #### 2. Google Cloud Vertex AI (`--vertex-ai` / `--vertex`)
 - **Default Model**: `gemini-3.5-flash-lite`
-- **Default Location**: `global` (supported by `~/.erb/vertex_locations.json`)
+- **Default Location**: `global` (supported by `~/.erboard/vertex_locations.json`)
 - **Authentication**: Dual Auth Modes (IAM / ADC Mode A or Express API Key Mode B)
 
 ```bash
@@ -475,7 +513,7 @@ erboard review . --gemini --vertex-ai --vertex-project "your-gcp-project-id"
 > Supplying both an API key and a project ID simultaneously will raise an SDK configuration conflict.
 
 > [!TIP]
-> - **Terminal Autocomplete**: Press `<Tab>` or `<Space>` on `--vertex-location` to dynamically search and select from all 23 global regions loaded from `~/.erb/vertex_locations.json`.
+> - **Terminal Autocomplete**: Press `<Tab>` or `<Space>` on `--vertex-location` to dynamically search and select from all 23 global regions loaded from `~/.erboard/vertex_locations.json`.
 
 ##### Configuring Zero Data Retention (ZDR) on Vertex AI
 
@@ -657,8 +695,8 @@ uv run erboard review . --skip devops --skip caching
 The `auto` profile is driven by a configurable JSON file. ERB resolves it using a **4-tier fallback hierarchy**:
 
 1. `--agent-config <path>` — explicit CLI override
-2. `<target-repo>/.erb/agent_config.json` — per-repository config (commit alongside your code)
-3. `~/.erb/agent_config.json` — global user config (auto-created with defaults on first run)
+2. `<target-repo>/.erboard/agent_config.json` — per-repository config (commit alongside your code)
+3. `~/.erboard/agent_config.json` — global user config (auto-created with defaults on first run)
 4. Built-in Python defaults
 
 The configuration file structure:
@@ -912,7 +950,7 @@ uv run erboard review . --format json
 
 ## Interactive HTML Dashboards & Reports
 
-ERB generates rich, self-contained, offline HTML dashboards stored in `~/.erb/reports/<project-name>/`:
+ERB generates rich, self-contained, offline HTML dashboards stored in `~/.erboard/reports/<project-name>/`:
 
 - **Defect Review Dashboard (`report.html`, `style.css`, `main.js`)**: Focuses on triage, root-cause themes, severity prioritization, file grouping, consensus provenance, and delta diff comparison between historical evaluation runs.
 - **Report Manifest (`manifest.json`)**: Automatically indexes all `<project>_report_<ddmmyyyy_hhmmss>.json` files newest-first.
@@ -941,7 +979,7 @@ Running `erboard dashboard . --refresh-ui` (or across all projects with `--all`)
 
 - **Zero Token Cost (< 1s)**: Overwrites `report.html`, `style.css`, `main.js`, and `docs.json` in `< 1` second without invoking any LLM providers or spending tokens.
 - **Post-Upgrade Feature Sync**: Run after upgrading ERB to instantly upgrade existing review and hiring signals reports with the latest dashboard features, triage filters, and styling enhancements.
-- **Report Manifest Refresh**: Automatically re-indexes `~/.erb/reports/<project>/` whenever you manually add, move, or clean up historical report JSON files, updating the dashboard dropdown immediately.
+- **Report Manifest Refresh**: Automatically re-indexes `~/.erboard/reports/<project>/` whenever you manually add, move, or clean up historical report JSON files, updating the dashboard dropdown immediately.
 
 ---
 
@@ -986,7 +1024,7 @@ erboard review /path/to/my-repo --hiring-signals
    - Passes previously identified signal summaries forward to subsequent chunks to avoid duplicate findings.
    - Merges findings and summaries across all chunks into a unified dossier.
 
-### Dedicated Report Artifacts (`~/.erb/reports/<project-name>/`)
+### Dedicated Report Artifacts (`~/.erboard/reports/<project-name>/`)
 
 When running `--hiring-signals`, ERB writes dedicated files separate from the defect review files:
 
@@ -1032,7 +1070,7 @@ uv run erboard reports <repository-or-project-name> --hiring-signals --refresh-u
 ```
 
 **What this does**:
-- **Re-scans** your project directory (`~/.erb/reports/<project_name>/`) for all files matching `<project>_hiring-signals_report_<ddmmyyyy_hhmmss>.json`.
+- **Re-scans** your project directory (`~/.erboard/reports/<project_name>/`) for all files matching `<project>_hiring-signals_report_<ddmmyyyy_hhmmss>.json`.
 - **Re-builds `hiring-signals_manifest.json`** sorted chronologically with the newest report as `latest`.
 - **Refreshes the UI assets** (`hiring-signals-report.html`, `portfolio.js`, `portfolio.css`) and opens the dashboard with the updated dropdown.
 
@@ -1040,7 +1078,7 @@ uv run erboard reports <repository-or-project-name> --hiring-signals --refresh-u
 > **Alternative (Automatic Dynamic Scan)**:
 > If your dashboard server is already running, you can simply delete `hiring-signals_manifest.json`:
 > ```bash
-> rm ~/.erb/reports/<project_name>/hiring-signals_manifest.json
+> rm ~/.erboard/reports/<project_name>/hiring-signals_manifest.json
 > ```
 > The server's `/api/hiring-signals-reports` endpoint automatically re-scans the directory dynamically on your next browser refresh.
 
@@ -1107,7 +1145,7 @@ ERB is configured via CLI arguments and environment variables (loaded automatica
 | `ERB_GEMINI_API_KEY` | API key for Google Gemini inference. | *None* |
 | `ERB_GEMINI_MODEL` | Model override for Google Gemini. | `gemini-3.5-flash-lite` |
 | `ERB_VERTEX_PROJECT` | Google Cloud project ID for Vertex AI (enables ADC/IAM mode). | *None* (or `GOOGLE_CLOUD_PROJECT`) |
-| `ERB_VERTEX_LOCATION` | Region / location for Vertex AI (configured in `~/.erb/vertex_locations.json`). | `global` (or `GOOGLE_CLOUD_LOCATION`) |
+| `ERB_VERTEX_LOCATION` | Region / location for Vertex AI (configured in `~/.erboard/vertex_locations.json`). | `global` (or `GOOGLE_CLOUD_LOCATION`) |
 | `ERB_VERTEX_API_KEY` | API key for Vertex AI Express Mode (alternative to ADC). | *None* |
 | `ERB_LLM_MODEL` | Fallback model name for Google Gemini and Vertex AI. | *None* |
 | `ERB_LLM_TIMEOUT_SECONDS` | Maximum timeout in seconds per provider request. | `60.0` (Gemini, OpenRouter), `300.0` (Ollama) |
@@ -1119,7 +1157,7 @@ ERB is configured via CLI arguments and environment variables (loaded automatica
 | `ERB_OLLAMA_BASE_URL` | Base API URL for local Ollama service. | `http://localhost:11434` |
 | `ERB_OLLAMA_REASONING_EFFORT` | Optional reasoning effort for Ollama (e.g., `none`, `low`, `medium`, `high`). | *None* |
 
-Regional Vertex AI endpoints and recommendation metadata are packaged and installed to `~/.erb/vertex_locations.json` for interactive region selection and autocompletion.
+Regional Vertex AI endpoints and recommendation metadata are packaged and installed to `~/.erboard/vertex_locations.json` for interactive region selection and autocompletion.
 
 ---
 
@@ -1150,7 +1188,7 @@ The detector is deterministic and does not use an LLM.
 
 
 ```text
-engineering-review-board/
+erboard/
 ├── src/erb/
 │   ├── agents/               # 25 review agents, registry, runner
 │   │   ├── repository_analyst/

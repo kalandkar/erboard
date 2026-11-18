@@ -129,8 +129,8 @@ def test_powershell_uninstall_lifecycle(tmp_path: Path) -> None:
     erboard_cmd = bin_dir / "erboard.cmd"
     erboard_cmd.write_text("@echo off\necho erboard\n", encoding="utf-8")
 
-    # Create dummy .erb directory with config and reports
-    erb_dir = fake_home / ".erb"
+    # Create dummy .erboard directory with config and reports
+    erb_dir = fake_home / ".erboard"
     erb_dir.mkdir(parents=True)
     env_file = erb_dir / ".env"
     env_file.write_text("ERB_GEMINI_API_KEY=test-key-12345\n", encoding="utf-8")
@@ -168,7 +168,7 @@ def test_powershell_uninstall_lifecycle(tmp_path: Path) -> None:
         text=True,
     )
     assert res_purge.returncode == 0, f"uninstall.ps1 -Purge failed:\n{res_purge.stderr}"
-    assert not erb_dir.exists(), ".erb directory was not removed by uninstall.ps1 -Purge"
+    assert not erb_dir.exists(), ".erboard directory was not removed by uninstall.ps1 -Purge"
 
     # 3. Idempotent second run
     res_second = subprocess.run(

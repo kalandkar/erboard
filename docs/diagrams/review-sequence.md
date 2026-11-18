@@ -57,7 +57,7 @@ sequenceDiagram
 ```
 
 ## Key Interactions
-1. **Config Resolution**: Merges CLI overrides, repository `.env`, and global `~/.erb/.env`.
+1. **Config Resolution**: Merges CLI overrides, repository `.env`, and global `~/.erboard/.env`.
 2. **Deterministic Context**: Repository evidence is indexed before agent execution, ensuring consistent evidence grounding.
 3. **Sequential Execution & Isolation**: Each specialist agent runs with strict category constraints and persists intermediate checkpoints.
 4. **Synthesis Validation**: Synthesizer ensures that consolidated findings retain valid provenance pointers back to source specialist IDs.

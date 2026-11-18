@@ -240,7 +240,7 @@ def test_complete_dashboard_target(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     targets = [r[0] for r in res]
     assert targets == [".", "demo-repo", "all"]
     assert res[0] == (".", "Current working directory repository")
-    assert res[1] == ("demo-repo", "Saved project report in ~/.erb/reports/")
+    assert res[1] == ("demo-repo", "Saved project report in ~/.erboard/reports/")
     assert res[2] == ("all", "Target all saved projects (use with --refresh-ui)")
     assert all("Local directory:" not in desc for _, desc in res)
 
@@ -318,7 +318,7 @@ def test_descriptions_are_pure_ascii() -> None:
 def test_completion_install_and_uninstall_idempotent(tmp_path: Path) -> None:
     """Uses a temporary HOME directory with mock .bashrc and .zshrc files to verify
 
-    erb completion install writes ~/.erb/completions/ and adds the source block once,
+    erb completion install writes ~/.erboard/completions/ and adds the source block once,
     and erb completion uninstall cleanly removes it without modifying existing user lines.
     """
     mock_bashrc = tmp_path / ".bashrc"
@@ -333,29 +333,29 @@ def test_completion_install_and_uninstall_idempotent(tmp_path: Path) -> None:
     # 1. Install completion
     installed = install_completion(home=tmp_path)
     assert len(installed) >= 2
-    assert (tmp_path / ".erb" / "completions" / "erboard.bash").is_file()
-    assert (tmp_path / ".erb" / "completions" / "erboard.zsh").is_file()
+    assert (tmp_path / ".erboard" / "completions" / "erboard.bash").is_file()
+    assert (tmp_path / ".erboard" / "completions" / "erboard.zsh").is_file()
 
     bashrc_content = mock_bashrc.read_text(encoding="utf-8")
     assert "# ERBOARD CLI Autocomplete" in bashrc_content
-    assert 'source "$HOME/.erb/completions/erboard.bash"' in bashrc_content
+    assert 'source "$HOME/.erboard/completions/erboard.bash"' in bashrc_content
     assert "export PATH=/usr/bin:$PATH" in bashrc_content
 
     zshrc_content = mock_zshrc.read_text(encoding="utf-8")
     assert "# ERBOARD CLI Autocomplete" in zshrc_content
-    assert 'source "$HOME/.erb/completions/erboard.zsh"' in zshrc_content
+    assert 'source "$HOME/.erboard/completions/erboard.zsh"' in zshrc_content
     assert "export THEME=awesome" in zshrc_content
 
     # 2. Re-install is idempotent (does not duplicate lines)
     install_completion(home=tmp_path)
     bashrc_content_2 = mock_bashrc.read_text(encoding="utf-8")
     assert bashrc_content_2.count("# ERBOARD CLI Autocomplete") == 1
-    assert bashrc_content_2.count('source "$HOME/.erb/completions/erboard.bash"') == 1
+    assert bashrc_content_2.count('source "$HOME/.erboard/completions/erboard.bash"') == 1
 
     # 3. Uninstall cleanly removes ERB completions and preserves user lines
     removed = uninstall_completion(home=tmp_path)
     assert len(removed) >= 2
-    assert not (tmp_path / ".erb" / "completions").exists()
+    assert not (tmp_path / ".erboard" / "completions").exists()
 
     bashrc_cleaned = mock_bashrc.read_text(encoding="utf-8")
     assert "# ERBOARD CLI Autocomplete" not in bashrc_cleaned
@@ -398,12 +398,12 @@ def test_cli_completion_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     res_install = runner.invoke(app, ["completion", "install", "bash"])
     assert res_install.exit_code == 0
     assert "Installed blue-themed autocomplete" in res_install.stdout
-    assert (tmp_path / ".erb" / "completions" / "erboard.bash").is_file()
+    assert (tmp_path / ".erboard" / "completions" / "erboard.bash").is_file()
 
     res_uninstall = runner.invoke(app, ["completion", "uninstall"])
     assert res_uninstall.exit_code == 0
     assert "Uninstalled ERB autocomplete scripts" in res_uninstall.stdout
-    assert not (tmp_path / ".erb" / "completions").exists()
+    assert not (tmp_path / ".erboard" / "completions").exists()
 
 
 def test_cli_hidden_complete_subcommand() -> None:
@@ -571,7 +571,7 @@ def test_zdr_option_and_model_completion_filters_free_and_uses_zdr_catalog(
     assert any(opt == "--zdr" for opt, _ in flag_completions)
 
     # 2. --zdr with --openrouter prioritizes openrouter__zdr_models.json and filters :free
-    catalog_path = tmp_path / ".erb" / "completions" / "openrouter__zdr_models.json"
+    catalog_path = tmp_path / ".erboard" / "completions" / "openrouter__zdr_models.json"
     catalog_path.parent.mkdir(parents=True, exist_ok=True)
     catalog_path.write_text(
         json.dumps(
@@ -619,7 +619,7 @@ def test_gemini_models_discovery_header_and_pinning(
 ) -> None:
     """Verifies Gemini models discovery sends x-goog-api-key header (never in URL),
 
-    pins [RECOMMENDED] models first, and uses ~/.erb/completions/gemini_models.json on disk.
+    pins [RECOMMENDED] models first, and uses ~/.erboard/completions/gemini_models.json on disk.
     """
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
     monkeypatch.setenv("ERB_GEMINI_API_KEY", "test-secret-key-123")
@@ -669,7 +669,7 @@ def test_gemini_models_discovery_header_and_pinning(
     assert "key=" not in req.full_url
     assert req.headers.get("X-goog-api-key") == "test-secret-key-123"
 
-    cache_file = tmp_path / ".erb" / "completions" / "gemini_models.json"
+    cache_file = tmp_path / ".erboard" / "completions" / "gemini_models.json"
     assert cache_file.is_file()
 
     models = load_gemini_models()
@@ -718,7 +718,7 @@ def test_gemini_models_fallback_without_api_key(
 def test_vertex_ai_models_discovery_and_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verifies Vertex AI models use ~/.erb/completions/vertex_models.json,
+    """Verifies Vertex AI models use ~/.erboard/completions/vertex_models.json,
 
     pins [RECOMMENDED] models, and uses verified fallback when no OAuth2 token is found.
     """
@@ -731,7 +731,7 @@ def test_vertex_ai_models_discovery_and_fallback(
     )
     count, msg = refresh_vertex_catalog()
     assert count >= 8
-    cache_file = tmp_path / ".erb" / "completions" / "vertex_models.json"
+    cache_file = tmp_path / ".erboard" / "completions" / "vertex_models.json"
     assert cache_file.is_file()
 
     models = load_vertex_models()
@@ -847,7 +847,7 @@ def test_ollama_completion_two_groups_and_fast_check(
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
 
     # Populate cloud models
-    cloud_catalog = tmp_path / ".erb" / "completions" / "ollama_cloud_models.json"
+    cloud_catalog = tmp_path / ".erboard" / "completions" / "ollama_cloud_models.json"
     cloud_catalog.parent.mkdir(parents=True, exist_ok=True)
     cloud_catalog.write_text(
         json.dumps({"models": ["gemma4:31b-cloud", "nemotron-3-super:cloud"]}),
@@ -925,13 +925,13 @@ def test_smart_ollama_cloud_recognition(tmp_path: Path, monkeypatch: pytest.Monk
     assert _is_ollama_cloud_model("custom-model-cloud") is True
 
     # 2. Present in cloud catalog and not in local daemon
-    cloud_catalog = tmp_path / ".erb" / "completions" / "ollama_cloud_models.json"
+    cloud_catalog = tmp_path / ".erboard" / "completions" / "ollama_cloud_models.json"
     cloud_catalog.parent.mkdir(parents=True, exist_ok=True)
     cloud_catalog.write_text(
         json.dumps({"models": ["gemma4:31b-cloud", "nemotron-3-super:cloud"]}),
         encoding="utf-8",
     )
-    local_catalog = tmp_path / ".erb" / "completions" / "ollama_local_models.json"
+    local_catalog = tmp_path / ".erboard" / "completions" / "ollama_local_models.json"
     local_catalog.write_text(
         json.dumps({"models": ["qwen3.5:9b"]}),
         encoding="utf-8",

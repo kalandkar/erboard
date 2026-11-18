@@ -16,7 +16,7 @@ def create_llm_provider(
         if not config.api_key:
             raise ValueError(
                 "ERB_GEMINI_API_KEY is required when using Gemini. "
-                "Set it via environment variable, in ~/.erb/.env, or run 'erb setup'.",
+                "Set it via environment variable, in ~/.erboard/.env, or run 'erboard setup'.",
             )
 
         return GeminiProvider(
@@ -42,7 +42,7 @@ def create_llm_provider(
             raise VertexConfigurationError(
                 "Vertex AI requires either a GCP project ID (ERB_VERTEX_PROJECT / "
                 "--vertex-project with ADC) or a Vertex AI API key (ERB_VERTEX_API_KEY). "
-                "Run 'erb setup --provider vertex-ai' to configure."
+                "Run 'erboard setup --provider vertex-ai' to configure."
             )
 
         if auth_state.mode == "adc_project":
@@ -72,7 +72,7 @@ def create_llm_provider(
         if not config.api_key:
             raise ValueError(
                 "ERB_OPENROUTER_API_KEY is required when using OpenRouter. "
-                "Set it via environment variable, in ~/.erb/.env, or run 'erb setup'.",
+                "Set it via environment variable, in ~/.erboard/.env, or run 'erboard setup'.",
             )
 
         return OpenRouterProvider(

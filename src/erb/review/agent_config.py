@@ -110,11 +110,14 @@ class AgentConfigLoader:
         self.home_dir = home_dir
 
     def get_global_path(self) -> Path:
-        base = self.home_dir if self.home_dir is not None else Path.home()
-        return base / ".erb" / "agent_config.json"
+        if self.home_dir is not None:
+            return self.home_dir / ".erboard" / "agent_config.json"
+        from erb.llm.settings import get_erb_home
+
+        return get_erb_home() / "agent_config.json"
 
     def ensure_global_config(self) -> Path | None:
-        """Auto-create ~/.erb/agent_config.json if missing.
+        """Auto-create ~/.erboard/agent_config.json if missing.
 
         Gracefully handles read-only environments by returning None.
         """
@@ -140,8 +143,8 @@ class AgentConfigLoader:
 
         Hierarchy:
         1. Explicit CLI override (--agent-config <path>)
-        2. Target repository config (<target-repo>/.erb/agent_config.json or agent_config.json)
-        3. User global config (~/.erb/agent_config.json, created on first run if missing)
+        2. Target repository config (<target-repo>/.erboard/agent_config.json or agent_config.json)
+        3. User global config (~/.erboard/agent_config.json, created on first run if missing)
         4. Built-in defaults
         """
         # 1. Explicit CLI override
@@ -157,7 +160,7 @@ class AgentConfigLoader:
         if target_repo is not None:
             repo_path = Path(target_repo).resolve()
             for candidate in (
-                repo_path / ".erb" / "agent_config.json",
+                repo_path / ".erboard" / "agent_config.json",
                 repo_path / "agent_config.json",
             ):
                 if candidate.is_file():

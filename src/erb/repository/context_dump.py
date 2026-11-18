@@ -13,6 +13,8 @@ from erb.repository.scanner import is_secret_or_credential_file
 
 SKIP_DIRS = {
     ".git",
+    ".erb",
+    ".erboard",
     "node_modules",
     ".next",
     "dist",

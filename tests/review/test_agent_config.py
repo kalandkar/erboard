@@ -33,7 +33,7 @@ def test_agent_config_loader_auto_creates_global_config(tmp_path: Path) -> None:
     fake_home = tmp_path / "user_home"
     loader = AgentConfigLoader(home_dir=fake_home)
 
-    global_file = fake_home / ".erb" / "agent_config.json"
+    global_file = fake_home / ".erboard" / "agent_config.json"
     assert not global_file.exists()
 
     config = loader.load()
@@ -49,7 +49,7 @@ def test_agent_config_loader_auto_creates_global_config(tmp_path: Path) -> None:
 
 def test_agent_config_loader_migrates_v1_config(tmp_path: Path) -> None:
     fake_home = tmp_path / "v1_home"
-    global_file = fake_home / ".erb" / "agent_config.json"
+    global_file = fake_home / ".erboard" / "agent_config.json"
     global_file.parent.mkdir(parents=True)
     global_file.write_text(
         json.dumps(
@@ -96,7 +96,7 @@ def test_agent_config_hierarchy_target_repo_override(tmp_path: Path) -> None:
     loader.load()  # creates global config
 
     target_repo = tmp_path / "repo"
-    target_repo_erb = target_repo / ".erb"
+    target_repo_erb = target_repo / ".erboard"
     target_repo_erb.mkdir(parents=True)
     (target_repo_erb / "agent_config.json").write_text(
         json.dumps(

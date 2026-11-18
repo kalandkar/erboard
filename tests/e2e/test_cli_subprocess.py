@@ -104,7 +104,7 @@ def test_exit_code_matrix_gate_fail_vs_pass(
 
     # The HTML dashboard files in ERB_HOME must also be persisted on failure
     erb_home = tmp_path / "erb_home"
-    reports_dir = erb_home / ".erb" / "reports" / "planted-issues"
+    reports_dir = erb_home / ".erboard" / "reports" / "planted-issues"
     assert (reports_dir / "report.html").is_file()
     assert (reports_dir / "main.js").is_file()
 
@@ -223,7 +223,9 @@ def test_real_sigint_handling_persists_checkpoint(
         assert not output_file.exists()  # Partial output file should not exist
 
         # Verify checkpoint exists and recorded earlier agents
-        chk_file = tmp_path / "erb_home" / ".erb" / "reports" / "clean-controls" / "checkpoint.json"
+        chk_file = (
+            tmp_path / "erb_home" / ".erboard" / "reports" / "clean-controls" / "checkpoint.json"
+        )
         assert chk_file.is_file(), "checkpoint.json was not created on interrupt"
         chk_data = json.loads(chk_file.read_text(encoding="utf-8"))
         assert "repository-analyst" in chk_data.get("completed_agents", {})
@@ -276,7 +278,7 @@ def test_partial_failure_and_resume_workflow(
         fake_llm_url=fake_llm.base_url,
     )
     # Run 1 completed with partial report; checkpoint.json is retained for the failed agent
-    chk_file = tmp_path / "erb_home" / ".erb" / "reports" / "planted-issues" / "checkpoint.json"
+    chk_file = tmp_path / "erb_home" / ".erboard" / "reports" / "planted-issues" / "checkpoint.json"
     assert chk_file.is_file(), "checkpoint.json must be retained on partial agent failure"
     chk_data = json.loads(chk_file.read_text(encoding="utf-8"))
     assert "reliability" not in chk_data.get("completed_agents", {})
@@ -312,7 +314,7 @@ def test_fresh_flag_discards_checkpoint(
     repo = copy_fixture("clean-controls", tmp_path)
 
     # Create dummy checkpoint.json
-    rep_dir = tmp_path / "erb_home" / ".erb" / "reports" / "clean-controls"
+    rep_dir = tmp_path / "erb_home" / ".erboard" / "reports" / "clean-controls"
     rep_dir.mkdir(parents=True, exist_ok=True)
     chk_file = rep_dir / "checkpoint.json"
     chk_file.write_text(json.dumps({"project_name": "clean-controls", "completed_agents": {}}))
@@ -350,7 +352,7 @@ def test_synthesis_llm_failure_falls_back_and_rerun_retries_synthesis_only(
     # Review still succeeds via deterministic synthesis fallback and policy gate triggers (code 1)
     assert res1.returncode == 1
 
-    chk_file = tmp_path / "erb_home" / ".erb" / "reports" / "planted-issues" / "checkpoint.json"
+    chk_file = tmp_path / "erb_home" / ".erboard" / "reports" / "planted-issues" / "checkpoint.json"
     assert chk_file.is_file(), "Checkpoint retained because synthesis used fallback"
 
     # Run 2: synthesis succeeds
@@ -404,7 +406,7 @@ def test_hiring_signals_isolation_and_artifacts(
         assert secret_canary not in json.dumps(req.json_body)
 
     # Verify artifacts
-    reports_dir = tmp_path / "erb_home" / ".erb" / "reports" / "clean-controls"
+    reports_dir = tmp_path / "erb_home" / ".erboard" / "reports" / "clean-controls"
     assert (reports_dir / "hiring-signals-report.html").is_file()
     assert (reports_dir / "hiring-signals_manifest.json").is_file()
     assert (reports_dir / "portfolio.js").is_file()
@@ -442,7 +444,7 @@ def test_chunked_hiring_signals_resume(
     assert res1.returncode != 0
 
     # Assert chunk 1 succeeded and was recorded
-    reports_dir = tmp_path / "erb_home" / ".erb" / "reports" / "chunked_repo"
+    reports_dir = tmp_path / "erb_home" / ".erboard" / "reports" / "chunked_repo"
     chk_file = reports_dir / "hiring_signals_checkpoint.json"
     assert chk_file.is_file(), "hiring_signals_checkpoint.json must exist"
 

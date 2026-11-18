@@ -151,7 +151,7 @@ def test_project_precedence_and_layered_env_sources(
     monkeypatch.delenv("ERB_VERTEX_PROJECT", raising=False)
     monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
 
-    global_env = erb_home / ".erb" / ".env"
+    global_env = erb_home / ".erboard" / ".env"
     global_env.parent.mkdir(parents=True, exist_ok=True)
     global_env.write_text("ERB_VERTEX_PROJECT=global-proj\n", encoding="utf-8")
 
@@ -161,7 +161,7 @@ def test_project_precedence_and_layered_env_sources(
 
     # Global loaded first
     load_layered_env()
-    assert get_env_source("ERB_VERTEX_PROJECT") == "~/.erb/.env"
+    assert get_env_source("ERB_VERTEX_PROJECT") == "~/.erboard/.env"
 
     # Repo overrides global
     load_layered_env(target_repo=repo_dir)

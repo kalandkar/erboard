@@ -68,7 +68,7 @@ def dashboard(
     assert res.returncode in (0, 1), f"Review setup failed: stderr={res.stderr}"
 
     erb_home = Path(env["ERB_HOME"])
-    reports_dir = erb_home / ".erb" / "reports" / "planted-issues"
+    reports_dir = erb_home / ".erboard" / "reports" / "planted-issues"
     assert reports_dir.is_dir(), f"Report directory {reports_dir} was not created"
 
     server = serve_dashboard(reports_dir, host="127.0.0.1")

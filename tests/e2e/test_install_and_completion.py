@@ -105,7 +105,7 @@ def test_installer_and_uninstaller_scripts_help() -> None:
 
 
 def test_uninstall_script_keep_data_vs_purge_lifecycle(tmp_path: Path) -> None:
-    """Verify uninstall.sh preserves ~/.erb with --keep-data and wipes it with --purge."""
+    """Verify uninstall.sh preserves ~/.erboard with --keep-data and wipes it with --purge."""
     fake_home = tmp_path / "fake_home"
     fake_home.mkdir()
 
@@ -115,7 +115,7 @@ def test_uninstall_script_keep_data_vs_purge_lifecycle(tmp_path: Path) -> None:
     erboard_bin.write_text("#!/bin/sh\necho erboard\n")
     erboard_bin.chmod(0o755)
 
-    erb_dir = fake_home / ".erb"
+    erb_dir = fake_home / ".erboard"
     erb_reports_dir = erb_dir / "reports" / "my_project"
     erb_reports_dir.mkdir(parents=True)
     report_file = erb_reports_dir / "report.json"
@@ -145,7 +145,7 @@ def test_uninstall_script_keep_data_vs_purge_lifecycle(tmp_path: Path) -> None:
         text=True,
     )
     assert res_purge.returncode == 0, f"uninstall --purge failed: {res_purge.stderr}"
-    assert not erb_dir.exists(), "~/.erb directory was not purged by uninstall --purge"
+    assert not erb_dir.exists(), "~/.erboard directory was not purged by uninstall --purge"
 
 
 def test_completion_generation_and_shell_syntax() -> None:
@@ -198,7 +198,7 @@ def test_completion_install_and_uninstall_lifecycle(tmp_path: Path) -> None:
     # Install bash completion into fake home
     installed = install_completion(shell="bash", home=fake_home)
     assert len(installed) >= 1
-    completion_file = fake_home / ".erb" / "completions" / "erboard.bash"
+    completion_file = fake_home / ".erboard" / "completions" / "erboard.bash"
     assert completion_file.is_file()
     assert "source" in bashrc.read_text()
 

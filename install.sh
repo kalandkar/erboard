@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # ============================================================================
-#  install.sh — One-line installer for Engineering Review Board (ERB)
-#  Usage: curl -fsSL https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.sh | bash
+#  install.sh — One-line installer for Engineering Review Board (ERBoard)
+#  Usage: curl -fsSL https://raw.githubusercontent.com/kalandkar/erboard/main/install.sh | bash
 # ============================================================================
 set -euo pipefail
 
 # ---- Configuration ---------------------------------------------------------
-REPO_URL="https://github.com/kalandkar/engineering-review-board"
-PACKAGE_NAME="engineering-review-board"
+ERB_REPO_URL="${ERB_REPO_URL:-https://github.com/kalandkar/erboard.git}"
+REPO_URL="$ERB_REPO_URL"
+PACKAGE_NAME="erboard"
 BIN_DIR="$HOME/.local/bin"
-ERB_HOME="$HOME/.erb"
+ERB_HOME="${ERB_HOME:-$HOME/.erboard}"
 # ----------------------------------------------------------------------------
 
 # ---- Parse Options ---------------------------------------------------------
@@ -22,7 +23,7 @@ for arg in "$@"; do
         -h|--help)
             echo "Usage: ./install.sh [OPTIONS]"
             echo ""
-            echo "Install Engineering Review Board (ERB) globally as a standalone CLI tool."
+            echo "Install ERBoard (Engineering Review Board) globally as a standalone CLI tool."
             echo ""
             echo "Options:"
             echo "  -e, --editable    Install in editable mode (uv tool install --editable)"
@@ -73,18 +74,18 @@ fi
 
 # Handle native Windows
 if [ "$OS" = "windows" ]; then
-    printf '\n%s%sEngineering Review Board Installer%s\n\n' "$BOLD" "$CYAN" "$RESET"
+    printf '\n%s%sERBoard (Engineering Review Board) Installer%s\n\n' "$BOLD" "$CYAN" "$RESET"
     warn "Native Windows detected."
     info "This bash script is designed for Linux and macOS."
     echo
     info "To install on native Windows (PowerShell 5.1+ / 7+), run:"
-    echo "  irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.ps1 | iex"
+    echo "  irm https://raw.githubusercontent.com/kalandkar/erboard/main/install.ps1 | iex"
     echo
     exit 0
 fi
 
 printf '\n%s%s============================================================%s\n' "$BOLD" "$CYAN" "$RESET"
-printf '%s%s  Engineering Review Board (ERB) Global Installer%s\n' "$BOLD" "$CYAN" "$RESET"
+printf '%s%s  ERBoard - Engineering Review Board Global Installer%s\n' "$BOLD" "$CYAN" "$RESET"
 printf '%s%s============================================================%s\n\n' "$BOLD" "$CYAN" "$RESET"
 
 # Detect if running from within cloned source repo
@@ -94,7 +95,7 @@ if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
 fi
 
 IS_LOCAL_SOURCE=0
-if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/pyproject.toml" ] && grep -q 'name = "engineering-review-board"' "$SCRIPT_DIR/pyproject.toml"; then
+if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/pyproject.toml" ] && grep -q 'name = "erboard"' "$SCRIPT_DIR/pyproject.toml"; then
     IS_LOCAL_SOURCE=1
 fi
 
@@ -115,12 +116,12 @@ elif check_cmd python3; then
     if [ "$PY_MAJOR" -ge 3 ] && [ "$PY_MINOR" -ge 13 ]; then
         INSTALL_METHOD="venv"
     else
-        warn "python3 is version $PY_VER, but ERB requires Python >= 3.13."
+        warn "python3 is version $PY_VER, but ERBoard requires Python >= 3.13."
     fi
 fi
 
 if [ -z "$INSTALL_METHOD" ]; then
-    error "No suitable installer found. ERB requires uv, pipx, or Python >= 3.13."
+    error "No suitable installer found. ERBoard requires uv, pipx, or Python >= 3.13."
     echo
     info "Recommended: Install uv (fast Python package and tool manager):"
     echo "  curl -LsSf https://astral.sh/uv/install.sh | sh"
@@ -128,8 +129,13 @@ if [ -z "$INSTALL_METHOD" ]; then
     die "Please install uv or Python >= 3.13 and rerun install.sh."
 fi
 
-# ---- Install ERB -----------------------------------------------------------
+# ---- Install ERBoard -----------------------------------------------------------
 mkdir -p "$BIN_DIR"
+
+GIT_REPO_SRC="$REPO_URL"
+if [[ "$GIT_REPO_SRC" != git+* ]]; then
+    GIT_REPO_SRC="git+${GIT_REPO_SRC%.git}.git"
+fi
 
 if [ "$INSTALL_METHOD" = "uv" ]; then
     info "Installing globally via uv tool..."
@@ -140,7 +146,7 @@ if [ "$INSTALL_METHOD" = "uv" ]; then
             uv tool install --python 3.13 --compile-bytecode --force "$SCRIPT_DIR"
         fi
     else
-        uv tool install --python 3.13 --compile-bytecode --force "git+${REPO_URL}.git"
+        uv tool install --python 3.13 --compile-bytecode --force "$GIT_REPO_SRC"
     fi
     ok "Installed via uv tool."
 
@@ -149,20 +155,20 @@ elif [ "$INSTALL_METHOD" = "pipx" ]; then
     if [ "$IS_LOCAL_SOURCE" -eq 1 ]; then
         pipx install --force "$SCRIPT_DIR"
     else
-        pipx install --force "git+${REPO_URL}.git"
+        pipx install --force "$GIT_REPO_SRC"
     fi
     ok "Installed via pipx."
 
 elif [ "$INSTALL_METHOD" = "venv" ]; then
-    info "Installing into dedicated standalone environment (~/.local/share/erb/venv)..."
-    VENV_DIR="$HOME/.local/share/erb/venv"
+    info "Installing into dedicated standalone environment (~/.local/share/erboard/venv)..."
+    VENV_DIR="$HOME/.local/share/erboard/venv"
     mkdir -p "$(dirname "$VENV_DIR")"
     python3 -m venv "$VENV_DIR"
     "$VENV_DIR/bin/pip" install --upgrade pip --quiet
     if [ "$IS_LOCAL_SOURCE" -eq 1 ]; then
         "$VENV_DIR/bin/pip" install "$SCRIPT_DIR" --quiet
     else
-        "$VENV_DIR/bin/pip" install "git+${REPO_URL}.git" --quiet
+        "$VENV_DIR/bin/pip" install "$GIT_REPO_SRC" --quiet
     fi
     ln -sf "$VENV_DIR/bin/erboard" "$BIN_DIR/erboard"
     ok "Installed standalone into $VENV_DIR with symlink at $BIN_DIR/erboard."
@@ -201,7 +207,7 @@ if check_cmd erboard; then
     ok "Installed blue-themed interactive Tab/Space autocomplete for $USER_SHELL (run 'source ~/.${USER_SHELL}rc' or open a new terminal to activate)."
 fi
 
-# ---- Ensure ~/.erb Directory ------------------------------------------------
+# ---- Ensure ~/.erboard Directory --------------------------------------------
 mkdir -p "$ERB_HOME"
 mkdir -p "$ERB_HOME/completions"
 
@@ -220,8 +226,8 @@ fi
 ENV_FILE="$ERB_HOME/.env"
 if [ ! -f "$ENV_FILE" ]; then
     echo
-    info "No ~/.erb/.env file found."
-    info "ERB needs an LLM provider (Google Gemini, Vertex AI, OpenRouter, or Ollama) to run reviews."
+    info "No ~/.erboard/.env file found."
+    info "ERBoard needs an LLM provider (Google Gemini, Vertex AI, OpenRouter, or Ollama) to run reviews."
     echo
     if [[ -t 0 ]] && [[ -t 1 ]]; then
         read -r -p "Would you like to run 'erboard setup' now to configure credentials? [Y/n] " response || response="y"
@@ -252,7 +258,7 @@ if check_cmd erboard; then
 fi
 
 echo
-printf '%s%s🎉 ERB is ready to use!%s\n' "$BOLD" "$GREEN" "$RESET"
+printf '%s%s🎉 ERBoard is ready to use!%s\n' "$BOLD" "$GREEN" "$RESET"
 echo "Run reviews from any project directory:"
 echo "  erboard review <path-to-repo>"
 echo "  erboard review ."

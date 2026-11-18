@@ -89,7 +89,7 @@ _ROOT_CLI_HELP = (
     "[bold not dim]Quick Start:[/bold not dim]\n"
     "[not dim]"
     "  $ [bold cyan]erboard setup[/bold cyan]                      "
-    "Configure LLM credentials (~/.erb/.env)\n"
+    "Configure LLM credentials (~/.erboard/.env)\n"
     "  $ [bold cyan]erboard review .[/bold cyan]                   "
     "Run context-aware review on current repo\n"
     "  $ [bold cyan]erboard review . --hiring-signals[/bold cyan]  "
@@ -807,7 +807,7 @@ def setup(
         help="Run without interactive prompts (requires flags for missing values).",
     ),
 ) -> None:
-    """Interactively configure ~/.erb/.env with provider credentials and defaults."""
+    """Interactively configure ~/.erboard/.env with provider credentials and defaults."""
     from erb.llm.defaults import DEFAULT_MODELS
     from erb.llm.settings import (
         ensure_vertex_locations_file,
@@ -1006,7 +1006,7 @@ def setup(
                 table = Table(
                     title=(
                         "Select ERB_VERTEX_LOCATION (Vertex AI Region from "
-                        "~/.erb/vertex_locations.json):"
+                        "~/.erboard/vertex_locations.json):"
                     ),
                     box=box.ROUNDED,
                     border_style="blue",
@@ -1795,7 +1795,7 @@ def review(
             or bool(getattr(state, "agent_results", None))
         )
 
-    # 1. Per-project report persistence in ~/.erb/reports/<project-name>/
+    # 1. Per-project report persistence in ~/.erboard/reports/<project-name>/
     report_dir: Path | None = None
     try:
         from erb.reporting.html_dashboard import persist_html_dashboard
@@ -1963,13 +1963,13 @@ def _resolve_dashboard_target(repository_or_project: str | None) -> tuple[Path, 
         sanitize_project_name,
     )
 
-    # 1. If not specified, list available projects from ~/.erb/reports/ interactively
+    # 1. If not specified, list available projects from ~/.erboard/reports/ interactively
     if repository_or_project is None or repository_or_project.strip() == "":
         projects = list_available_projects()
         if not projects:
             err_console = Console(stderr=True)
             err_console.print(
-                "Error: No review reports found in ~/.erb/reports/. "
+                "Error: No review reports found in ~/.erboard/reports/. "
                 "Run 'erboard review <path>' first."
             )
             raise typer.Exit(code=2)
@@ -2022,14 +2022,14 @@ def _resolve_dashboard_target(repository_or_project: str | None) -> tuple[Path, 
     if candidate_path.is_dir() and _dir_has_reports(candidate_path):
         return candidate_path, sanitize_project_name(candidate_path.resolve().name)
 
-    # If it is a local directory, resolve its project name and check ~/.erb/reports/<repo_name>/
+    # If it is a local directory, resolve its project name and check ~/.erboard/reports/<repo_name>/
     if candidate_path.is_dir():
         repo_name = sanitize_project_name(candidate_path.resolve().name)
         repo_reports_dir = get_project_reports_dir(repo_name)
         if _dir_has_reports(repo_reports_dir):
             return repo_reports_dir, repo_name
 
-    # Check if name matches project slug in ~/.erb/reports/<slug>/
+    # Check if name matches project slug in ~/.erboard/reports/<slug>/
     slug = sanitize_project_name(repository_or_project)
     reports_dir = get_project_reports_dir(slug)
     if _dir_has_reports(reports_dir):
@@ -2368,7 +2368,7 @@ def dashboard(
     all_projects: bool = typer.Option(
         False,
         "--all",
-        help="Refresh or operate across all available project reports in ~/.erb/reports/.",
+        help="Refresh or operate across all available project reports in ~/.erboard/reports/.",
     ),
 ) -> None:
     """Open or refresh the engineering review report dashboard."""
@@ -2488,7 +2488,7 @@ def reports(
     all_projects: bool = typer.Option(
         False,
         "--all",
-        help="Refresh or operate across all available project reports in ~/.erb/reports/.",
+        help="Refresh or operate across all available project reports in ~/.erboard/reports/.",
     ),
 ) -> None:
     """View and compare historical engineering review reports."""

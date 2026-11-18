@@ -25,13 +25,13 @@ def test_package_version_consistency() -> None:
     toml_version = pyproject["project"]["version"]
 
     assert erb.__version__ == toml_version
-    assert version("engineering-review-board") == toml_version
+    assert version("erboard") == toml_version
 
 
 def test_package_metadata_contract() -> None:
     """Verify package metadata adheres to specification."""
-    meta = metadata("engineering-review-board")
-    assert meta["Name"] == "engineering-review-board"
+    meta = metadata("erboard")
+    assert meta["Name"] == "erboard"
     assert meta["Version"] == erb.__version__
     assert set(meta["Requires-Python"].split(",")) == {">=3.13", "<3.14"}
 
@@ -192,7 +192,7 @@ def test_install_and_uninstall_scripts_executable_and_valid_syntax() -> None:
 
 
 def test_uninstall_script_purge_cleans_mock_installation(tmp_path: Path) -> None:
-    """Verify uninstall.sh --purge cleanly removes standalone venv, binary, and ~/.erb."""
+    """Verify uninstall.sh --purge cleanly removes standalone venv, binary, and ~/.erboard."""
     import os
 
     root = _get_project_root()
@@ -201,7 +201,7 @@ def test_uninstall_script_purge_cleans_mock_installation(tmp_path: Path) -> None
     mock_home = tmp_path / "home"
     mock_home.mkdir(parents=True, exist_ok=True)
 
-    mock_venv = mock_home / ".local" / "share" / "erb"
+    mock_venv = mock_home / ".local" / "share" / "erboard"
     mock_venv.mkdir(parents=True, exist_ok=True)
     (mock_venv / "dummy_venv_file").write_text("venv", encoding="utf-8")
 
@@ -210,7 +210,7 @@ def test_uninstall_script_purge_cleans_mock_installation(tmp_path: Path) -> None
     mock_binary = mock_bin_dir / "erboard"
     mock_binary.write_text("#!/bin/sh\necho erboard", encoding="utf-8")
 
-    mock_erb = mock_home / ".erb"
+    mock_erb = mock_home / ".erboard"
     mock_reports = mock_erb / "reports" / "my_project"
     mock_reports.mkdir(parents=True, exist_ok=True)
     (mock_erb / ".env").write_text("ERB_GEMINI_API_KEY=test\n", encoding="utf-8")
@@ -235,7 +235,7 @@ def test_uninstall_script_purge_cleans_mock_installation(tmp_path: Path) -> None
 
 
 def test_uninstall_script_keep_data_preserves_erb_directory(tmp_path: Path) -> None:
-    """Verify uninstall.sh --keep-data removes binary but keeps ~/.erb intact."""
+    """Verify uninstall.sh --keep-data removes binary but keeps ~/.erboard intact."""
     import os
 
     root = _get_project_root()
@@ -249,7 +249,7 @@ def test_uninstall_script_keep_data_preserves_erb_directory(tmp_path: Path) -> N
     mock_binary = mock_bin_dir / "erboard"
     mock_binary.write_text("#!/bin/sh\necho erboard", encoding="utf-8")
 
-    mock_erb = mock_home / ".erb"
+    mock_erb = mock_home / ".erboard"
     mock_erb.mkdir(parents=True, exist_ok=True)
     (mock_erb / ".env").write_text("ERB_GEMINI_API_KEY=test\n", encoding="utf-8")
 
@@ -293,7 +293,7 @@ def test_vertex_locations_packaged_and_valid() -> None:
 def test_ensure_vertex_locations_file_copies_to_erb_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify ensure_vertex_locations_file() installs ~/.erb/vertex_locations.json cleanly."""
+    """Verify ensure_vertex_locations_file() installs ~/.erboard/vertex_locations.json cleanly."""
     import json
 
     from erb.llm.settings import ensure_vertex_locations_file
@@ -304,6 +304,6 @@ def test_ensure_vertex_locations_file_copies_to_erb_home(
     target = ensure_vertex_locations_file()
     assert target is not None
     assert target.is_file()
-    assert target == mock_erb_home / ".erb" / "vertex_locations.json"
+    assert target == mock_erb_home / ".erboard" / "vertex_locations.json"
     data = json.loads(target.read_text(encoding="utf-8"))
     assert data["default_location"] == "global"

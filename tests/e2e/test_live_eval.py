@@ -173,7 +173,7 @@ def test_live_llm_planted_issues_evaluation(
 
     # Locate generated report JSON
     erb_home = tmp_path / "erb_home"
-    report_files = list(erb_home.glob(".erb/reports/planted-issues/*_report_*.json"))
+    report_files = list(erb_home.glob(".erboard/reports/planted-issues/*_report_*.json"))
     assert report_files, f"No report files found in {erb_home}"
 
     report_data = json.loads(report_files[0].read_text(encoding="utf-8"))

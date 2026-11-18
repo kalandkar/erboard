@@ -245,7 +245,7 @@ MODEL_SPECS_ALL: list[tuple[str, str]] = [
 DASHBOARD_OPTION_SPECS: list[tuple[str, str]] = [
     ("--hiring-signals", "Open the Hiring Signals dashboard (hiring-signals-report.html)"),
     ("--refresh-ui", "Regenerate HTML dashboard templates without running LLM review"),
-    ("--all", "Refresh or operate across all available project reports in ~/.erb/reports/"),
+    ("--all", "Refresh or operate across all available project reports in ~/.erboard/reports/"),
     ("--serve", "Run the dashboard HTTP server (default)"),
     ("--no-serve", "Do not run the dashboard HTTP server"),
     ("--open", "Automatically open report dashboard in the default browser"),
@@ -435,7 +435,7 @@ def _to_ascii(text: str) -> str:
 
 
 def get_completions_dir() -> Path:
-    """Return the Path to ~/.erb/completions/."""
+    """Return the Path to ~/.erboard/completions/."""
     if "PYTEST_CURRENT_TEST" in os.environ and "ERB_HOME" not in os.environ:
         return Path("/nonexistent/erb/completions")
     from erb.llm.settings import get_erb_home
@@ -981,7 +981,7 @@ def refresh_model_catalogs(
     ollama: bool = False,
     target_repo: Path | str | None = None,
 ) -> dict[str, int]:
-    """Refresh cached model catalogs in ~/.erb/completions/."""
+    """Refresh cached model catalogs in ~/.erboard/completions/."""
     from erb.llm.settings import load_layered_env
 
     load_layered_env(target_repo)
@@ -1140,14 +1140,14 @@ def complete_dashboard_target(
         results.append((".", "Current working directory repository"))
         seen.add(".")
 
-    # 2. Saved projects in ~/.erb/reports/
+    # 2. Saved projects in ~/.erboard/reports/
     try:
         from erb.reporting.html_dashboard import list_available_projects
 
         for proj in list_available_projects():
             p_name = proj.get("project_name") or proj.get("dir_name") or ""
             if p_name and p_name not in seen and p_name.lower().startswith(inc_lower):
-                results.append((p_name, "Saved project report in ~/.erb/reports/"))
+                results.append((p_name, "Saved project report in ~/.erboard/reports/"))
                 seen.add(p_name)
     except Exception:
         pass
@@ -1732,9 +1732,9 @@ def install_completion(
     shell: str | None = None,
     home: Path | None = None,
 ) -> list[Path]:
-    """Install shell autocomplete script to ~/.erb/completions/ and update shell rc files."""
+    """Install shell autocomplete script to ~/.erboard/completions/ and update shell rc files."""
     home_dir = _get_home_dir(home)
-    completions_dir = home_dir / ".erb" / "completions"
+    completions_dir = home_dir / ".erboard" / "completions"
     completions_dir.mkdir(parents=True, exist_ok=True)
 
     installed_files: list[Path] = []
@@ -1765,17 +1765,20 @@ def install_completion(
 
         bashrc = home_dir / ".bashrc"
         source_line = (
-            '[ -f "$HOME/.erb/completions/erboard.bash" ] && '
-            'source "$HOME/.erb/completions/erboard.bash"'
+            '[ -f "$HOME/.erboard/completions/erboard.bash" ] && '
+            'source "$HOME/.erboard/completions/erboard.bash"'
         )
         content = bashrc.read_text(encoding="utf-8") if bashrc.exists() else ""
-        if (
-            AUTOCOMPLETE_HEADER not in content
-            and "# ERB CLI Autocomplete" not in content
-            and "erboard.bash" not in content
-            and "erb.bash" not in content
-        ):
-            new_content = content.rstrip() + f"\n\n{AUTOCOMPLETE_HEADER}\n{source_line}\n"
+        if source_line not in content:
+            lines = [
+                line
+                for line in content.splitlines()
+                if not (
+                    AUTOCOMPLETE_HEADER in line
+                    or ".erboard/completions/erboard.bash" in line
+                )
+            ]
+            new_content = "\n".join(lines).rstrip() + f"\n\n{AUTOCOMPLETE_HEADER}\n{source_line}\n"
             bashrc.write_text(new_content, encoding="utf-8")
 
     # 2. Zsh
@@ -1786,17 +1789,20 @@ def install_completion(
 
         zshrc = home_dir / ".zshrc"
         source_line = (
-            '[ -f "$HOME/.erb/completions/erboard.zsh" ] && '
-            'source "$HOME/.erb/completions/erboard.zsh"'
+            '[ -f "$HOME/.erboard/completions/erboard.zsh" ] && '
+            'source "$HOME/.erboard/completions/erboard.zsh"'
         )
         content = zshrc.read_text(encoding="utf-8") if zshrc.exists() else ""
-        if (
-            AUTOCOMPLETE_HEADER not in content
-            and "# ERB CLI Autocomplete" not in content
-            and "erboard.zsh" not in content
-            and "erb.zsh" not in content
-        ):
-            new_content = content.rstrip() + f"\n\n{AUTOCOMPLETE_HEADER}\n{source_line}\n"
+        if source_line not in content:
+            lines = [
+                line
+                for line in content.splitlines()
+                if not (
+                    AUTOCOMPLETE_HEADER in line
+                    or ".erboard/completions/erboard.zsh" in line
+                )
+            ]
+            new_content = "\n".join(lines).rstrip() + f"\n\n{AUTOCOMPLETE_HEADER}\n{source_line}\n"
             zshrc.write_text(new_content, encoding="utf-8")
 
     # 3. Fish
@@ -1821,20 +1827,19 @@ def uninstall_completion(home: Path | None = None) -> list[Path]:
     removed_paths: list[Path] = []
 
     # 1. Remove completions directory
-    completions_dir = home_dir / ".erb" / "completions"
-    if completions_dir.exists():
-        shutil.rmtree(completions_dir, ignore_errors=True)
-        removed_paths.append(completions_dir)
+    c_dir = home_dir / ".erboard" / "completions"
+    if c_dir.exists():
+        shutil.rmtree(c_dir, ignore_errors=True)
+        removed_paths.append(c_dir)
 
-    # 2. Remove fish completion files
-    for fname in ("erboard.fish", "erb.fish"):
-        fish_user_file = home_dir / ".config" / "fish" / "completions" / fname
-        if fish_user_file.exists():
-            try:
-                fish_user_file.unlink()
-                removed_paths.append(fish_user_file)
-            except OSError:
-                pass
+    # 2. Remove fish completion file
+    fish_user_file = home_dir / ".config" / "fish" / "completions" / "erboard.fish"
+    if fish_user_file.exists():
+        try:
+            fish_user_file.unlink()
+            removed_paths.append(fish_user_file)
+        except OSError:
+            pass
 
     # 3. Clean .bashrc, .zshrc, and fish config
     rc_targets = [
@@ -1849,17 +1854,16 @@ def uninstall_completion(home: Path | None = None) -> list[Path]:
                 new_lines: list[str] = []
                 skip = False
                 for line in lines:
-                    if AUTOCOMPLETE_HEADER in line or "# ERB CLI Autocomplete" in line:
+                    if AUTOCOMPLETE_HEADER in line:
                         skip = True
                         continue
                     if skip and (
-                        ".erb/completions/erboard." in line
-                        or ".erb/completions/erb." in line
+                        ".erboard/completions/erboard." in line
                         or "source " in line
                     ):
                         skip = False
                         continue
-                    if ".erb/completions/erboard." in line or ".erb/completions/erb." in line:
+                    if ".erboard/completions/erboard." in line:
                         continue
                     skip = False
                     new_lines.append(line)

@@ -7,7 +7,7 @@ This document illustrates the end-to-end execution flow of the **Engineering Rev
 
 ```mermaid
 flowchart TD
-    Start(["CLI Invocation: erb review <repo>"]) --> ParseConfig["Resolve ReviewConfig & Layered Env<br/>(CLI flags → Target .env → ~/.erb/.env)"]
+    Start(["CLI Invocation: erboard review <repo>"]) --> ParseConfig["Resolve ReviewConfig & Layered Env<br/>(CLI flags → Target .env → ~/.erboard/.env)"]
     ParseConfig --> Decision{Review Mode?}
 
     %% Standard Review Path
@@ -23,7 +23,7 @@ flowchart TD
 
     ExecLoop --> SpecialistLLM["LLM Service Call with Retry & Rate Pacing<br/>(Gemini / Vertex AI / OpenRouter / Ollama)"]
     SpecialistLLM --> ValidateFindings["Validate Finding Schemas & Category Contracts"]
-    ValidateFindings --> SaveCheckpoint["Persist Checkpoint (~/.erb/checkpoints/)"]
+    ValidateFindings --> SaveCheckpoint["Persist Checkpoint (~/.erboard/reports/<project>/checkpoint.json)"]
     SaveCheckpoint --> MoreAgents{"More Agents in Plan?"}
     MoreAgents -->|Yes| ExecLoop
     MoreAgents -->|No| Synthesis["ReviewSynthesisAgent: Deduplicate & Consolidate Themes"]

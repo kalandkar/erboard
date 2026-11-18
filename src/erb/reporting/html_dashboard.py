@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -243,22 +242,22 @@ def sanitize_project_name(name: str | None) -> str:
 
 
 def get_reports_root_dir(base_dir: Path | None = None) -> Path:
-    """Get the root reports directory ~/.erb/reports/."""
+    """Get the root reports directory ~/.erboard/reports/."""
     if base_dir is not None:
         return base_dir
-    if "ERB_HOME" in os.environ:
-        return Path(os.environ["ERB_HOME"]) / ".erb" / "reports"
-    return Path.home() / ".erb" / "reports"
+    from erb.llm.settings import get_erb_home
+
+    return get_erb_home() / "reports"
 
 
 def get_project_reports_dir(project_name: str, base_dir: Path | None = None) -> Path:
-    """Get the per-project report directory under ~/.erb/reports/<project-name>/."""
+    """Get the per-project report directory under ~/.erboard/reports/<project-name>/."""
     root = get_reports_root_dir(base_dir=base_dir)
     return root / sanitize_project_name(project_name)
 
 
 def list_available_projects(base_dir: Path | None = None) -> list[dict[str, Any]]:
-    """List all projects in ~/.erb/reports/ that have review reports available."""
+    """List all projects in ~/.erboard/reports/ that have review reports available."""
     root = get_reports_root_dir(base_dir=base_dir)
     if not root.is_dir():
         return []
@@ -617,7 +616,7 @@ def generate_hiring_signals_html(
 
 
 def _ensure_project_docs_json(project_dir: Path, *, refresh_ui: bool = False) -> Path:
-    """Ensure ~/.erb/reports/<project-name>/docs.json exists or is refreshed from template."""
+    """Ensure ~/.erboard/reports/<project-name>/docs.json exists or is refreshed from template."""
     docs_path = project_dir / "docs.json"
     template_docs = TEMPLATES_DIR / "docs.json"
     if refresh_ui or not docs_path.exists():
@@ -979,7 +978,7 @@ def refresh_dashboard_ui(
 
 
 def refresh_all_dashboards_ui(base_dir: Path | None = None) -> list[Path]:
-    """Iterate over existing project folders in ~/.erb/reports/ and refresh docs.json and UI."""
+    """Iterate over existing project folders in ~/.erboard/reports/ and refresh docs.json and UI."""
     root = get_reports_root_dir(base_dir=base_dir)
     if not root.is_dir():
         return []

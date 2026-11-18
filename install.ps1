@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-  install.ps1 - One-line installer for Engineering Review Board (ERB) on Windows
+  install.ps1 - One-line installer for ERBoard (Engineering Review Board) on Windows
 
 .DESCRIPTION
-  Installs ERB globally as a standalone CLI tool (erboard) on Windows PowerShell 5.1 and PowerShell 7+.
+  Installs ERBoard globally as a standalone CLI tool (erboard) on Windows PowerShell 5.1 and PowerShell 7+.
 
 .PARAMETER Editable
   Install in editable mode from a local cloned repository (uv tool install --editable).
@@ -21,10 +21,10 @@
   Show usage instructions and exit.
 
 .EXAMPLE
-  irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.ps1 | iex
+  irm https://raw.githubusercontent.com/kalandkar/erboard/main/install.ps1 | iex
 
 .EXAMPLE
-  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/install.ps1))) -NoSetup
+  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/erboard/main/install.ps1))) -NoSetup
 
 .EXAMPLE
   .\install.ps1 -Editable -NoSetup
@@ -61,7 +61,7 @@ function Exit-Script {
 
 # Configuration
 $script:RepoOwner = "kalandkar"
-$script:PackageName = "engineering-review-board"
+$script:PackageName = "erboard"
 $script:RepoUrl = "https://github.com/$script:RepoOwner/$script:PackageName"
 
 # Terminal ANSI color detection (ASCII-only fallback)
@@ -108,10 +108,10 @@ function Write-ErrorMessage {
 function Show-InstallHelp {
     Write-Host "Usage: .\install.ps1 [OPTIONS]"
     Write-Host ""
-    Write-Host "Install Engineering Review Board (ERB) globally as a standalone CLI tool on Windows."
+    Write-Host "Install ERBoard (Engineering Review Board) globally as a standalone CLI tool on Windows."
     Write-Host ""
     Write-Host "One-liner with switches:"
-    Write-Host "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/$script:RepoOwner/engineering-review-board/main/install.ps1))) -NoSetup"
+    Write-Host "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/$script:RepoOwner/erboard/main/install.ps1))) -NoSetup"
     Write-Host ""
     Write-Host "Options:"
     Write-Host "  -Editable         Install in editable mode (uv tool install --editable; local clone only)"
@@ -156,7 +156,7 @@ try {
     # 1. Banner & OS check
     Write-Host ""
     Write-Host "$($script:ColorBold)$($script:ColorCyan)============================================================$($script:ColorReset)"
-    Write-Host "$($script:ColorBold)$($script:ColorCyan)  Engineering Review Board (ERB) Windows Global Installer$($script:ColorReset)"
+    Write-Host "$($script:ColorBold)$($script:ColorCyan)  ERBoard (Engineering Review Board) Windows Global Installer$($script:ColorReset)"
     Write-Host "$($script:ColorBold)$($script:ColorCyan)============================================================$($script:ColorReset)"
     Write-Host ""
 
@@ -173,7 +173,7 @@ try {
         Write-WarnMessage "Native Windows detected: False."
         Write-InfoMessage "This PowerShell script is designed for Windows."
         Write-InfoMessage "Please use install.sh for Linux and macOS:"
-        Write-Host "  curl -fsSL https://raw.githubusercontent.com/$script:RepoOwner/engineering-review-board/main/install.sh | bash"
+        Write-Host "  curl -fsSL https://raw.githubusercontent.com/$script:RepoOwner/erboard/main/install.sh | bash"
         Write-Host ""
         Exit-Script 0
         return
@@ -201,7 +201,7 @@ try {
         $pyprojectCandidate = Join-Path $scriptDirCandidate "pyproject.toml"
         if (Test-Path -LiteralPath $pyprojectCandidate) {
             $pyprojectContent = Get-Content -LiteralPath $pyprojectCandidate -Raw -ErrorAction SilentlyContinue
-            if ($null -ne $pyprojectContent -and $pyprojectContent -match 'name\s*=\s*"engineering-review-board"') {
+            if ($null -ne $pyprojectContent -and $pyprojectContent -match 'name\s*=\s*"erboard"') {
                 $isLocalSource = $true
                 $localSourceDir = (Resolve-Path -LiteralPath $scriptDirCandidate).Path
                 Write-Verbose "Detected local repository clone at: $localSourceDir"
@@ -220,7 +220,7 @@ try {
         $gitCmd = Get-Command git -ErrorAction SilentlyContinue
         if ($null -eq $gitCmd) {
             Write-ErrorMessage "Git is not installed or not available on PATH."
-            Write-InfoMessage "Git is required to install ERB directly from GitHub."
+            Write-InfoMessage "Git is required to install ERBoard directly from GitHub."
             Write-InfoMessage "Install Git for Windows: https://git-scm.com/download/win"
             Write-InfoMessage "Or via winget: winget install --id Git.Git -e --source winget"
             Exit-Script 1
@@ -269,7 +269,7 @@ try {
                 $isInteractive = $false
             }
             if ($isInteractive) {
-                Write-WarnMessage "No suitable installer found. ERB requires uv, pipx, or Python >= 3.13."
+                Write-WarnMessage "No suitable installer found. ERBoard requires uv, pipx, or Python >= 3.13."
                 Write-Host ""
                 Write-InfoMessage "Recommended: Install uv (fast Python package and tool manager)"
                 $reply = Read-Host "Would you like to install uv now? [Y/n]"
@@ -315,7 +315,7 @@ try {
                 return
             }
         } else {
-            Write-ErrorMessage "No suitable installer found. ERB requires uv, pipx, or Python >= 3.13."
+            Write-ErrorMessage "No suitable installer found. ERBoard requires uv, pipx, or Python >= 3.13."
             Write-Host ""
             Write-InfoMessage "Recommended: Install uv (fast Python package and tool manager):"
             Write-Host "  irm https://astral.sh/uv/install.ps1 | iex"
@@ -325,7 +325,7 @@ try {
         }
     }
 
-    # 4. Install ERB
+    # 4. Install ERBoard
     $userProfile = if ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath('UserProfile') }
     $localAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $userProfile "AppData\Local" }
 
@@ -369,7 +369,7 @@ try {
         }
         Write-OkMessage "Installed via pipx."
     } elseif ($installer -eq "venv") {
-        $erbAppData = Join-Path $localAppData "erb"
+        $erbAppData = Join-Path $localAppData "erboard"
         $venvDir = Join-Path $erbAppData "venv"
         Write-InfoMessage "Installing into dedicated standalone environment ($venvDir)..."
         New-Item -ItemType Directory -Path $erbAppData -Force | Out-Null
@@ -511,8 +511,8 @@ try {
         return
     }
 
-    # 7. Ensure %USERPROFILE%\.erb and vertex_locations.json
-    $erbHome = if ($env:ERB_HOME) { Join-Path $env:ERB_HOME ".erb" } else { Join-Path $userProfile ".erb" }
+    # 7. Ensure %USERPROFILE%\.erboard and vertex_locations.json
+    $erbHome = if ($env:ERB_HOME) { Join-Path $env:ERB_HOME ".erboard" } else { Join-Path $userProfile ".erboard" }
     $completionsDir = Join-Path $erbHome "completions"
     New-Item -ItemType Directory -Path $erbHome -Force | Out-Null
     New-Item -ItemType Directory -Path $completionsDir -Force | Out-Null
@@ -524,10 +524,14 @@ try {
         } else {
             # Run vertex locations initialization via tool interpreter or erboard
             $toolPython = $null
-            if ($installer -eq "venv" -and (Test-Path (Join-Path $localAppData "erb\venv\Scripts\python.exe"))) {
-                $toolPython = Join-Path $localAppData "erb\venv\Scripts\python.exe"
+            if ($installer -eq "venv" -and (Test-Path (Join-Path $localAppData "erboard\venv\Scripts\python.exe"))) {
+                $toolPython = Join-Path $localAppData "erboard\venv\Scripts\python.exe"
+            } elseif (Test-Path (Join-Path $localAppData "uv\tools\erboard\Scripts\python.exe")) {
+                $toolPython = Join-Path $localAppData "uv\tools\erboard\Scripts\python.exe"
             } elseif (Test-Path (Join-Path $localAppData "uv\tools\engineering-review-board\Scripts\python.exe")) {
                 $toolPython = Join-Path $localAppData "uv\tools\engineering-review-board\Scripts\python.exe"
+            } elseif (Test-Path (Join-Path $localAppData "pipx\venvs\erboard\Scripts\python.exe")) {
+                $toolPython = Join-Path $localAppData "pipx\venvs\erboard\Scripts\python.exe"
             } elseif (Test-Path (Join-Path $localAppData "pipx\venvs\engineering-review-board\Scripts\python.exe")) {
                 $toolPython = Join-Path $localAppData "pipx\venvs\engineering-review-board\Scripts\python.exe"
             }
@@ -550,7 +554,7 @@ try {
         }
     }
 
-    # 9. Interactive setup prompt if .erb\.env is missing
+    # 9. Interactive setup prompt if .erboard\.env is missing
     $envFile = Join-Path $erbHome ".env"
     if (-not (Test-Path -LiteralPath $envFile)) {
         if (-not $NoSetup) {
@@ -562,8 +566,8 @@ try {
             }
             if ($isInteractive) {
                 Write-Host ""
-                Write-InfoMessage "No .erb\.env configuration file found."
-                Write-InfoMessage "ERB needs an LLM provider (Google Gemini, Vertex AI, OpenRouter, or Ollama) to run reviews."
+                Write-InfoMessage "No .erboard\.env configuration file found."
+                Write-InfoMessage "ERBoard needs an LLM provider (Google Gemini, Vertex AI, OpenRouter, or Ollama) to run reviews."
                 Write-Host ""
                 $reply = Read-Host "Would you like to run 'erboard setup' now to configure credentials? [Y/n]"
                 if ([string]::IsNullOrWhiteSpace($reply) -or ($reply -match '^[yY]([eE][sS])?$')) {
@@ -602,7 +606,7 @@ try {
 
     # 12. Final message mirroring install.sh
     Write-Host ""
-    Write-Host "$($script:ColorBold)$($script:ColorGreen)[OK] ERB is ready to use!$($script:ColorReset)"
+    Write-Host "$($script:ColorBold)$($script:ColorGreen)[OK] ERBoard is ready to use!$($script:ColorReset)"
     Write-Host "Run reviews from any project directory:"
     Write-Host "  erboard review <path-to-repo>"
     Write-Host "  erboard review ."

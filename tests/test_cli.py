@@ -128,7 +128,7 @@ def test_hello_configured_never_leaks_api_key(
 ) -> None:
     _clear_erb_env(monkeypatch)
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
-    env_file = tmp_path / ".erb" / ".env"
+    env_file = tmp_path / ".erboard" / ".env"
     env_file.parent.mkdir(parents=True, exist_ok=True)
     env_file.write_text(
         "ERB_GEMINI_API_KEY=super-secret-gemini-api-key-98765\nERB_LLM_MODEL=gemini-custom-test\n",
@@ -141,7 +141,7 @@ def test_hello_configured_never_leaks_api_key(
     assert "Engineering Review Board is ready." in result.stdout
     assert "Provider:  gemini" in result.stdout
     assert "Model:     gemini-custom-test" in result.stdout
-    assert "Configured (API key from ~/.erb/.env)" in result.stdout
+    assert "Configured (API key from ~/.erboard/.env)" in result.stdout
     assert "super-secret-gemini-api-key-98765" not in result.output
     assert "98765" not in result.output
 
@@ -593,7 +593,7 @@ def test_cli_review_hiring_signals_generates_dedicated_files(
             ["review", str(tmp_path), "--hiring-signals", "--no-serve"],
         )
         assert result.exit_code == 0
-        project_dir = tmp_path / ".erb" / "reports" / tmp_path.name
+        project_dir = tmp_path / ".erboard" / "reports" / tmp_path.name
         assert project_dir.is_dir()
         assert (project_dir / "hiring-signals-report.html").is_file()
         assert (project_dir / "portfolio.js").is_file()
@@ -678,7 +678,7 @@ def test_cli_review_hiring_signals_non_interactive_never_prompts(tmp_path: Path)
 
 def test_cli_dashboard_hiring_signals_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
-    project_dir = tmp_path / ".erb" / "reports" / "sample-repo"
+    project_dir = tmp_path / ".erboard" / "reports" / "sample-repo"
     project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "sample-repo_hiring-signals_report_24102026_165314.json").write_text(
         "{}", encoding="utf-8"
@@ -1567,7 +1567,7 @@ def test_cli_dashboard_refresh_ui_without_serving(tmp_path: Path) -> None:
 
 
 def test_cli_dashboard_all_refresh_ui(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    reports_root = tmp_path / ".erb" / "reports"
+    reports_root = tmp_path / ".erboard" / "reports"
     reports_root.mkdir(parents=True)
     p1 = reports_root / "proj_alpha"
     p2 = reports_root / "proj_beta"
@@ -1656,7 +1656,7 @@ def test_cli_reports_dot_and_slug_resolution(
 ) -> None:
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
 
-    erb_reports = tmp_path / ".erb" / "reports"
+    erb_reports = tmp_path / ".erboard" / "reports"
     erb_reports_dir = erb_reports / "engineering-review-board"
     erb_reports_dir.mkdir(parents=True)
     (erb_reports_dir / "manifest.json").write_text(json.dumps({"reports": []}), encoding="utf-8")
@@ -1700,7 +1700,7 @@ def test_cli_dashboard_interactive_selection(
 ) -> None:
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
 
-    erb_reports = tmp_path / ".erb" / "reports"
+    erb_reports = tmp_path / ".erboard" / "reports"
     erb_reports_dir = erb_reports / "engineering-review-board"
     erb_reports_dir.mkdir(parents=True)
     (erb_reports_dir / "manifest.json").write_text(
@@ -1770,7 +1770,7 @@ def test_cli_dashboard_single_project_auto_selects(
 ) -> None:
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
 
-    p = tmp_path / ".erb" / "reports" / "my-only-project"
+    p = tmp_path / ".erboard" / "reports" / "my-only-project"
     p.mkdir(parents=True)
     (p / "manifest.json").write_text(
         json.dumps(
@@ -1871,7 +1871,7 @@ def test_cli_setup_non_interactive_gemini(tmp_path: Path, monkeypatch: pytest.Mo
     assert result.exit_code == 0
     assert "Configuration saved" in result.output
 
-    env_file = tmp_path / ".erb" / ".env"
+    env_file = tmp_path / ".erboard" / ".env"
     assert env_file.is_file()
     content = env_file.read_text(encoding="utf-8")
     assert "ERB_GEMINI_API_KEY=my-secret-gemini-key" in content
@@ -1934,7 +1934,7 @@ def test_cli_setup_interactive_simulated(tmp_path: Path, monkeypatch: pytest.Mon
     assert result.exit_code == 0
     assert "Configuration successfully saved" in result.output
 
-    env_file = tmp_path / ".erb" / ".env"
+    env_file = tmp_path / ".erboard" / ".env"
     assert env_file.is_file()
     content = env_file.read_text(encoding="utf-8")
     assert "ERB_GEMINI_API_KEY=interactive-gemini-key" in content
@@ -1957,7 +1957,7 @@ def test_cli_configure_alias(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert result.exit_code == 0
     assert "Configuration saved" in result.output
 
-    env_file = tmp_path / ".erb" / ".env"
+    env_file = tmp_path / ".erboard" / ".env"
     assert env_file.is_file()
     content = env_file.read_text(encoding="utf-8")
     assert "ERB_OPENROUTER_API_KEY=openrouter-key" in content
@@ -2081,7 +2081,7 @@ def test_cli_setup_non_interactive_vertex_ai_adc(
     assert result.exit_code == 0
     assert "Configuration saved" in result.output
 
-    env_file = tmp_path / ".erb" / ".env"
+    env_file = tmp_path / ".erboard" / ".env"
     assert env_file.is_file()
     content = env_file.read_text(encoding="utf-8")
     assert "ERB_LLM_PROVIDER=vertex-ai" in content
@@ -2090,7 +2090,7 @@ def test_cli_setup_non_interactive_vertex_ai_adc(
     assert "ERB_LLM_MODEL=gemini-3.5-flash-lite" in content
 
     # Verify locations file was installed
-    assert (tmp_path / ".erb" / "vertex_locations.json").is_file()
+    assert (tmp_path / ".erboard" / "vertex_locations.json").is_file()
 
 
 def test_cli_setup_non_interactive_vertex_ai_api_key(
@@ -2114,7 +2114,7 @@ def test_cli_setup_non_interactive_vertex_ai_api_key(
     assert result.exit_code == 0
     assert "Configuration saved" in result.output
 
-    env_file = tmp_path / ".erb" / ".env"
+    env_file = tmp_path / ".erboard" / ".env"
     assert env_file.is_file()
     content = env_file.read_text(encoding="utf-8")
     assert "ERB_LLM_PROVIDER=vertex-ai" in content
@@ -2160,7 +2160,7 @@ def test_cli_setup_interactive_simulated_vertex_ai_project_mode(
     assert result.exit_code == 0
     assert "Configuration successfully saved" in result.output
 
-    env_file = tmp_path / ".erb" / ".env"
+    env_file = tmp_path / ".erboard" / ".env"
     assert env_file.is_file()
     content = env_file.read_text(encoding="utf-8")
     assert "ERB_LLM_PROVIDER=vertex-ai" in content
@@ -2188,7 +2188,7 @@ def test_cli_setup_interactive_simulated_vertex_ai_express_mode(
     assert result.exit_code == 0
     assert "Configuration successfully saved" in result.output
 
-    env_file = tmp_path / ".erb" / ".env"
+    env_file = tmp_path / ".erboard" / ".env"
     assert env_file.is_file()
     content = env_file.read_text(encoding="utf-8")
     assert "ERB_LLM_PROVIDER=vertex-ai" in content
@@ -3106,7 +3106,7 @@ def test_cli_models_display(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_cli_models_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verifies erb models --refresh populates ~/.erb/completions/*.json and exits 0."""
+    """Verifies erb models --refresh populates ~/.erboard/completions/*.json and exits 0."""
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
     monkeypatch.setenv("ERB_GEMINI_API_KEY", "mock-gemini-key")
     monkeypatch.setenv("ERB_OLLAMA_BASE_URL", "http://localhost:11434")
@@ -3156,7 +3156,7 @@ def test_cli_models_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert "Refreshed model catalogs in" in res.stdout
     assert "completions" in res.stdout or "completions" in res.output.replace("\n", "")
 
-    completions_dir = tmp_path / ".erb" / "completions"
+    completions_dir = tmp_path / ".erboard" / "completions"
     assert (completions_dir / "gemini_models.json").is_file()
     assert (completions_dir / "vertex_models.json").is_file()
     assert (completions_dir / "openrouter_models.json").is_file()

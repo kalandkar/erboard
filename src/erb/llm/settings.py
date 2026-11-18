@@ -28,7 +28,7 @@ _ENV_VALUES: dict[str, str] = {}
 def get_env_source(key: str) -> str | None:
     """Return the source description of an environment variable.
 
-    Returns '~/.erb/.env' if loaded from global config, '<repo>/.env' if loaded
+    Returns '~/.erboard/.env' if loaded from global config, '<repo>/.env' if loaded
     from a repository-level .env file, the env var name itself if set via process
     environment, or None if not present in os.environ.
     """
@@ -40,17 +40,17 @@ def get_env_source(key: str) -> str | None:
 
 
 def get_erb_home() -> Path:
-    """Return the base ~/.erb configuration and state directory.
+    """Return the base ~/.erboard configuration and state directory.
 
-    Respects ERB_HOME if set, otherwise defaults to ~/.erb.
+    Respects ERB_HOME if set, otherwise defaults to ~/.erboard.
     """
     if "ERB_HOME" in os.environ:
-        return Path(os.environ["ERB_HOME"]) / ".erb"
-    return Path.home() / ".erb"
+        return Path(os.environ["ERB_HOME"]) / ".erboard"
+    return Path.home() / ".erboard"
 
 
 def get_global_env_path() -> Path:
-    """Return the absolute path to ~/.erb/.env."""
+    """Return the absolute path to ~/.erboard/.env."""
     return get_erb_home() / ".env"
 
 
@@ -60,9 +60,9 @@ def get_packaged_vertex_locations_path() -> Path:
 
 
 def ensure_vertex_locations_file() -> Path | None:
-    """Copy the packaged vertex_locations.json to ~/.erb/vertex_locations.json if missing.
+    """Copy the packaged vertex_locations.json to ~/.erboard/vertex_locations.json if missing.
 
-    Skips writing to real ~/.erb when PYTEST_CURRENT_TEST is active unless ERB_HOME
+    Skips writing to real ~/.erboard when PYTEST_CURRENT_TEST is active unless ERB_HOME
     is explicitly redirected. Gracefully handles read-only filesystems.
     """
     if "PYTEST_CURRENT_TEST" in os.environ and "ERB_HOME" not in os.environ:
@@ -86,7 +86,7 @@ def ensure_vertex_locations_file() -> Path | None:
 
 
 def load_vertex_locations() -> list[dict[str, Any]]:
-    """Load Vertex AI locations from ~/.erb/vertex_locations.json or packaged fallback."""
+    """Load Vertex AI locations from ~/.erboard/vertex_locations.json or packaged fallback."""
     target_path = get_erb_home() / "vertex_locations.json"
     source_path = target_path if target_path.is_file() else get_packaged_vertex_locations_path()
 
@@ -122,14 +122,14 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
     """Load environment variables with layered precedence:
 
     1. Process environment (os.environ): Highest priority; never overridden by files.
-    2. Target repository .env (<target_repo>/.erb/.env, <target_repo>/.env, or cwd .env):
+    2. Target repository .env (<target_repo>/.erboard/.env, <target_repo>/.env, or cwd .env):
        Overrides global settings, but does not overwrite explicit process environment.
-    3. Global ~/.erb/.env:
+    3. Global ~/.erboard/.env:
        Fallback defaults across all runs.
     """
     global _LOADED_FROM_GLOBAL_ENV, _ENV_SOURCES, _ENV_VALUES
 
-    # 1. Global ~/.erb/.env
+    # 1. Global ~/.erboard/.env
     global_env_path = get_global_env_path()
     if global_env_path.is_file():
         try:
@@ -138,7 +138,7 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
                 if val is not None and key not in os.environ:
                     os.environ[key] = val
                     _LOADED_FROM_GLOBAL_ENV[key] = val
-                    _ENV_SOURCES[key] = "~/.erb/.env"
+                    _ENV_SOURCES[key] = "~/.erboard/.env"
                     _ENV_VALUES[key] = val
         except Exception:
             pass
@@ -150,7 +150,7 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
             repo_path = Path(target_repo).resolve()
             candidates.extend(
                 [
-                    repo_path / ".erb" / ".env",
+                    repo_path / ".erboard" / ".env",
                     repo_path / ".env",
                 ]
             )
@@ -164,8 +164,8 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
                     for k, v in dotenv_values(candidate).items():
                         if v is not None and k not in repo_values:
                             source_label = (
-                                "<repo>/.erb/.env"
-                                if candidate.name == ".env" and candidate.parent.name == ".erb"
+                                "<repo>/.erboard/.env"
+                                if candidate.name == ".env" and candidate.parent.name == ".erboard"
                                 else "<repo>/.env"
                             )
                             repo_values[k] = (v, source_label)
@@ -181,7 +181,7 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
 
 
 def save_global_env_vars(mapping: dict[str, str]) -> Path:
-    """Save or update environment variables in ~/.erb/.env.
+    """Save or update environment variables in ~/.erboard/.env.
 
     Preserves comments and existing unmanaged keys.
     Sets secure permissions (0o600) on the file.
@@ -224,14 +224,14 @@ def save_global_env_vars(mapping: dict[str, str]) -> Path:
     for k, v in mapping.items():
         os.environ[k] = v
         _LOADED_FROM_GLOBAL_ENV[k] = v
-        _ENV_SOURCES[k] = "~/.erb/.env"
+        _ENV_SOURCES[k] = "~/.erboard/.env"
         _ENV_VALUES[k] = v
 
     return env_path
 
 
 def prompt_and_save_api_key(config: LLMConfig) -> LLMConfig:
-    """Interactively prompt for a missing API key and persist it to ~/.erb/.env."""
+    """Interactively prompt for a missing API key and persist it to ~/.erboard/.env."""
     import sys
 
     is_interactive = (

@@ -154,7 +154,7 @@ def test_html_dashboard_persistence_creates_directory_and_files(tmp_path: Path) 
     target_dir, json_path = persist_html_dashboard(
         report=report,
         review_config=review_cfg,
-        base_dir=mock_home / ".erb" / "reports",
+        base_dir=mock_home / ".erboard" / "reports",
         timestamp=t,
     )
 
@@ -1054,7 +1054,7 @@ def test_html_dashboard_templates_contain_phase4_delta_comparator_and_triage(
 
 
 def test_list_available_projects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    reports_root = tmp_path / ".erb" / "reports"
+    reports_root = tmp_path / ".erboard" / "reports"
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
 
     assert get_reports_root_dir() == reports_root
@@ -1155,7 +1155,7 @@ def test_persist_html_dashboard_with_hiring_signals(
     target_dir, json_path = persist_html_dashboard(
         report=report,
         review_config=review_cfg,
-        base_dir=tmp_path / ".erb" / "reports",
+        base_dir=tmp_path / ".erboard" / "reports",
         refresh_ui=True,
     )
     assert target_dir is not None

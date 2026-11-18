@@ -77,7 +77,7 @@ def test_load_layered_env_global_fallback(
     monkeypatch.setenv("ERB_HOME", str(erb_home))
     monkeypatch.delenv("ERB_GEMINI_API_KEY", raising=False)
 
-    global_env = erb_home / ".erb" / ".env"
+    global_env = erb_home / ".erboard" / ".env"
     global_env.parent.mkdir(parents=True, exist_ok=True)
     global_env.write_text("ERB_GEMINI_API_KEY=global-secret-key\n", encoding="utf-8")
 
@@ -98,7 +98,7 @@ def test_load_layered_env_repo_override(
     monkeypatch.setenv("ERB_HOME", str(erb_home))
     monkeypatch.delenv("ERB_GEMINI_API_KEY", raising=False)
 
-    global_env = erb_home / ".erb" / ".env"
+    global_env = erb_home / ".erboard" / ".env"
     global_env.parent.mkdir(parents=True, exist_ok=True)
     global_env.write_text("ERB_GEMINI_API_KEY=from-global\n", encoding="utf-8")
 
@@ -126,7 +126,7 @@ def test_load_layered_env_process_env_precedence(
     erb_home = Path(str(tmp_path)) / "home"
     monkeypatch.setenv("ERB_HOME", str(erb_home))
 
-    global_env = erb_home / ".erb" / ".env"
+    global_env = erb_home / ".erboard" / ".env"
     global_env.parent.mkdir(parents=True, exist_ok=True)
     global_env.write_text("ERB_GEMINI_API_KEY=from-global\n", encoding="utf-8")
 

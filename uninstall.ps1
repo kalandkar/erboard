@@ -1,26 +1,26 @@
 <#
 .SYNOPSIS
-  uninstall.ps1 - One-line uninstaller for Engineering Review Board (ERB) on Windows
+  uninstall.ps1 - One-line uninstaller for ERBoard (Engineering Review Board) on Windows
 
 .DESCRIPTION
-  Uninstalls ERB global CLI tool and cleans up assets on Windows PowerShell 5.1 and PowerShell 7+.
+  Uninstalls ERBoard global CLI tool and cleans up assets on Windows PowerShell 5.1 and PowerShell 7+.
 
 .PARAMETER Purge
-  Remove CLI binary AND permanently delete all data in ~/.erb (credentials, config, reports).
+  Remove CLI binary AND permanently delete all data in ~/.erboard (credentials, config, reports).
   Alias: -All
 
 .PARAMETER KeepData
-  Remove CLI binary non-interactively, keeping ~/.erb configuration and reports.
+  Remove CLI binary non-interactively, keeping ~/.erboard configuration and reports.
   Aliases: -Yes, -y
 
 .PARAMETER Help
   Show usage instructions and exit.
 
 .EXAMPLE
-  irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/uninstall.ps1 | iex
+  irm https://raw.githubusercontent.com/kalandkar/erboard/main/uninstall.ps1 | iex
 
 .EXAMPLE
-  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/engineering-review-board/main/uninstall.ps1))) -Purge
+  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/erboard/main/uninstall.ps1))) -Purge
 
 .EXAMPLE
   .\uninstall.ps1 -KeepData
@@ -60,7 +60,7 @@ function Exit-Script {
 
 # Configuration
 $script:RepoOwner = "kalandkar"
-$script:PackageName = "engineering-review-board"
+$script:PackageName = "erboard"
 
 # Terminal ANSI color detection (ASCII-only fallback)
 $script:SupportsAnsi = $false
@@ -106,14 +106,14 @@ function Write-ErrorMessage {
 function Show-UninstallHelp {
     Write-Host "Usage: .\uninstall.ps1 [OPTIONS]"
     Write-Host ""
-    Write-Host "Uninstall Engineering Review Board (ERB) global CLI tool and clean up assets."
+    Write-Host "Uninstall ERBoard (Engineering Review Board) global CLI tool and clean up assets."
     Write-Host ""
     Write-Host "One-liner with switches:"
-    Write-Host "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/$script:RepoOwner/engineering-review-board/main/uninstall.ps1))) -Purge"
+    Write-Host "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/$script:RepoOwner/erboard/main/uninstall.ps1))) -Purge"
     Write-Host ""
     Write-Host "Options:"
-    Write-Host "  -Purge, -All      Remove CLI binary AND permanently delete all data in ~/.erb"
-    Write-Host "  -KeepData, -y     Remove CLI binary non-interactively, keeping ~/.erb data"
+    Write-Host "  -Purge, -All      Remove CLI binary AND permanently delete all data in ~/.erboard"
+    Write-Host "  -KeepData, -y     Remove CLI binary non-interactively, keeping ~/.erboard data"
     Write-Host "  -Help             Show this help message and exit"
 }
 
@@ -140,7 +140,7 @@ try {
     # 1. Banner & OS check
     Write-Host ""
     Write-Host "$($script:ColorBold)$($script:ColorCyan)============================================================$($script:ColorReset)"
-    Write-Host "$($script:ColorBold)$($script:ColorCyan)  Engineering Review Board (ERB) Global Uninstaller$($script:ColorReset)"
+    Write-Host "$($script:ColorBold)$($script:ColorCyan)  ERBoard (Engineering Review Board) Windows Global Uninstaller$($script:ColorReset)"
     Write-Host "$($script:ColorBold)$($script:ColorCyan)============================================================$($script:ColorReset)"
     Write-Host ""
 
@@ -157,7 +157,7 @@ try {
         Write-WarnMessage "Native Windows detected: False."
         Write-InfoMessage "This PowerShell script is designed for Windows."
         Write-InfoMessage "Please use uninstall.sh for Linux and macOS:"
-        Write-Host "  curl -fsSL https://raw.githubusercontent.com/$script:RepoOwner/engineering-review-board/main/uninstall.sh | bash"
+        Write-Host "  curl -fsSL https://raw.githubusercontent.com/$script:RepoOwner/erboard/main/uninstall.sh | bash"
         Write-Host ""
         Exit-Script 0
         return
@@ -166,18 +166,12 @@ try {
     $uninstalledAny = $false
     $userProfile = if ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath('UserProfile') }
     $localAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $userProfile "AppData\Local" }
-    $erbHome = if ($env:ERB_HOME) { Join-Path $env:ERB_HOME ".erb" } else { Join-Path $userProfile ".erb" }
+    $erbHome = if ($env:ERB_HOME) { Join-Path $env:ERB_HOME ".erboard" } else { Join-Path $userProfile ".erboard" }
 
     # 1. Shell autocomplete cleanup
     if ($null -ne (Get-Command erboard -ErrorAction SilentlyContinue)) {
         try {
             & erboard completion uninstall 2>$null | Out-Null
-        } catch {
-            Write-Verbose "Completion uninstall ignored error: $($_.Exception.Message)"
-        }
-    } elseif ($null -ne (Get-Command erb -ErrorAction SilentlyContinue)) {
-        try {
-            & erb completion uninstall 2>$null | Out-Null
         } catch {
             Write-Verbose "Completion uninstall ignored error: $($_.Exception.Message)"
         }
@@ -198,18 +192,18 @@ try {
             $newLines = [System.Collections.Generic.List[string]]::new()
             $skip = $false
             foreach ($line in $lines) {
-                if ($line -match '#\s*ERBOARD?\s+CLI\s+Autocomplete') {
+                if ($line -match '#\s*ERBOARD\s+CLI\s+Autocomplete') {
                     $skip = $true
                     continue
                 }
                 if ($skip) {
-                    if ($line -match '\.erb/completions/erboard\.' -or $line -match '\.erb/completions/erb\.' -or $line -match '^\s*source\s+') {
+                    if ($line -match '\.erboard/completions/erboard\.' -or $line -match '^\s*source\s+') {
                         $skip = $false
                         continue
                     }
                     $skip = $false
                 }
-                if ($line -match '\.erb/completions/erboard\.' -or $line -match '\.erb/completions/erb\.') {
+                if ($line -match '\.erboard/completions/erboard\.') {
                     continue
                 }
                 $newLines.Add($line)
@@ -236,6 +230,7 @@ try {
                 $uninstalledAny = $true
             }
         }
+        & uv tool uninstall engineering-review-board 2>$null | Out-Null
     }
 
     # 2.2 pipx
@@ -249,10 +244,11 @@ try {
                 $uninstalledAny = $true
             }
         }
+        & pipx uninstall engineering-review-board 2>$null | Out-Null
     }
 
-    # 2.3 Standalone virtual environment at %LOCALAPPDATA%\erb
-    $standaloneVenv = Join-Path $localAppData "erb"
+    # 2.3 Standalone virtual environment at %LOCALAPPDATA%\erboard
+    $standaloneVenv = Join-Path $localAppData "erboard"
     if (Test-Path -LiteralPath $standaloneVenv) {
         Write-InfoMessage "Removing standalone environment at $standaloneVenv..."
         Remove-Item -LiteralPath $standaloneVenv -Recurse -Force
@@ -265,10 +261,7 @@ try {
     $binTargets = @(
         (Join-Path $toolBinDir "erboard.cmd"),
         (Join-Path $toolBinDir "erboard.exe"),
-        (Join-Path $toolBinDir "erboard"),
-        (Join-Path $toolBinDir "erb.cmd"),
-        (Join-Path $toolBinDir "erb.exe"),
-        (Join-Path $toolBinDir "erb")
+        (Join-Path $toolBinDir "erboard")
     )
     $removedShim = $false
     foreach ($bt in $binTargets) {
@@ -316,7 +309,7 @@ try {
         }
     }
 
-    # 4. User data (~/.erb) cleanup
+    # 4. User data (~/.erboard) cleanup
     if (Test-Path -LiteralPath $erbHome) {
         $item = Get-Item -LiteralPath $erbHome -Force
         $fullPath = [System.IO.Path]::GetFullPath($item.FullName).TrimEnd('\')
@@ -339,7 +332,7 @@ try {
 
         Write-Host ""
         if ($Purge) {
-            Write-InfoMessage "Purging all ERB configuration, credentials, and reports ($expectedPath)..."
+            Write-InfoMessage "Purging all ERBoard configuration, credentials, and reports ($expectedPath)..."
             Remove-Item -LiteralPath $expectedPath -Recurse -Force
             Write-OkMessage "Purged $expectedPath."
             $uninstalledAny = $true
@@ -389,7 +382,7 @@ try {
                         Remove-Item -LiteralPath $expectedPath -Recurse -Force
                         Write-OkMessage "Purged $expectedPath."
                     } else {
-                        Write-InfoMessage "Preserved remaining ERB data in $expectedPath."
+                        Write-InfoMessage "Preserved remaining ERBoard data in $expectedPath."
                     }
                 }
 
@@ -406,11 +399,11 @@ try {
 
     # 5. Idempotent notice if nothing found to uninstall
     if ((-not $uninstalledAny) -and ($null -eq (Get-Command erboard -ErrorAction SilentlyContinue))) {
-        Write-OkMessage "No active global ERB binary found (already uninstalled)."
+        Write-OkMessage "No active global ERBoard binary found (already uninstalled)."
     }
 
     Write-Host ""
-    Write-Host "$($script:ColorBold)$($script:ColorGreen)[OK] Engineering Review Board uninstallation complete.$($script:ColorReset)"
+    Write-Host "$($script:ColorBold)$($script:ColorGreen)[OK] ERBoard (Engineering Review Board) uninstallation complete.$($script:ColorReset)"
     Write-Host ""
     Exit-Script 0
 } catch {
