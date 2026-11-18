@@ -43,9 +43,7 @@ def compute_finding_fingerprint(finding: Any) -> str:
         first_ed = evidence_details[0]
         if hasattr(first_ed, "path") or hasattr(first_ed, "location"):
             primary_path = (
-                getattr(first_ed, "path", None)
-                or getattr(first_ed, "location", None)
-                or ""
+                getattr(first_ed, "path", None) or getattr(first_ed, "location", None) or ""
             ).strip()
         elif isinstance(first_ed, dict):
             primary_path = (first_ed.get("path") or first_ed.get("location") or "").strip()
@@ -277,10 +275,9 @@ def list_available_projects(base_dir: Path | None = None) -> list[dict[str, Any]
         report_files = [
             f for f in item.glob("*_report_*.json") if "_hiring-signals_report_" not in f.name
         ]
-        has_port_manifest = (
-            (item / "hiring-signals_manifest.json").is_file()
-            or (item / "portfolio_manifest.json").is_file()
-        )
+        has_port_manifest = (item / "hiring-signals_manifest.json").is_file() or (
+            item / "portfolio_manifest.json"
+        ).is_file()
         portfolio_files = list(item.glob("*_hiring-signals_report_*.json"))
         if not (has_manifest or report_files or has_port_manifest or portfolio_files):
             continue
@@ -644,10 +641,9 @@ def backfill_reports_contributors(
         actual_repo = repo_path.resolve()
     elif (resolved_project_dir / ".git").exists():
         actual_repo = resolved_project_dir.resolve()
-    elif (
-        (Path.cwd() / ".git").exists()
-        and sanitize_project_name(Path.cwd().name) == resolved_project_dir.name
-    ):
+    elif (Path.cwd() / ".git").exists() and sanitize_project_name(
+        Path.cwd().name
+    ) == resolved_project_dir.name:
         actual_repo = Path.cwd().resolve()
     else:
         for jf in resolved_project_dir.glob("*.json"):
@@ -724,9 +720,7 @@ def backfill_reports_contributors(
             and "lockfiles" in repo_ov
             and isinstance(repo_ov["lockfiles"], list)
         ):
-            deduped_lfs = list(
-                dict.fromkeys([Path(x).name for x in repo_ov["lockfiles"] if x])
-            )
+            deduped_lfs = list(dict.fromkeys([Path(x).name for x in repo_ov["lockfiles"] if x]))
             if deduped_lfs != repo_ov["lockfiles"]:
                 repo_ov["lockfiles"] = deduped_lfs
                 if deduped_lfs:
@@ -849,7 +843,6 @@ def backfill_reports_contributors(
     return backfilled_count
 
 
-
 def refresh_portfolio_dashboard_ui(
     directory: Path,
     project_name: str | None = None,
@@ -924,10 +917,13 @@ def refresh_dashboard_ui(
     has_std = (
         (resolved_dir / "report.html").is_file()
         or (resolved_dir / "manifest.json").is_file()
-        or bool([
-            f for f in resolved_dir.glob("*_report_*.json")
-            if "_hiring-signals_report_" not in f.name
-        ])
+        or bool(
+            [
+                f
+                for f in resolved_dir.glob("*_report_*.json")
+                if "_hiring-signals_report_" not in f.name
+            ]
+        )
     )
     has_port = (
         (resolved_dir / "hiring-signals-report.html").is_file()
@@ -996,10 +992,9 @@ def refresh_all_dashboards_ui(base_dir: Path | None = None) -> list[Path]:
         has_std = (
             (item / "manifest.json").is_file()
             or (item / "report.html").is_file()
-            or bool([
-                f for f in item.glob("*_report_*.json")
-                if "_hiring-signals_report_" not in f.name
-            ])
+            or bool(
+                [f for f in item.glob("*_report_*.json") if "_hiring-signals_report_" not in f.name]
+            )
         )
         has_port = (
             (item / "hiring-signals_manifest.json").is_file()
@@ -1366,9 +1361,7 @@ def persist_hiring_signals_dashboard(
             if report.hiring_signals.context_tokens is not None:
                 report_payload["context_tokens"] = report.hiring_signals.context_tokens
             if report.hiring_signals.total_files_analyzed is not None:
-                report_payload["total_files_analyzed"] = (
-                    report.hiring_signals.total_files_analyzed
-                )
+                report_payload["total_files_analyzed"] = report.hiring_signals.total_files_analyzed
 
         serialized_json = json.dumps(report_payload, indent=2) + "\n"
         json_path.write_text(serialized_json, encoding="utf-8")

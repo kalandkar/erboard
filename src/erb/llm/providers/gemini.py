@@ -55,9 +55,7 @@ def _format_gemini_error(exc: Exception, is_vertex: bool = False) -> str:
         or (
             "400" in err_text
             and (
-                "API KEY" in err_text
-                or "CREDENTIAL" in err_text
-                or "INVALID_ARGUMENT" in err_text
+                "API KEY" in err_text or "CREDENTIAL" in err_text or "INVALID_ARGUMENT" in err_text
             )
         )
     ):

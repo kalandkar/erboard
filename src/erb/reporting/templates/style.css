@@ -3098,6 +3098,28 @@ html.dark .evidence-scope-badge {
   border: 1px solid #334155;
 }
 
+.btn-show-full-file {
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background-color: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+}
+
+.btn-show-full-file:hover {
+  background-color: #334155;
+  color: #f8fafc;
+}
+
+.code-line.bg-amber-500\/15 {
+  background-color: rgba(245, 158, 11, 0.15);
+  border-left: 2px solid #f59e0b;
+}
+
 /* 25-Discipline Coverage Scorecard Grid & Cards */
 #discipline-grid {
   display: grid;
@@ -5652,6 +5674,7 @@ html.dark .pdf-item-sub {
   .collapse-toggle-btn,
   #toggle-all-evidence-btn,
   .evidence-toggle-btn,
+  .btn-show-full-file,
   .findings-toolbar,
   .findings-toolbar-row1,
   .findings-toolbar-row2,

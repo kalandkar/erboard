@@ -239,11 +239,7 @@ class AdaptiveRatePacer:
 
         if "request" in metric_str and quota_val is not None:
             self.discovered_rpm_limit = quota_val
-        elif (
-            "inputtokens" in metric_str
-            or "token" in metric_str
-            or "tpm" in metric_str
-        ):
+        elif "inputtokens" in metric_str or "token" in metric_str or "tpm" in metric_str:
             self.discovered_tpm_limit = quota_val if quota_val is not None else 250_000
         else:
             if quota_val is not None:

@@ -1,6 +1,7 @@
 from enum import StrEnum
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class EvidenceType(StrEnum):
@@ -36,6 +37,25 @@ class EvidenceItem(BaseModel):
     )
 
     reason: str
+
+
+class EvidenceCitation(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    evidence_id: str
+    line_start: int | None = Field(default=None, ge=1)
+    line_end: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _normalize_line_bounds(self) -> Self:
+        if (
+            self.line_start is not None
+            and self.line_end is not None
+            and self.line_start > self.line_end
+        ):
+            object.__setattr__(self, "line_start", self.line_end)
+            object.__setattr__(self, "line_end", self.line_start)
+        return self
 
 
 class ContributorAttribution(BaseModel):

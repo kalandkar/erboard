@@ -407,7 +407,7 @@ def test_ollama_self_healing_retry_on_invalid_json() -> None:
     provider.active_agent = "developer-experience"
 
     resp1 = MagicMock()
-    resp1.choices = [_make_mock_choice('invalid json string from ollama')]
+    resp1.choices = [_make_mock_choice("invalid json string from ollama")]
     resp1.usage = None
 
     resp2 = MagicMock()
@@ -492,6 +492,3 @@ def test_check_ollama_fatal_error_cases() -> None:
     assert is_fatal is True
     assert "✗ Could not connect to Ollama server at http://localhost:11434." in body
     assert "ollama serve" in body
-
-
-

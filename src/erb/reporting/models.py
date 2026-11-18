@@ -8,8 +8,14 @@ from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from erb.core.evidence_coercion import extract_evidence_line_bounds
 from erb.core.findings import FindingCategory, FindingSeverity
-from erb.evidence.models import ContributorAttribution, EvidenceType, ResolvedEvidence
+from erb.evidence.models import (
+    ContributorAttribution,
+    EvidenceCitation,
+    EvidenceType,
+    ResolvedEvidence,
+)
 from erb.evidence.source_roles import SourceRole, classify_source_file
 from erb.llm.models import LLMUsage
 from erb.policy.models import PolicyResult
@@ -21,6 +27,10 @@ from erb.synthesis.models import ReviewTheme, SourceFinding, SynthesizedFinding
 
 ReportFinding = SynthesizedFinding
 ReportEvidenceDetail = ResolvedEvidence
+
+MAX_EVIDENCE_EXCERPT_LINES: int = 40
+MAX_EVIDENCE_EXCERPT_CHARS: int = 3000
+CONTEXT_PADDING_LINES: int = 2
 
 
 CATEGORY_PREFIXES: dict[str, str] = {
@@ -495,9 +505,9 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
     filtered_reports: list[AgentExecutionReport] = []
     for name in ordered_names:
         entry = reports_by_name[name]
-        if (
-            entry.name in ("hiring-signals", "portfolio-hiring")
-            and entry.status in ("skipped", "not_executed")
+        if entry.name in ("hiring-signals", "portfolio-hiring") and entry.status in (
+            "skipped",
+            "not_executed",
         ):
             continue
         filtered_reports.append(entry)
@@ -1128,10 +1138,7 @@ class FinalReviewReport(BaseModel):
         for finding in findings:
             details, combined_ev = resolve_evidence_for_finding(finding, state, resolver=resolver)
             f_contribs = (
-                [
-                    ContributorAttribution(**c)
-                    for c in resolver.aggregate_for_evidence_list(details)
-                ]
+                [ContributorAttribution(**c) for c in resolver.aggregate_for_evidence_list(details)]
                 if resolver is not None
                 else []
             )
@@ -1483,9 +1490,7 @@ class FinalReviewReport(BaseModel):
             meta.get("incomplete_review") or failed_agent_names or synthesis_fallback
         )
         checkpoint_retained = bool(meta.get("checkpoint_retained", False))
-        recovery_command = (
-            str(meta["recovery_command"]) if meta.get("recovery_command") else None
-        )
+        recovery_command = str(meta["recovery_command"]) if meta.get("recovery_command") else None
 
         repo_overview = (
             extract_repository_overview(state.repository)
@@ -1520,6 +1525,83 @@ class FinalReviewReport(BaseModel):
 ReviewReport = FinalReviewReport
 
 
+def extract_keyword_anchors(finding: Any) -> list[str]:
+    """Extract distinctive identifiers, config keys, job names, or uppercase tokens."""
+    title = str(getattr(finding, "title", "") or "")
+    summary = str(getattr(finding, "summary", "") or getattr(finding, "description", "") or "")
+    text = f"{title} {summary}"
+
+    anchors: list[str] = []
+
+    # 1. Backticked tokens: `foo_bar`
+    backticked = re.findall(r"`([^`]+)`", text)
+    for b in backticked:
+        cleaned = b.strip()
+        if len(cleaned) >= 3 and cleaned not in anchors:
+            anchors.append(cleaned)
+
+    # 2. Specific compound tokens (e.g. windows-install, continue-on-error)
+    special_tokens = re.findall(r"\b[a-zA-Z0-9_]+(?:[-/.][a-zA-Z0-9_:]+)+\b", text)
+    for s in special_tokens:
+        if len(s) >= 4 and s not in anchors:
+            anchors.append(s)
+
+    # 3. Uppercase / screaming snake tokens: ERB_OPENROUTER_ZDR
+    upper_tokens = re.findall(r"\b[A-Z][A-Z0-9_]{2,}\b", text)
+    stop_upper = {
+        "THE",
+        "AND",
+        "FOR",
+        "NOT",
+        "YES",
+        "NONE",
+        "TRUE",
+        "FALSE",
+        "NULL",
+        "WARN",
+        "INFO",
+        "CRITICAL",
+        "HIGH",
+        "MEDIUM",
+        "LOW",
+        "LINE",
+        "FILE",
+    }
+    for u in upper_tokens:
+        if u not in stop_upper and len(u) >= 4 and u not in anchors:
+            anchors.append(u)
+
+    # 4. Quoted tokens: "foo" or 'foo'
+    quoted = re.findall(r'["\']([^"\']{3,40})["\']', text)
+    for q in quoted:
+        cleaned = q.strip()
+        if cleaned not in anchors and not any(c in cleaned for c in "\n\r\t"):
+            anchors.append(cleaned)
+
+    # 5. Distinctive identifiers (camelCase or snake_case >= 4 chars)
+    identifiers = re.findall(r"\b[a-zA-Z][a-zA-Z0-9_]{3,}\b", text)
+    stop_words = {
+        "should",
+        "ensure",
+        "review",
+        "remediate",
+        "finding",
+        "because",
+        "default",
+        "without",
+        "against",
+        "across",
+        "missing",
+        "failed",
+    }
+    for ident in identifiers:
+        if ident.lower() not in stop_words and ident not in anchors:
+            if "_" in ident or any(c.isupper() for c in ident[1:]):
+                anchors.append(ident)
+
+    return anchors
+
+
 def resolve_evidence_for_finding(
     finding: Any,
     state: ReviewState,
@@ -1527,11 +1609,38 @@ def resolve_evidence_for_finding(
 ) -> tuple[list[ResolvedEvidence], list[str]]:
     """Resolve opaque evidence IDs into file paths, line ranges, roles, and excerpts."""
     resolved_details: list[ResolvedEvidence] = []
-    resolved_locations: list[str] = []
+    seen_detail_keys: set[tuple[str, int | None, int | None, str]] = set()
 
-    evidence_ids = getattr(finding, "evidence_ids", []) or []
+    # Gather citations: from evidence_citations or evidence_ids
+    raw_citations = list(getattr(finding, "evidence_citations", []) or [])
+    evidence_ids = list(getattr(finding, "evidence_ids", []) or [])
 
-    for ev_id in evidence_ids:
+    citations: list[EvidenceCitation] = []
+    for c in raw_citations:
+        if isinstance(c, EvidenceCitation):
+            citations.append(c)
+        elif isinstance(c, dict) and "evidence_id" in c:
+            citations.append(EvidenceCitation(**c))
+
+    covered_ids = {c.evidence_id for c in citations}
+    for eid in evidence_ids:
+        if eid not in covered_ids:
+            citations.append(EvidenceCitation(evidence_id=eid))
+            covered_ids.add(eid)
+
+    # If no citations or evidence_ids, check finding.evidence as fallback
+    if not citations and getattr(finding, "evidence", None):
+        for e in finding.evidence:
+            e_str = str(e).strip()
+            l_start, l_end = extract_evidence_line_bounds(e_str)
+            citations.append(
+                EvidenceCitation(evidence_id=e_str, line_start=l_start, line_end=l_end)
+            )
+
+    keyword_anchors = extract_keyword_anchors(finding)
+
+    for cit in citations:
+        ev_id = cit.evidence_id
         item = state.get_evidence_item(ev_id) if hasattr(state, "get_evidence_item") else None
         if item is None and hasattr(state, "evidence_catalog"):
             item = state.evidence_catalog.get(ev_id)
@@ -1541,24 +1650,6 @@ def resolve_evidence_for_finding(
         if item is None:
             # Backward Compatibility Guard: unregistered ID in synthetic fixtures
             continue
-
-        # Format human-readable location string:
-        # If path and line_start and line_end exist: f"{path}:{line_start}-{line_end}"
-        # (or f"{path}:{line_start}" if line_start == line_end).
-        # If only path exists: f"{path}".
-        # If no path exists: fall back to its title/kind or evidence_id.
-        if item.path:
-            if item.line_start is not None and item.line_end is not None:
-                if item.line_start == item.line_end:
-                    loc = f"{item.path}:{item.line_start}"
-                else:
-                    loc = f"{item.path}:{item.line_start}-{item.line_end}"
-            elif item.line_start is not None:
-                loc = f"{item.path}:{item.line_start}"
-            else:
-                loc = str(item.path)
-        else:
-            loc = getattr(item, "title", None) or getattr(item, "kind", None) or item.evidence_id
 
         # Role (from source_role / kind / evidence_type)
         role: str | None = None
@@ -1580,31 +1671,203 @@ def resolve_evidence_for_finding(
         elif hasattr(item, "kind") and item.kind:
             role = str(item.kind)
 
-        contribs: list[ContributorAttribution] = []
+        # Slicing logic
+        if item.content is None:
+            slice_start = cit.line_start or item.line_start
+            slice_end = cit.line_end or item.line_end
+            if item.path:
+                if slice_start is not None and slice_end is not None:
+                    loc = (
+                        f"{item.path}:{slice_start}"
+                        if slice_start == slice_end
+                        else f"{item.path}:{slice_start}-{slice_end}"
+                    )
+                elif slice_start is not None:
+                    loc = f"{item.path}:{slice_start}"
+                else:
+                    loc = str(item.path)
+            else:
+                loc = (
+                    getattr(item, "title", None) or getattr(item, "kind", None) or item.evidence_id
+                )
+
+            contribs: list[ContributorAttribution] = []
+            if resolver is not None and item.path:
+                raw_c = resolver.resolve_for_location(item.path, slice_start, slice_end)
+                contribs = [ContributorAttribution(**c) for c in raw_c]
+
+            detail_key = (item.evidence_id, slice_start, slice_end, loc)
+            if detail_key not in seen_detail_keys:
+                seen_detail_keys.add(detail_key)
+                resolved_details.append(
+                    ResolvedEvidence(
+                        evidence_id=item.evidence_id,
+                        path=item.path if item.path else None,
+                        line_start=slice_start,
+                        line_end=slice_end,
+                        location=loc,
+                        role=role,
+                        excerpt=None,
+                        is_excerpt=item.is_excerpt,
+                        contributors=contribs,
+                    )
+                )
+            continue
+
+        all_lines = item.content.splitlines()
+        total_lines = len(all_lines)
+        item_base_start = item.line_start or 1
+        max_file_line = item_base_start + total_lines - 1 if total_lines > 0 else item_base_start
+
+        # Determine effective line bounds
+        has_explicit_citation_lines = cit.line_start is not None or cit.line_end is not None
+        effective_start = cit.line_start if cit.line_start is not None else item.line_start
+        effective_end = cit.line_end if cit.line_end is not None else item.line_end
+
+        # Check if full-file/unscoped citation on a large file
+        is_blind_full_file = total_lines > MAX_EVIDENCE_EXCERPT_LINES and (
+            effective_start is None
+            or (
+                effective_start <= item_base_start
+                and (effective_end is None or effective_end >= max_file_line)
+            )
+        )
+
+        if not is_blind_full_file and has_explicit_citation_lines:
+            # 1. Exact line-range slicing
+            req_start = cit.line_start or cit.line_end or item_base_start
+            req_end = cit.line_end or cit.line_start or req_start
+            if req_start > req_end:
+                req_start, req_end = req_end, req_start
+
+            padded_start = req_start - CONTEXT_PADDING_LINES
+            padded_end = req_end + CONTEXT_PADDING_LINES
+
+            slice_start = max(item_base_start, min(padded_start, max_file_line))
+            slice_end = max(slice_start, min(padded_end, max_file_line))
+
+            if (slice_end - slice_start + 1) > MAX_EVIDENCE_EXCERPT_LINES:
+                slice_end = slice_start + MAX_EVIDENCE_EXCERPT_LINES - 1
+
+            idx_start = slice_start - item_base_start
+            idx_end = slice_end - item_base_start + 1
+            sliced_lines = all_lines[idx_start:idx_end]
+            excerpt = "\n".join(sliced_lines)
+            if len(excerpt) > MAX_EVIDENCE_EXCERPT_CHARS:
+                excerpt = excerpt[:MAX_EVIDENCE_EXCERPT_CHARS]
+
+            is_excerpt = (
+                slice_start > 1
+                or slice_end < (item_base_start + total_lines - 1)
+                or item.is_excerpt
+            )
+            loc = (
+                f"{item.path}:{slice_start}"
+                if slice_start == slice_end
+                else f"{item.path}:{slice_start}-{slice_end}"
+            )
+        elif total_lines <= MAX_EVIDENCE_EXCERPT_LINES:
+            # Fits within MAX_EVIDENCE_EXCERPT_LINES and no explicit citation line bounds
+            if item.line_start is not None or item.line_end is not None:
+                slice_start = item.line_start or item_base_start
+                slice_end = item.line_end or max_file_line
+                sliced_lines = all_lines
+                excerpt = "\n".join(sliced_lines)
+                is_excerpt = (
+                    slice_start > 1
+                    or slice_end < (item_base_start + total_lines - 1)
+                    or item.is_excerpt
+                )
+                loc = (
+                    f"{item.path}:{slice_start}"
+                    if slice_start == slice_end
+                    else f"{item.path}:{slice_start}-{slice_end}"
+                )
+            else:
+                slice_start = None
+                slice_end = None
+                excerpt = item.content
+                is_excerpt = item.is_excerpt
+                loc = str(item.path)
+        else:
+            # 2. Hardcoded fallback guard for un-scoped or full-file citations on large files
+            # Step A: Keyword-anchor window
+            match_idx: int | None = None
+            for anchor in keyword_anchors:
+                for idx, line in enumerate(all_lines):
+                    if anchor in line or (len(anchor) >= 4 and anchor.lower() in line.lower()):
+                        match_idx = idx
+                        break
+                if match_idx is not None:
+                    break
+
+            if match_idx is not None:
+                window_start_idx = max(0, match_idx - 8)
+                window_end_idx = min(total_lines - 1, match_idx + 24)
+                if (window_end_idx - window_start_idx + 1) > MAX_EVIDENCE_EXCERPT_LINES:
+                    window_end_idx = window_start_idx + MAX_EVIDENCE_EXCERPT_LINES - 1
+            else:
+                # Step B: Bounded head cap
+                lock_exts = (
+                    ".lock",
+                    "lock",
+                    "package-lock.json",
+                    "poetry.lock",
+                    "pnpm-lock.yaml",
+                    "uv.lock",
+                )
+                is_dep = (
+                    role in ("dependency", "lockfile")
+                    or (
+                        item.path
+                        and (
+                            item.path.endswith(lock_exts) or "lock" in Path(item.path).name.lower()
+                        )
+                    )
+                    or getattr(item, "evidence_type", None) == EvidenceType.DEPENDENCY
+                )
+                head_cap = 25 if is_dep else MAX_EVIDENCE_EXCERPT_LINES
+                window_start_idx = 0
+                window_end_idx = min(total_lines, head_cap) - 1
+
+            slice_start = item_base_start + window_start_idx
+            slice_end = item_base_start + window_end_idx
+            sliced_lines = all_lines[window_start_idx : window_end_idx + 1]
+            excerpt = "\n".join(sliced_lines)
+            if len(excerpt) > MAX_EVIDENCE_EXCERPT_CHARS:
+                excerpt = excerpt[:MAX_EVIDENCE_EXCERPT_CHARS]
+            is_excerpt = True
+            loc = (
+                f"{item.path}:{slice_start}"
+                if slice_start == slice_end
+                else f"{item.path}:{slice_start}-{slice_end}"
+            )
+
+        contribs = []
         if resolver is not None and item.path:
-            raw_c = resolver.resolve_for_location(item.path, item.line_start, item.line_end)
+            raw_c = resolver.resolve_for_location(item.path, slice_start, slice_end)
             contribs = [ContributorAttribution(**c) for c in raw_c]
 
-        detail = ResolvedEvidence(
-            evidence_id=item.evidence_id,
-            path=item.path if item.path else None,
-            line_start=item.line_start,
-            line_end=item.line_end,
-            location=loc,
-            role=role,
-            excerpt=item.content,
-            is_excerpt=item.is_excerpt,
-            contributors=contribs,
-        )
-        resolved_details.append(detail)
-        if loc not in resolved_locations:
-            resolved_locations.append(loc)
+        detail_key = (item.evidence_id, slice_start, slice_end, loc)
+        if detail_key not in seen_detail_keys:
+            seen_detail_keys.add(detail_key)
+            resolved_details.append(
+                ResolvedEvidence(
+                    evidence_id=item.evidence_id,
+                    path=item.path if item.path else None,
+                    line_start=slice_start,
+                    line_end=slice_end,
+                    location=loc,
+                    role=role,
+                    excerpt=excerpt,
+                    is_excerpt=is_excerpt,
+                    contributors=contribs,
+                )
+            )
 
-    # Combine existing explicit entries in finding.evidence with resolved locations
-    existing_evidence = list(getattr(finding, "evidence", []) or [])
-    combined_evidence: list[str] = list(existing_evidence)
-    for loc in resolved_locations:
-        if loc not in combined_evidence:
-            combined_evidence.append(loc)
+    if resolved_details:
+        combined_evidence = list(dict.fromkeys(d.location for d in resolved_details))
+    else:
+        combined_evidence = list(dict.fromkeys(getattr(finding, "evidence", []) or []))
 
     return resolved_details, combined_evidence

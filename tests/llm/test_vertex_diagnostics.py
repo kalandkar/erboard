@@ -470,13 +470,7 @@ def test_vertex_diagnostics_never_claim_ollama_or_openrouter_errors() -> None:
     assert explain_vertex_error("Ollama request failed: 404 model not found") is None
     assert explain_vertex_error("OpenRouter request failed: 401 unauthorized") is None
     assert (
-        is_non_retryable_auth_error(
-            Exception("Ollama request failed: 404 model not found")
-        )
+        is_non_retryable_auth_error(Exception("Ollama request failed: 404 model not found"))
         is False
     )
-    assert (
-        is_non_retryable_auth_error(Exception("OpenRouter 401 unauthorized"))
-        is False
-    )
-
+    assert is_non_retryable_auth_error(Exception("OpenRouter 401 unauthorized")) is False

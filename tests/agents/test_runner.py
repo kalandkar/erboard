@@ -646,9 +646,7 @@ def test_runner_recovery_pass_heals_transient_503_specialist_before_synthesis(
         def run(self, context: AgentContext) -> AgentResult:
             self.call_count += 1
             if self.call_count == 1:
-                raise LLMProviderError(
-                    "Gemini request failed: 503 UNAVAILABLE. High demand."
-                )
+                raise LLMProviderError("Gemini request failed: 503 UNAVAILABLE. High demand.")
             return AgentResult(
                 agent_name=self.name,
                 summary="Recovered cleanly",
@@ -681,8 +679,7 @@ def test_runner_recovery_pass_heals_transient_503_specialist_before_synthesis(
 
     assert transient.call_count == 2
     assert any(
-        isinstance(ev, AgentRecoveryStarted) and ev.agent_names == ("scalability",)
-        for ev in events
+        isinstance(ev, AgentRecoveryStarted) and ev.agent_names == ("scalability",) for ev in events
     )
     completed_ev = next(ev for ev in events if isinstance(ev, ReviewCompleted))
     assert completed_ev.successful_agents == 3
@@ -927,9 +924,7 @@ def test_runner_ollama_cloud_model_404_renders_signin_guidance(
             return True
 
         def run(self, context: AgentContext) -> AgentResult:
-            raise Exception(
-                "Ollama request failed: 404 model 'nemotron-3-super:cloud' not found"
-            )
+            raise Exception("Ollama request failed: 404 model 'nemotron-3-super:cloud' not found")
 
     runner = AgentRunner(
         agents=[FailingOllamaCloudAgent()],
@@ -982,6 +977,3 @@ def test_runner_vertex_404_still_triggers_vertex_panel(
     err = captured.err
     assert "Vertex AI Request Error" in err
     assert "--vertex-location" in err
-
-
-

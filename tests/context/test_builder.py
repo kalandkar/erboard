@@ -301,3 +301,48 @@ def test_format_for_llm_includes_application_context() -> None:
 
     assert "REPOSITORY APPLICATION CONTEXT" in formatted
     assert "CLI TOOLING" in formatted
+
+
+def test_format_for_llm_prefixes_line_numbers_and_line_citation_rule() -> None:
+    from erb.context.models import ReviewContext
+    from erb.evidence.models import EvidenceItem, EvidenceType
+
+    item = EvidenceItem(
+        evidence_id="ev-68f3b408be484263",
+        path=".github/workflows/tests.yml",
+        evidence_type=EvidenceType.CI,
+        content="name: Test\non:\n  push:\n    branches: [main]",
+        line_start=1,
+        line_end=4,
+        is_excerpt=False,
+        relevance=1.0,
+        reason="CI workflow",
+    )
+    context = ReviewContext(
+        repository_name="test-repo",
+        repository_path="/tmp/test-repo",
+        instructions="Review CI configuration.",
+        evidence="",
+        evidence_items=[item],
+    )
+    builder = ReviewContextBuilder()
+    formatted = builder.format_for_llm(context)
+
+    # 1-based numbered lines
+    assert "   1 | name: Test" in formatted
+    assert "   2 | on:" in formatted
+    assert "   3 |   push:" in formatted
+    assert "   4 |     branches: [main]" in formatted
+
+    # Header with line bounds
+    assert "Evidence ID: ev-68f3b408be484263" in formatted
+    assert "Path: .github/workflows/tests.yml" in formatted
+    assert "Lines: 1-4" in formatted
+
+    # Line citation rule
+    assert "LINE CITATION RULE (MANDATORY)" in formatted
+    rule_snippet = (
+        'populate "evidence_citations" with '
+        '{"evidence_id": "<ev-...>", "line_start": <int>, "line_end": <int>}'
+    )
+    assert rule_snippet in formatted

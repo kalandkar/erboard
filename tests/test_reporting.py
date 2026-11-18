@@ -2025,12 +2025,12 @@ def test_git_contributor_attribution_and_bot_filtering(tmp_path: Path) -> None:
         def __init__(self, contributors: list[ContributorAttribution]) -> None:
             self.contributors = contributors
 
-    mock_ev1 = MockEvidence([
-        ContributorAttribution(name="Alice Smith", ownership_percentage=100.0, lines_owned=10)
-    ])
-    mock_ev2 = MockEvidence([
-        ContributorAttribution(name="Bob Hacker", ownership_percentage=100.0, lines_owned=30)
-    ])
+    mock_ev1 = MockEvidence(
+        [ContributorAttribution(name="Alice Smith", ownership_percentage=100.0, lines_owned=10)]
+    )
+    mock_ev2 = MockEvidence(
+        [ContributorAttribution(name="Bob Hacker", ownership_percentage=100.0, lines_owned=30)]
+    )
     agg = resolver.aggregate_for_evidence_list([mock_ev1, mock_ev2])
     assert len(agg) == 2
     assert agg[0]["name"] == "Bob Hacker"
@@ -2038,3 +2038,164 @@ def test_git_contributor_attribution_and_bot_filtering(tmp_path: Path) -> None:
     assert agg[1]["name"] == "Alice Smith"
     assert agg[1]["ownership_percentage"] == 25.0
 
+
+def test_resolve_evidence_exact_line_range_slicing() -> None:
+    from erb.evidence.models import EvidenceCitation, EvidenceItem, EvidenceType
+    from erb.reporting.models import resolve_evidence_for_finding
+    from erb.review.state import ReviewState
+
+    content_lines = [f"line {i} code" for i in range(1, 101)]
+    item = EvidenceItem(
+        evidence_id="ev-0000000000000100",
+        path="src/service.py",
+        evidence_type=EvidenceType.SOURCE,
+        content="\n".join(content_lines),
+        line_start=1,
+        line_end=100,
+        is_excerpt=False,
+        relevance=1.0,
+        reason="Test file",
+    )
+    state = ReviewState()
+    state.register_evidence_items([item])
+
+    finding = SynthesizedFinding(
+        title="Issue at line 30-35",
+        summary="Defect occurs in lines 30 to 35",
+        finding_ids=["rel:1"],
+        evidence_ids=[item.evidence_id],
+        evidence_citations=[
+            EvidenceCitation(evidence_id=item.evidence_id, line_start=30, line_end=35)
+        ],
+    )
+
+    details, locations = resolve_evidence_for_finding(finding, state)
+    assert len(details) == 1
+    d = details[0]
+    # Slices with padding (2 lines before and after): 28 to 37
+    assert d.line_start == 28
+    assert d.line_end == 37
+    assert d.location == "src/service.py:28-37"
+    assert d.is_excerpt is True
+    assert d.excerpt == "\n".join(content_lines[27:37])
+    assert locations == ["src/service.py:28-37"]
+
+
+def test_resolve_evidence_fallback_large_file_keyword_anchor() -> None:
+    from erb.evidence.models import EvidenceItem, EvidenceType
+    from erb.reporting.models import MAX_EVIDENCE_EXCERPT_LINES, resolve_evidence_for_finding
+    from erb.review.state import ReviewState
+
+    content_lines = [f"dummy line {i}" for i in range(1, 501)]
+    content_lines[249] = "ERB_OPENROUTER_ZDR = 'secret_key_value'"
+    item = EvidenceItem(
+        evidence_id="ev-0000000000000500",
+        path="config/settings.py",
+        evidence_type=EvidenceType.CONFIGURATION,
+        content="\n".join(content_lines),
+        line_start=1,
+        line_end=500,
+        is_excerpt=False,
+        relevance=1.0,
+        reason="Large config file",
+    )
+    state = ReviewState()
+    state.register_evidence_items([item])
+
+    # Agent cites un-scoped full file (1-500)
+    finding = SynthesizedFinding(
+        title="Leaked token `ERB_OPENROUTER_ZDR` in settings",
+        summary="Config exposes `ERB_OPENROUTER_ZDR` in plaintext.",
+        finding_ids=["sec:1"],
+        evidence_ids=[item.evidence_id],
+    )
+
+    details, locations = resolve_evidence_for_finding(finding, state)
+    assert len(details) == 1
+    d = details[0]
+    # Centered around line 250, capped at MAX_EVIDENCE_EXCERPT_LINES
+    assert d.is_excerpt is True
+    excerpt_lines = d.excerpt.splitlines()
+    assert len(excerpt_lines) <= MAX_EVIDENCE_EXCERPT_LINES
+    assert "ERB_OPENROUTER_ZDR = 'secret_key_value'" in d.excerpt
+    assert d.line_start <= 250 <= d.line_end
+    assert d.location == f"config/settings.py:{d.line_start}-{d.line_end}"
+    assert locations == [f"config/settings.py:{d.line_start}-{d.line_end}"]
+
+
+def test_resolve_evidence_fallback_large_file_head_cap_lockfile() -> None:
+    from erb.evidence.models import EvidenceItem, EvidenceType
+    from erb.reporting.models import resolve_evidence_for_finding
+    from erb.review.state import ReviewState
+
+    content_lines = [f"package-{i}@1.0.0:\n  version '1.0.0'" for i in range(1, 501)]
+    item = EvidenceItem(
+        evidence_id="ev-0000000000000800",
+        path="yarn.lock",
+        evidence_type=EvidenceType.DEPENDENCY,
+        content="\n".join(content_lines),
+        line_start=1,
+        line_end=len(content_lines),
+        is_excerpt=False,
+        relevance=0.8,
+        reason="Lockfile",
+    )
+    state = ReviewState()
+    state.register_evidence_items([item])
+
+    finding = SynthesizedFinding(
+        title="Unpinned transitive dependency",
+        summary="A transitive dependency is missing hash verification.",
+        finding_ids=["dep:1"],
+        evidence_ids=[item.evidence_id],
+    )
+
+    details, locations = resolve_evidence_for_finding(finding, state)
+    assert len(details) == 1
+    d = details[0]
+    # Dependency lockfile head cap is 25 lines
+    excerpt_lines = d.excerpt.splitlines()
+    assert len(excerpt_lines) == 25
+    assert d.line_start == 1
+    assert d.line_end == 25
+    assert d.is_excerpt is True
+    assert d.location == "yarn.lock:1-25"
+    assert locations == ["yarn.lock:1-25"]
+
+
+def test_resolve_evidence_multiple_ranges_same_file() -> None:
+    from erb.evidence.models import EvidenceCitation, EvidenceItem, EvidenceType
+    from erb.reporting.models import resolve_evidence_for_finding
+    from erb.review.state import ReviewState
+
+    content_lines = [f"line {i}" for i in range(1, 1001)]
+    item = EvidenceItem(
+        evidence_id="ev-0000000000001000",
+        path="README.md",
+        evidence_type=EvidenceType.DOCUMENTATION,
+        content="\n".join(content_lines),
+        line_start=1,
+        line_end=1000,
+        is_excerpt=False,
+        relevance=0.7,
+        reason="Documentation",
+    )
+    state = ReviewState()
+    state.register_evidence_items([item])
+
+    finding = SynthesizedFinding(
+        title="Broken links in documentation",
+        summary="Multiple sections have dead hyperlinks.",
+        finding_ids=["doc:1"],
+        evidence_ids=[item.evidence_id],
+        evidence_citations=[
+            EvidenceCitation(evidence_id=item.evidence_id, line_start=382, line_end=395),
+            EvidenceCitation(evidence_id=item.evidence_id, line_start=835, line_end=848),
+        ],
+    )
+
+    details, locations = resolve_evidence_for_finding(finding, state)
+    assert len(details) == 2
+    assert details[0].location == "README.md:380-397"
+    assert details[1].location == "README.md:833-850"
+    assert locations == ["README.md:380-397", "README.md:833-850"]

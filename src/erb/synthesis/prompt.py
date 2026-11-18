@@ -68,6 +68,10 @@ Never invent source finding IDs or evidence IDs.
 
 Every synthesized finding must remain traceable to the original findings.
 
+Preserve and merge the exact "evidence_citations"
+({"evidence_id": "...", "line_start": ..., "line_end": ...}) from source findings
+and never widen a targeted line range back to 1-EOF.
+
 Do not invent:
 
 - file paths
@@ -203,6 +207,9 @@ Evidence rules:
 
 - Every final finding must be traceable to one or more supplied findings.
 - Preserve original evidence references.
+- Preserve and merge exact "evidence_citations"
+  ({"evidence_id": "...", "line_start": ..., "line_end": ...}) from source findings.
+  Never widen a targeted line range back to 1-EOF.
 - Never fabricate evidence.
 - Never fabricate source files or line ranges.
 - Never claim to have inspected repository code that was not supplied to you.

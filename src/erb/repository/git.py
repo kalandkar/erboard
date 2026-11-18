@@ -365,11 +365,7 @@ def collect_repository_contributors(
     total_commits = sum(s["commits_count"] for s in stats_by_contributor.values())
     result: list[dict[str, Any]] = []
     for entry in stats_by_contributor.values():
-        pct = (
-            round((entry["commits_count"] / total_commits) * 100, 1)
-            if total_commits > 0
-            else 0.0
-        )
+        pct = round((entry["commits_count"] / total_commits) * 100, 1) if total_commits > 0 else 0.0
         result.append(
             {
                 "name": entry["name"],
@@ -480,9 +476,7 @@ class GitContributorResolver:
         if parsed_lines:
             if line_start is not None and line_end is not None:
                 l_min, l_max = min(line_start, line_end), max(line_start, line_end)
-                target_lines = [
-                    item for item in parsed_lines if l_min <= item["line_num"] <= l_max
-                ]
+                target_lines = [item for item in parsed_lines if l_min <= item["line_num"] <= l_max]
             elif line_start is not None:
                 target_lines = [item for item in parsed_lines if item["line_num"] == line_start]
             else:
@@ -493,9 +487,7 @@ class GitContributorResolver:
 
             contrib_map: dict[tuple[str, str], dict[str, Any]] = {}
             for line_entry in target_lines:
-                canonical = self._registry.get_canonical(
-                    line_entry["author"], line_entry["email"]
-                )
+                canonical = self._registry.get_canonical(line_entry["author"], line_entry["email"])
                 if canonical is None:
                     continue
                 c_name, c_email = canonical
@@ -522,9 +514,7 @@ class GitContributorResolver:
                 for item in contrib_map.values():
                     pct = round((item["lines_owned"] / total_lines) * 100, 1)
                     latest_date = (
-                        datetime.fromtimestamp(item["latest_time"], tz=UTC).strftime(
-                            "%Y-%m-%d"
-                        )
+                        datetime.fromtimestamp(item["latest_time"], tz=UTC).strftime("%Y-%m-%d")
                         if item["latest_time"]
                         else None
                     )
@@ -651,9 +641,7 @@ class GitContributorResolver:
             if not contribs:
                 continue
             for c in contribs:
-                c_name = getattr(c, "name", None) or (
-                    c.get("name") if isinstance(c, dict) else ""
-                )
+                c_name = getattr(c, "name", None) or (c.get("name") if isinstance(c, dict) else "")
                 c_email = getattr(c, "email", None) or (
                     c.get("email") if isinstance(c, dict) else ""
                 )

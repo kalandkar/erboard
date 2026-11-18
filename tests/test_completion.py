@@ -443,9 +443,7 @@ def test_complete_vertex_location_relevance_and_ascii() -> None:
 
 def test_resolve_cli_completions_vertex_location_flag() -> None:
     """Verifies typing '--vertex-location ' suggests location slugs with global first."""
-    completions = resolve_cli_completions(
-        ["erb", "review", ".", "--vertex-location"], 4, ""
-    )
+    completions = resolve_cli_completions(["erb", "review", ".", "--vertex-location"], 4, "")
     assert len(completions) == 23
     assert completions[0][0] == "global"
     assert completions[1][0] == "us-central1"
@@ -876,10 +874,12 @@ def test_ollama_completion_two_groups_and_fast_check(
         def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
             pass
 
-    mock_urlopen = MagicMock(side_effect=lambda req, timeout=0.3: (
-        recorded_timeouts.append(timeout),
-        FakeResponse(),
-    )[1])
+    mock_urlopen = MagicMock(
+        side_effect=lambda req, timeout=0.3: (
+            recorded_timeouts.append(timeout),
+            FakeResponse(),
+        )[1]
+    )
     monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
 
     mock_ctx = MagicMock()
@@ -913,9 +913,7 @@ def test_ollama_completion_two_groups_and_fast_check(
     assert "[Ollama Cloud]" in descs["custom-cloud:cloud"]
 
 
-def test_smart_ollama_cloud_recognition(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_smart_ollama_cloud_recognition(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verifies smart Ollama Cloud model recognition."""
     from erb.cli import _is_ollama_cloud_model
 

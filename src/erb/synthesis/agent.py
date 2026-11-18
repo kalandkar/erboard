@@ -11,6 +11,7 @@ from erb.llm.service import LLMService
 from erb.synthesis.deduplication import (
     SEVERITY_ORDER,
     deduplicate_findings,
+    merge_evidence_citations,
     synthesize_deterministically,
 )
 from erb.synthesis.models import ReviewSynthesis, SourceFinding, SynthesizedFinding
@@ -226,6 +227,20 @@ class ReviewSynthesisAgent:
                 confidence = max_confidence
             confidence = max(0.0, min(1.0, float(confidence)))
 
+            source_cits = [
+                c
+                for fid in sorted_ids
+                if fid in source_map
+                for c in getattr(source_map[fid], "evidence_citations", [])
+                if c.evidence_id in allowed_evidence
+            ]
+            finding_cits = [
+                c
+                for c in getattr(finding, "evidence_citations", [])
+                if c.evidence_id in allowed_evidence
+            ]
+            merged_citations = merge_evidence_citations(finding_cits or source_cits)
+
             clean_findings.append(
                 SynthesizedFinding(
                     finding_ids=sorted_ids,
@@ -237,6 +252,7 @@ class ReviewSynthesisAgent:
                     severity=highest_severity,
                     confidence=confidence,
                     evidence_ids=valid_evidence,
+                    evidence_citations=merged_citations,
                 ),
             )
 
@@ -255,6 +271,7 @@ class ReviewSynthesisAgent:
                     severity=sf.severity,
                     confidence=sf.confidence,
                     evidence_ids=list(sf.evidence_ids),
+                    evidence_citations=list(getattr(sf, "evidence_citations", []) or []),
                 ),
             )
 

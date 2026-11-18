@@ -2236,7 +2236,12 @@
       finding.evidence_details.forEach(ed => {
         if (ed.excerpt && ed.excerpt.trim()) {
           const loc = ed.location || ed.path || "";
-          excerpts.push(`File: ${loc}\n\`\`\`\n${ed.excerpt.trim()}\n\`\`\``);
+          const startLine = ed.line_start || 1;
+          const numberedLines = ed.excerpt.split("\n").map((line, idx) => {
+            const lineNum = startLine + idx;
+            return `${String(lineNum).padStart(4, " ")} | ${line}`;
+          }).join("\n");
+          excerpts.push(`File: ${loc}\n\`\`\`\n${numberedLines}\n\`\`\``);
         }
       });
     }
@@ -3310,23 +3315,35 @@
             }
           }
 
+          let scopeBadgeText = "Full File";
+          if (ed.is_excerpt) {
+            if (ed.line_start !== null && ed.line_start !== undefined && ed.line_end !== null && ed.line_end !== undefined) {
+              scopeBadgeText = `Lines ${ed.line_start}–${ed.line_end}`;
+            } else {
+              scopeBadgeText = "Excerpt";
+            }
+          }
+
           summaryEl.innerHTML = `
             <span class="inline-flex items-center gap-1.5">
               <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg>
               <span>View Code Evidence ${rangeLabel}</span>
             </span>
-            <span class="evidence-scope-badge">${ed.is_excerpt ? "Excerpt" : "Full File"}</span>
+            <span class="evidence-scope-badge">${escapeHtml(scopeBadgeText)}</span>
           `;
           detailsEl.appendChild(summaryEl);
 
           // Excerpt Header Bar
           const headerBar = document.createElement("div");
           headerBar.className = "evidence-code-header px-3 py-1.5 border-t border-b border-slate-800 bg-slate-900 text-[11px] font-mono text-slate-400 flex items-center justify-between flex-wrap gap-2";
-          headerBar.innerHTML = `
-            <span class="text-slate-200 font-semibold">${escapeHtml(ed.location || ed.path || "")}</span>
-            <span>${escapeHtml(ed.evidence_id)}</span>
-          `;
-          detailsEl.appendChild(headerBar);
+
+          const locSpan = document.createElement("span");
+          locSpan.className = "text-slate-200 font-semibold";
+          locSpan.textContent = ed.location || ed.path || "";
+          headerBar.appendChild(locSpan);
+
+          const headerRight = document.createElement("div");
+          headerRight.className = "flex items-center gap-2";
 
           // Line numbered code block
           const codeBlock = document.createElement("div");
@@ -3340,6 +3357,83 @@
           }).join("");
 
           codeBlock.innerHTML = renderedLines;
+
+          // On-demand "Show Full File" button
+          if (ed.is_excerpt && ed.path) {
+            const fullFileBtn = document.createElement("button");
+            fullFileBtn.type = "button";
+            fullFileBtn.className = "btn-show-full-file text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer";
+            fullFileBtn.textContent = "Show Full File";
+
+            let isShowingFull = false;
+            let cachedFullLines = null;
+
+            fullFileBtn.addEventListener("click", async (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+
+              if (isShowingFull) {
+                codeBlock.innerHTML = renderedLines;
+                fullFileBtn.textContent = "Show Full File";
+                isShowingFull = false;
+                return;
+              }
+
+              if (window.location.protocol === "file:") {
+                alert("Viewing full repository files requires running the ERB dashboard server (run `erb serve`).");
+                return;
+              }
+
+              fullFileBtn.disabled = true;
+              fullFileBtn.textContent = "Loading...";
+
+              try {
+                if (!cachedFullLines) {
+                  const resp = await fetch(`/api/file-content?path=${encodeURIComponent(ed.path)}`);
+                  if (!resp.ok) {
+                    const errData = await resp.json().catch(() => ({}));
+                    throw new Error(errData.error || `HTTP ${resp.status}`);
+                  }
+                  const fileData = await resp.json();
+                  cachedFullLines = (fileData.content || "").split("\n");
+                }
+
+                const sLine = ed.line_start || 1;
+                const eLine = ed.line_end || sLine;
+
+                const fullRendered = cachedFullLines.map((lineText, idx) => {
+                  const lineNum = idx + 1;
+                  const isHighlighted = (lineNum >= sLine && lineNum <= eLine);
+                  const hlClass = isHighlighted ? " bg-amber-500/15 border-l-2 border-amber-400 font-medium text-amber-100" : "";
+                  return `<div class="code-line flex${hlClass}"><span class="line-number w-10 text-right pr-3 select-none text-slate-500 shrink-0">${lineNum}</span><span class="line-content whitespace-pre overflow-x-auto">${escapeHtml(lineText)}</span></div>`;
+                }).join("");
+
+                codeBlock.innerHTML = fullRendered;
+                fullFileBtn.textContent = "Show Sliced Excerpt";
+                isShowingFull = true;
+
+                const firstHl = codeBlock.querySelector(".bg-amber-500\\/15");
+                if (firstHl) {
+                  firstHl.scrollIntoView({ block: "center", behavior: "smooth" });
+                }
+              } catch (err) {
+                console.error("Failed to fetch full file content:", err);
+                alert(`Could not load full file: ${err.message}`);
+                fullFileBtn.textContent = "Show Full File";
+              } finally {
+                fullFileBtn.disabled = false;
+              }
+            });
+
+            headerRight.appendChild(fullFileBtn);
+          }
+
+          const evIdSpan = document.createElement("span");
+          evIdSpan.textContent = ed.evidence_id;
+          headerRight.appendChild(evIdSpan);
+
+          headerBar.appendChild(headerRight);
+          detailsEl.appendChild(headerBar);
           detailsEl.appendChild(codeBlock);
 
           itemBox.appendChild(detailsEl);

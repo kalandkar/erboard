@@ -169,3 +169,30 @@ def test_coerce_leaves_unresolvable_when_no_valid_id() -> None:
             allowed_categories=frozenset({FindingCategory.CODE_QUALITY}),
             allowed_evidence_ids=allowed_ids,
         )
+
+
+def test_coerce_captures_line_numbers_in_citations() -> None:
+    item = EvidenceItem(
+        evidence_id="ev-1234567890abcdef",
+        evidence_type=EvidenceType.SOURCE,
+        path="src/server.py",
+        content="def run(): pass",
+        relevance=1.0,
+        reason="Server runner",
+    )
+    finding = Finding(
+        category=FindingCategory.RELIABILITY,
+        severity=FindingSeverity.HIGH,
+        title="Uncaught exception",
+        description="Desc",
+        impact="Crash",
+        recommendation="Catch exception",
+        confidence=0.9,
+        evidence_ids=["src/server.py:25-40"],
+    )
+    coerce_finding_evidence_ids([finding], [item], {item.evidence_id})
+    assert finding.evidence_ids == ["ev-1234567890abcdef"]
+    assert len(finding.evidence_citations) == 1
+    assert finding.evidence_citations[0].evidence_id == "ev-1234567890abcdef"
+    assert finding.evidence_citations[0].line_start == 25
+    assert finding.evidence_citations[0].line_end == 40

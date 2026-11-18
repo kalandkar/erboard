@@ -97,6 +97,14 @@ class SynthesisValidator:
                         "referenced source findings.",
                     )
 
+            for cit in getattr(finding, "evidence_citations", []):
+                if cit.evidence_id not in allowed_evidence:
+                    raise SynthesisValidationError(
+                        f"Synthesized finding {idx} ('{finding.title}') contains "
+                        f"citation with fabricated evidence ID '{cit.evidence_id}' "
+                        "not present in referenced source findings.",
+                    )
+
         # 7. No source finding disappears accidentally unless explicitly merged
         missing_source_ids = set(source_map.keys()) - referenced_source_ids
         if missing_source_ids:

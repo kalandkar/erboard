@@ -12,7 +12,7 @@ from erb.core.findings import (
     FindingSeverity,
     derive_priority,
 )
-from erb.evidence.models import ContributorAttribution, ResolvedEvidence
+from erb.evidence.models import ContributorAttribution, EvidenceCitation, ResolvedEvidence
 from erb.llm.models import LLMUsage
 
 
@@ -29,10 +29,32 @@ class SourceFinding(BaseModel):
     recommendation: str
     confidence: float = 1.0
     evidence_ids: list[str] = Field(default_factory=list)
+    evidence_citations: list[EvidenceCitation] = Field(default_factory=list)
     evidence: list[str] = Field(default_factory=list)
     evidence_details: list[ResolvedEvidence] = Field(default_factory=list)
     contributors: list[ContributorAttribution] = Field(default_factory=list)
     primary_contributor: str | None = None
+
+    @model_validator(mode="after")
+    def _sync_evidence_citations(self) -> Self:
+        current_ids = list(self.evidence_ids or [])
+        citation_ids = [c.evidence_id for c in self.evidence_citations if c.evidence_id]
+
+        combined_ids = list(current_ids)
+        for cid in citation_ids:
+            if cid not in combined_ids:
+                combined_ids.append(cid)
+
+        covered_ids = {c.evidence_id for c in self.evidence_citations}
+        updated_citations = list(self.evidence_citations)
+        for eid in combined_ids:
+            if eid not in covered_ids:
+                updated_citations.append(EvidenceCitation(evidence_id=eid))
+                covered_ids.add(eid)
+
+        object.__setattr__(self, "evidence_ids", combined_ids)
+        object.__setattr__(self, "evidence_citations", updated_citations)
+        return self
 
     @property
     def priority(self) -> FindingPriority:
@@ -59,6 +81,7 @@ class SourceFinding(BaseModel):
             recommendation=finding.recommendation,
             confidence=finding.confidence,
             evidence_ids=list(finding.evidence_ids),
+            evidence_citations=list(getattr(finding, "evidence_citations", []) or []),
         )
 
 
@@ -75,10 +98,9 @@ class SynthesizedFinding(BaseModel):
     severity: FindingSeverity = FindingSeverity.MEDIUM
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     evidence_ids: list[str] = Field(default_factory=list)
+    evidence_citations: list[EvidenceCitation] = Field(default_factory=list)
     evidence: list[str] = Field(default_factory=list)
     evidence_details: list[ResolvedEvidence] = Field(default_factory=list)
-    contributors: list[ContributorAttribution] = Field(default_factory=list)
-    primary_contributor: str | None = None
     contributors: list[ContributorAttribution] = Field(default_factory=list)
     primary_contributor: str | None = None
     source_agents: list[str] = Field(default_factory=list)
@@ -94,6 +116,27 @@ class SynthesizedFinding(BaseModel):
         if val not in allowed:
             return "open"
         return val
+
+    @model_validator(mode="after")
+    def _sync_evidence_citations(self) -> Self:
+        current_ids = list(self.evidence_ids or [])
+        citation_ids = [c.evidence_id for c in self.evidence_citations if c.evidence_id]
+
+        combined_ids = list(current_ids)
+        for cid in citation_ids:
+            if cid not in combined_ids:
+                combined_ids.append(cid)
+
+        covered_ids = {c.evidence_id for c in self.evidence_citations}
+        updated_citations = list(self.evidence_citations)
+        for eid in combined_ids:
+            if eid not in covered_ids:
+                updated_citations.append(EvidenceCitation(evidence_id=eid))
+                covered_ids.add(eid)
+
+        object.__setattr__(self, "evidence_ids", combined_ids)
+        object.__setattr__(self, "evidence_citations", updated_citations)
+        return self
 
     @model_validator(mode="after")
     def _compute_consensus(self) -> Self:

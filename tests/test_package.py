@@ -165,6 +165,7 @@ def test_dashboard_templates_packaged() -> None:
     assert (templates_dir / "docs.json").is_file()
 
     import json
+
     docs_data = json.loads((templates_dir / "docs.json").read_text(encoding="utf-8"))
     assert "sections" in docs_data
     assert isinstance(docs_data["sections"], dict)

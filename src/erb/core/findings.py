@@ -1,7 +1,9 @@
 from enum import StrEnum
-from typing import Any
+from typing import Any, Self
 
 from pydantic import BaseModel, Field, model_validator
+
+from erb.evidence.models import EvidenceCitation
 
 
 class FindingSeverity(StrEnum):
@@ -158,6 +160,9 @@ class Finding(BaseModel):
     evidence_ids: list[str] = Field(
         min_length=1,
     )
+    evidence_citations: list[EvidenceCitation] = Field(
+        default_factory=list,
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -206,7 +211,7 @@ class Finding(BaseModel):
         # 3. Description and title defaults / aliases
         if ("description" not in d or not d["description"]) and d.get("summary"):
             d["description"] = str(d["summary"])
-        if ("title" not in d or not d["title"]):
+        if "title" not in d or not d["title"]:
             if d.get("summary"):
                 d["title"] = str(d["summary"])[:100]
             elif d.get("description"):
@@ -230,8 +235,39 @@ class Finding(BaseModel):
         elif "evidence" in d and d["evidence"] is not None:
             ev = d["evidence"]
             d["evidence_ids"] = [ev] if isinstance(ev, str) else list(ev)
+        elif "evidence_citations" in d and d["evidence_citations"]:
+            c_list = d["evidence_citations"]
+            extracted = []
+            for c in c_list:
+                if isinstance(c, dict) and c.get("evidence_id"):
+                    extracted.append(c["evidence_id"])
+                elif hasattr(c, "evidence_id") and c.evidence_id:
+                    extracted.append(c.evidence_id)
+            if extracted:
+                d["evidence_ids"] = extracted
 
         return d
+
+    @model_validator(mode="after")
+    def _sync_evidence_citations(self) -> Self:
+        current_ids = list(self.evidence_ids or [])
+        citation_ids = [c.evidence_id for c in self.evidence_citations if c.evidence_id]
+
+        combined_ids = list(current_ids)
+        for cid in citation_ids:
+            if cid not in combined_ids:
+                combined_ids.append(cid)
+
+        covered_ids = {c.evidence_id for c in self.evidence_citations}
+        updated_citations = list(self.evidence_citations)
+        for eid in combined_ids:
+            if eid not in covered_ids:
+                updated_citations.append(EvidenceCitation(evidence_id=eid))
+                covered_ids.add(eid)
+
+        object.__setattr__(self, "evidence_ids", combined_ids)
+        object.__setattr__(self, "evidence_citations", updated_citations)
+        return self
 
     @property
     def priority(self) -> FindingPriority:

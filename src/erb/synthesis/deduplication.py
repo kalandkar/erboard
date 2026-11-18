@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 
 from erb.core.findings import FindingCategory, FindingSeverity
+from erb.evidence.models import EvidenceCitation
 from erb.synthesis.models import ReviewSynthesis, ReviewTheme, SourceFinding, SynthesizedFinding
 
 SEVERITY_ORDER: dict[FindingSeverity, int] = {
@@ -76,6 +77,64 @@ def deduplicate_findings(
     return groups, alias_map
 
 
+def merge_evidence_citations(
+    citations: Sequence[EvidenceCitation],
+) -> list[EvidenceCitation]:
+    """Merge evidence citations per evidence_id.
+
+    Prefers explicit line-bounded citations over unbounded (None) citations,
+    and merges overlapping or adjacent line ranges cleanly.
+    """
+    if not citations:
+        return []
+
+    citations_by_id: dict[str, list[EvidenceCitation]] = defaultdict(list)
+    for c in citations:
+        if c.evidence_id:
+            citations_by_id[c.evidence_id].append(c)
+
+    merged: list[EvidenceCitation] = []
+    for eid in sorted(citations_by_id.keys()):
+        id_citations = citations_by_id[eid]
+        bounded = [c for c in id_citations if c.line_start is not None or c.line_end is not None]
+
+        if not bounded:
+            merged.append(EvidenceCitation(evidence_id=eid))
+            continue
+
+        ranges: list[tuple[int, int]] = []
+        for c in bounded:
+            s = c.line_start or c.line_end or 1
+            e = c.line_end or c.line_start or s
+            if s > e:
+                s, e = e, s
+            ranges.append((s, e))
+
+        ranges.sort(key=lambda r: (r[0], r[1]))
+
+        merged_ranges: list[tuple[int, int]] = []
+        for r in ranges:
+            if not merged_ranges:
+                merged_ranges.append(r)
+            else:
+                last_s, last_e = merged_ranges[-1]
+                if r[0] <= last_e + 1:
+                    merged_ranges[-1] = (last_s, max(last_e, r[1]))
+                else:
+                    merged_ranges.append(r)
+
+        for s, e in merged_ranges:
+            merged.append(
+                EvidenceCitation(
+                    evidence_id=eid,
+                    line_start=s,
+                    line_end=e,
+                )
+            )
+
+    return merged
+
+
 def synthesize_deterministically(
     findings: Sequence[SourceFinding],
 ) -> ReviewSynthesis:
@@ -103,6 +162,8 @@ def synthesize_deterministically(
                 {ev for f in group for ev in f.evidence_ids},
             ),
         )
+        all_citations = [c for f in group for c in getattr(f, "evidence_citations", [])]
+        merged_citations = merge_evidence_citations(all_citations)
 
         synthesized_findings.append(
             SynthesizedFinding(
@@ -115,6 +176,7 @@ def synthesize_deterministically(
                 severity=highest_severity,
                 confidence=highest_confidence,
                 evidence_ids=combined_evidence,
+                evidence_citations=merged_citations,
             ),
         )
 

@@ -841,9 +841,7 @@ def refresh_vertex_catalog() -> tuple[int, str]:
             not is_pytest
             or (
                 "google.auth" in sys.modules
-                and _is_mocked(
-                    getattr(sys.modules["google.auth"], "default", None), "google.auth"
-                )
+                and _is_mocked(getattr(sys.modules["google.auth"], "default", None), "google.auth")
             )
         ):
             try:
@@ -872,9 +870,7 @@ def refresh_vertex_catalog() -> tuple[int, str]:
             for m in raw_models:
                 name = m.get("name", "") if isinstance(m, dict) else str(m)
                 clean = (
-                    name.removeprefix("publishers/google/models/")
-                    .removeprefix("models/")
-                    .strip()
+                    name.removeprefix("publishers/google/models/").removeprefix("models/").strip()
                 )
                 if clean.lower().startswith("gemini-") and clean not in filtered_models:
                     filtered_models.append(clean)
@@ -1168,26 +1164,28 @@ def complete_dashboard_target(
 # CLI Fast Completion Resolver
 # ---------------------------------------------------------------------------
 
-_VALUE_TAKING_OPTIONS: frozenset[str] = frozenset({
-    "--profile",
-    "--skip",
-    "--fail-on",
-    "--format",
-    "--output-format",
-    "--output",
-    "-o",
-    "--model",
-    "-m",
-    "--provider",
-    "-p",
-    "--api-key",
-    "-k",
-    "--vertex-project",
-    "--vertex-location",
-    "--agent-config",
-    "--host",
-    "--port",
-})
+_VALUE_TAKING_OPTIONS: frozenset[str] = frozenset(
+    {
+        "--profile",
+        "--skip",
+        "--fail-on",
+        "--format",
+        "--output-format",
+        "--output",
+        "-o",
+        "--model",
+        "-m",
+        "--provider",
+        "-p",
+        "--api-key",
+        "-k",
+        "--vertex-project",
+        "--vertex-location",
+        "--agent-config",
+        "--host",
+        "--port",
+    }
+)
 
 
 def _has_positional_target(words: list[str], start_idx: int, end_idx: int) -> bool:
@@ -1861,10 +1859,7 @@ def uninstall_completion(home: Path | None = None) -> list[Path]:
                     ):
                         skip = False
                         continue
-                    if (
-                        ".erb/completions/erboard." in line
-                        or ".erb/completions/erb." in line
-                    ):
+                    if ".erb/completions/erboard." in line or ".erb/completions/erb." in line:
                         continue
                     skip = False
                     new_lines.append(line)

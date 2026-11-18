@@ -131,8 +131,7 @@ def test_hello_configured_never_leaks_api_key(
     env_file = tmp_path / ".erb" / ".env"
     env_file.parent.mkdir(parents=True, exist_ok=True)
     env_file.write_text(
-        "ERB_GEMINI_API_KEY=super-secret-gemini-api-key-98765\n"
-        "ERB_LLM_MODEL=gemini-custom-test\n",
+        "ERB_GEMINI_API_KEY=super-secret-gemini-api-key-98765\nERB_LLM_MODEL=gemini-custom-test\n",
         encoding="utf-8",
     )
 
@@ -677,9 +676,7 @@ def test_cli_review_hiring_signals_non_interactive_never_prompts(tmp_path: Path)
         assert "hiring-signals" not in passed_names
 
 
-def test_cli_dashboard_hiring_signals_flag(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_dashboard_hiring_signals_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
     project_dir = tmp_path / ".erb" / "reports" / "sample-repo"
     project_dir.mkdir(parents=True, exist_ok=True)
@@ -2562,8 +2559,7 @@ def test_cli_partial_review_cwd_uses_dot_heal_hint_and_keeps_json_stdout_clean(
     stderr_text = getattr(res, "stderr", "") or ""
     assert "run 'erboard review .' again to retry only the failed steps" in stderr_text
     assert (
-        "Re-run 'erboard review .' to retry only the failed agent(s) (scalability)"
-        in stderr_text
+        "Re-run 'erboard review .' to retry only the failed agent(s) (scalability)" in stderr_text
     )
 
 
@@ -3199,7 +3195,3 @@ def test_cli_setup_refreshes_model_catalogs(
     assert res.exit_code == 0
     assert len(refreshed_providers) == 1
     assert refreshed_providers[0].get("gemini") is True
-
-
-
-

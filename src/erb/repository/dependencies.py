@@ -55,4 +55,3 @@ def deduplicate_lockfile_names(lockfiles: list[str]) -> list[str]:
             seen.add(name)
             result.append(name)
     return result
-

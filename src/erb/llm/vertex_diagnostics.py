@@ -764,10 +764,10 @@ def check_ollama_fatal_error(
                 code = None
 
     raw_endpoint = (
-        base_url
-        or os.getenv("ERB_OLLAMA_BASE_URL")
-        or "http://localhost:11434"
-    ).strip().rstrip("/")
+        (base_url or os.getenv("ERB_OLLAMA_BASE_URL") or "http://localhost:11434")
+        .strip()
+        .rstrip("/")
+    )
     endpoint = raw_endpoint[:-3] if raw_endpoint.endswith("/v1") else raw_endpoint
 
     # Case C — Connection Refused / Unreachable
@@ -788,21 +788,13 @@ def check_ollama_fatal_error(
     )
     if is_connection_error:
         headline = f"✗ Could not connect to Ollama server at {endpoint}."
-        body = (
-            f"{headline}\n\n"
-            "Fix:\n"
-            "  Start the Ollama daemon with 'ollama serve' and retry."
-        )
+        body = f"{headline}\n\nFix:\n  Start the Ollama daemon with 'ollama serve' and retry."
         if debug:
             body += f"\n\nRaw error: {raw_text}"
         return True, "[bold red]Ollama Request Error[/bold red]", body
 
     # Case A — HTTP 404 / Model Not Found
-    is_not_found = (
-        code == 404
-        or "not found" in text_lower
-        or "404" in text_lower
-    )
+    is_not_found = code == 404 or "not found" in text_lower or "404" in text_lower
     if is_not_found:
         headline = f"✗ Ollama model not found: '{model}' (HTTP 404)."
         using_line = f"Using: Ollama ({endpoint})"
@@ -835,16 +827,12 @@ def check_ollama_fatal_error(
             headline = f"✗ Ollama Cloud authentication required for '{model}'."
             using_line = f"Using: Ollama ({endpoint})"
             fix_lines = (
-                "Fix:\n"
-                "  Run 'ollama signin' in your terminal to authenticate with Ollama Cloud."
+                "Fix:\n  Run 'ollama signin' in your terminal to authenticate with Ollama Cloud."
             )
         else:
             headline = f"✗ Ollama request unauthorized for '{model}' (HTTP {code or '401/403'})."
             using_line = f"Using: Ollama ({endpoint})"
-            fix_lines = (
-                "Fix:\n"
-                f"  Verify authorization credentials for Ollama at {endpoint}."
-            )
+            fix_lines = f"Fix:\n  Verify authorization credentials for Ollama at {endpoint}."
         body = f"{headline}\n{using_line}\n\n{fix_lines}"
         if debug:
             body += f"\n\nRaw error: {raw_text}"
@@ -910,9 +898,8 @@ def check_openrouter_fatal_error(
             body += f"\n\nRaw error: {raw_text}"
         return True, "[bold red]OpenRouter Request Error[/bold red]", body
 
-    is_not_found = (
-        code == 404
-        or ("not found" in text_lower and ("model" in text_lower or "404" in text_lower))
+    is_not_found = code == 404 or (
+        "not found" in text_lower and ("model" in text_lower or "404" in text_lower)
     )
     if is_not_found:
         headline = f"✗ OpenRouter model not found: '{model}' (HTTP 404)."
@@ -983,7 +970,7 @@ def check_gemini_fatal_error(
         fix_lines = (
             "Fix:\n"
             "  1. Verify your Gemini API key at https://aistudio.google.com/app/apikey\n"
-            '  2. Run \'erb setup --provider gemini --api-key "<KEY>"\' or '
+            "  2. Run 'erb setup --provider gemini --api-key \"<KEY>\"' or "
             "export ERB_GEMINI_API_KEY=<KEY>\n"
             "  Note: If you intended to use Google Cloud Vertex AI, pass '--vertex-ai' instead."
         )
@@ -992,9 +979,8 @@ def check_gemini_fatal_error(
             body += f"\n\nRaw error: {raw_text}"
         return True, "[bold red]Gemini AI Studio Request Error[/bold red]", body
 
-    is_not_found = (
-        code == 404
-        or ("not found" in text_lower and ("model" in text_lower or "404" in text_lower))
+    is_not_found = code == 404 or (
+        "not found" in text_lower and ("model" in text_lower or "404" in text_lower)
     )
     if is_not_found:
         headline = f"✗ Gemini AI Studio model not found: '{model}' (HTTP 404)."

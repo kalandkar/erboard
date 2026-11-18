@@ -507,5 +507,3 @@ def test_cli_progress_reporter_recovery_and_synthesis_fallback_warnings() -> Non
     assert "Review completed with warnings" in rendered
     assert "Agents completed: 23/23" in rendered
     assert "Synthesis mode:   deterministic fallback (LLM failed)" in rendered
-
-

@@ -16,6 +16,7 @@ from erb.context.builder import ReviewContextBuilder
 from erb.core.agent import Agent, AgentContext, AgentResult
 from erb.core.agent_group import AgentGroup
 from erb.core.findings import Finding, FindingCategory
+from erb.evidence.models import EvidenceCitation
 from erb.evidence.policy import EvidencePolicy
 from erb.evidence.source_roles import SourceRole
 from erb.llm.models import LLMUsage
@@ -222,6 +223,7 @@ def coerce_finding_evidence_ids(
     return finding.model_copy(
         update={
             "evidence_ids": unique_sorted,
+            "evidence_citations": [EvidenceCitation(evidence_id=eid) for eid in unique_sorted],
             "category": FindingCategory.HIRING_SIGNALS,
         }
     )
@@ -523,10 +525,7 @@ class HiringSignalAgent(Agent):
                     # Explicit manual override if specified
                     total_wait = int(math.ceil(wait_sec))
                     for rem in range(total_wait, 0, -1):
-                        msg = (
-                            f"⏳ Waiting {rem}s before chunk "
-                            f"{chunk_idx}/{total_chunks}..."
-                        )
+                        msg = f"⏳ Waiting {rem}s before chunk {chunk_idx}/{total_chunks}..."
                         if progress is not None and hasattr(progress, "update_status"):
                             progress.update_status(msg)
                         else:
@@ -728,6 +727,9 @@ class HiringSignalAgent(Agent):
                     all_findings[matched_idx] = existing.model_copy(
                         update={
                             "evidence_ids": combined_ids,
+                            "evidence_citations": [
+                                EvidenceCitation(evidence_id=eid) for eid in combined_ids
+                            ],
                             "confidence": max_conf,
                             "description": rich_desc,
                             "impact": rich_impact,

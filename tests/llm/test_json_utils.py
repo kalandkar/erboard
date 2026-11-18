@@ -89,10 +89,7 @@ def test_extract_json_payload_unclosed_think_block() -> None:
 
 
 def test_extract_json_payload_orphan_close_think_tag() -> None:
-    raw = (
-        "Some pre-existing thoughts...</think>\n"
-        '{"summary": "orphan close tag", "items": []}'
-    )
+    raw = 'Some pre-existing thoughts...</think>\n{"summary": "orphan close tag", "items": []}'
     extracted = extract_json_payload(raw)
     parsed = json.loads(extracted)
     assert parsed["summary"] == "orphan close tag"
@@ -123,4 +120,3 @@ def test_extract_json_payload_salvages_truncated_array_items() -> None:
     parsed = json.loads(extracted)
     assert len(parsed["items"]) >= 1
     assert parsed["items"][0]["title"] == "complete item 1"
-

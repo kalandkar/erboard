@@ -327,4 +327,3 @@ def test_openrouter_zdr_false_omits_extra_body() -> None:
             response_model=DummyResponseModel,
         )
         assert "extra_body" not in mock_fb_create.call_args.kwargs
-

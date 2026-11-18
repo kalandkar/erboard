@@ -90,7 +90,7 @@ def ensure_running_footer_styles(html: str, footer_label: str | None = None) -> 
         return html
 
     footer_css = get_running_footer_css(label)
-    style_snippet = f"<style id=\"erb-running-footer-style\">\n{footer_css}\n</style>"
+    style_snippet = f'<style id="erb-running-footer-style">\n{footer_css}\n</style>'
     if "</head>" in html:
         return html.replace("</head>", f"{style_snippet}\n</head>", 1)
     return f"{style_snippet}\n{html}"
@@ -301,14 +301,34 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         *args: Any,
         directory: str | None = None,
         entry_page: str = "report.html",
+        repo_path: str | Path | None = None,
         **kwargs: Any,
     ) -> None:
         self.entry_page = entry_page
+        self._repo_path = Path(repo_path).resolve() if repo_path else None
         super().__init__(*args, directory=directory, **kwargs)
 
     @property
     def project_dir(self) -> Path:
         return Path(self.directory) if self.directory else Path.cwd()
+
+    @property
+    def repo_path(self) -> Path:
+        if hasattr(self, "_repo_path") and self._repo_path is not None:
+            return self._repo_path
+        server = getattr(self, "server", None)
+        if server is not None and getattr(server, "repo_path", None) is not None:
+            return Path(server.repo_path).resolve()
+        report_file = self.project_dir / "report.json"
+        if report_file.is_file():
+            try:
+                data = json.loads(report_file.read_text(encoding="utf-8"))
+                repo_field = data.get("repository_path") or data.get("repository")
+                if repo_field and Path(repo_field).is_dir():
+                    return Path(repo_field).resolve()
+            except Exception:
+                pass
+        return self.project_dir.resolve()
 
     def do_POST(self) -> None:
         parsed_url = urllib.parse.urlparse(self.path)
@@ -357,10 +377,12 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         )
 
         if pdf_bytes is None:
-            resp_payload = json.dumps({
-                "status": "fallback",
-                "message": "No headless PDF engine found; falling back to print",
-            }).encode("utf-8")
+            resp_payload = json.dumps(
+                {
+                    "status": "fallback",
+                    "message": "No headless PDF engine found; falling back to print",
+                }
+            ).encode("utf-8")
             self.send_response(501)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(resp_payload)))
@@ -371,9 +393,7 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         self.send_response(200)
         self.send_header("Content-Type", "application/pdf")
-        self.send_header(
-            "Content-Disposition", f'attachment; filename="{safe_filename}"'
-        )
+        self.send_header("Content-Disposition", f'attachment; filename="{safe_filename}"')
         self.send_header("Content-Length", str(len(pdf_bytes)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -467,9 +487,8 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
                 for of in other_findings:
                     of_id = of.get("id")
                     of_fp = compute_finding_fingerprint(of)
-                    if (
-                        (fingerprint and of_fp == fingerprint)
-                        or (finding_id and of_id == finding_id)
+                    if (fingerprint and of_fp == fingerprint) or (
+                        finding_id and of_id == finding_id
                     ):
                         of["triage_status"] = triage_status
                         other_updated = True
@@ -478,12 +497,14 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
             except Exception:
                 continue
 
-        resp_payload = json.dumps({
-            "status": "ok",
-            "saved": True,
-            "updated": True,
-            "triage_status": triage_status,
-        }).encode("utf-8")
+        resp_payload = json.dumps(
+            {
+                "status": "ok",
+                "saved": True,
+                "updated": True,
+                "triage_status": triage_status,
+            }
+        ).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(resp_payload)))
@@ -510,6 +531,10 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         parsed_url = urllib.parse.urlparse(self.path)
         path = parsed_url.path
 
+        if path in ("/api/file-content", "/api/file-content/"):
+            self.send_api_file_content(parsed_url)
+            return
+
         if path in ("/api/reports", "/api/reports/"):
             self.send_api_reports()
             return
@@ -529,16 +554,18 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         if path in ("/portfolio_manifest.json", "/portfolio_manifest.json/"):
             dir_path = Path(self.directory) if self.directory else Path.cwd()
-            if not (dir_path / "portfolio_manifest.json").is_file() and (
-                dir_path / "hiring-signals_manifest.json"
-            ).is_file():
+            if (
+                not (dir_path / "portfolio_manifest.json").is_file()
+                and (dir_path / "hiring-signals_manifest.json").is_file()
+            ):
                 self.path = "/hiring-signals_manifest.json"
 
         if path in ("/hiring-signals_manifest.json", "/hiring-signals_manifest.json/"):
             dir_path = Path(self.directory) if self.directory else Path.cwd()
-            if not (dir_path / "hiring-signals_manifest.json").is_file() and (
-                dir_path / "portfolio_manifest.json"
-            ).is_file():
+            if (
+                not (dir_path / "hiring-signals_manifest.json").is_file()
+                and (dir_path / "portfolio_manifest.json").is_file()
+            ):
                 self.path = "/portfolio_manifest.json"
 
         if path == "/":
@@ -572,9 +599,7 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
                 should_log = (quiet is False) or (not is_pytest and not quiet)
 
                 if should_log:
-                    sys.stderr.write(
-                        f"  ✓ Browser tab connected — {page_name} loaded\n"
-                    )
+                    sys.stderr.write(f"  ✓ Browser tab connected — {page_name} loaded\n")
                     sys.stderr.flush()
                     _print_stop_prompt(server)
 
@@ -585,6 +610,94 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Pragma", "no-cache")
         self.send_header("Expires", "0")
         super().end_headers()
+
+    def _send_json_error(self, code: int, message: str) -> None:
+        payload = json.dumps({"error": message, "status": code}).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def send_api_file_content(self, parsed_url: urllib.parse.ParseResult) -> None:
+        """Serve repository file contents safely, rejecting path traversal and sensitive files."""
+        query_params = urllib.parse.parse_qs(parsed_url.query)
+        raw_paths = query_params.get("path")
+        if not raw_paths or not raw_paths[0].strip():
+            self._send_json_error(400, "Missing 'path' parameter")
+            return
+
+        rel_path_str = raw_paths[0].strip()
+
+        # Reject path traversal attempts with ".."
+        if ".." in rel_path_str.split("/") or ".." in rel_path_str.split("\\"):
+            self._send_json_error(403, "Path traversal forbidden")
+            return
+
+        base_repo = self.repo_path.resolve()
+        target_file = (base_repo / rel_path_str).resolve()
+
+        # Check that target_file is strictly within base_repo
+        try:
+            target_rel = target_file.relative_to(base_repo)
+        except ValueError:
+            self._send_json_error(403, "Path traversal forbidden")
+            return
+
+        # Check sensitive secret file patterns:
+        # .env* except .env.example
+        # *.pem, *.key, id_rsa*, credentials.json
+        # .aws/, .ssh/ anywhere in path parts
+        target_name = target_file.name
+        rel_parts = [p.lower() for p in target_rel.parts]
+
+        if any(part in (".aws", ".ssh") for part in rel_parts):
+            self._send_json_error(403, "Access to sensitive file is forbidden")
+            return
+
+        if target_name.startswith(".env") and target_name != ".env.example":
+            self._send_json_error(403, "Access to sensitive file is forbidden")
+            return
+
+        sensitive_endings = (".pem", ".key", "credentials.json")
+        if target_name.endswith(sensitive_endings) or target_name.startswith("id_rsa"):
+            self._send_json_error(403, "Access to sensitive file is forbidden")
+            return
+
+        if not target_file.is_file():
+            self._send_json_error(404, f"File not found: {rel_path_str}")
+            return
+
+        # Check binary file
+        try:
+            raw_bytes = target_file.read_bytes()
+            if b"\x00" in raw_bytes[:4096]:
+                self._send_json_error(400, "Binary files cannot be displayed")
+                return
+            content = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            self._send_json_error(400, "Binary files cannot be displayed")
+            return
+        except Exception as exc:
+            self._send_json_error(500, f"Failed to read file: {exc}")
+            return
+
+        total_lines = len(content.splitlines())
+        payload = json.dumps(
+            {
+                "path": str(target_rel).replace("\\", "/"),
+                "total_lines": total_lines,
+                "content": content,
+            }
+        ).encode("utf-8")
+
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+        self.end_headers()
+        self.wfile.write(payload)
 
     def send_api_reports(self) -> None:
         """Serve dynamic list of available JSON engineering defect reports."""
@@ -786,6 +899,7 @@ def create_dashboard_server(
     preferred_port: int = 8765,
     host: str = "0.0.0.0",
     entry_page: str = "report.html",
+    repo_path: str | Path | None = None,
 ) -> tuple[http.server.ThreadingHTTPServer, int]:
     """Create a ThreadingHTTPServer bound to host (default 0.0.0.0).
 
@@ -795,16 +909,20 @@ def create_dashboard_server(
         DashboardRequestHandler,
         directory=str(directory),
         entry_page=entry_page,
+        repo_path=repo_path,
     )
+    resolved_repo = Path(repo_path).resolve() if repo_path else None
     try:
         server = http.server.ThreadingHTTPServer((host, preferred_port), handler_factory)
         server.initial_page_connected = False
         server.stop_prompt_printed = False
+        server.repo_path = resolved_repo
         return server, server.server_address[1]
     except OSError:
         server = http.server.ThreadingHTTPServer((host, 0), handler_factory)
         server.initial_page_connected = False
         server.stop_prompt_printed = False
+        server.repo_path = resolved_repo
         return server, server.server_address[1]
 
 
@@ -815,6 +933,7 @@ def run_dashboard_server(
     open_browser: bool = True,
     block: bool = True,
     entry_page: str = "report.html",
+    repo_path: str | Path | None = None,
 ) -> tuple[http.server.ThreadingHTTPServer, int]:
     """Run local HTTP server and optionally open the user's default browser."""
     server, actual_port = create_dashboard_server(
@@ -822,6 +941,7 @@ def run_dashboard_server(
         preferred_port=port,
         host=host,
         entry_page=entry_page,
+        repo_path=repo_path,
     )
     server.block = block
     clean_entry = entry_page.lstrip("/")

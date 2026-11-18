@@ -150,9 +150,7 @@ def _execute_and_validate_agent(
     result = agent.run(context)
     allowed_evidence_ids = state.evidence_ids_for(agent.name)
     supplied_items = [
-        item
-        for eid in allowed_evidence_ids
-        if (item := state.get_evidence_item(eid)) is not None
+        item for eid in allowed_evidence_ids if (item := state.get_evidence_item(eid)) is not None
     ]
     coerce_finding_evidence_ids(
         result.findings,
@@ -492,8 +490,7 @@ class AgentRunner:
                     is_gemini = prov_str in {"gemini"} and not is_vertex
 
                     is_debug = bool(
-                        getattr(self.progress, "debug", False)
-                        or getattr(self.llm, "debug", False)
+                        getattr(self.progress, "debug", False) or getattr(self.llm, "debug", False)
                     )
 
                     is_fatal = False
@@ -591,9 +588,7 @@ class AgentRunner:
                         )
 
                         review_completed_at = self.clock.now()
-                        review_duration = (
-                            self.clock.monotonic() - review_started_monotonic
-                        ) * 1000
+                        review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
                         state.execution.fail(review_completed_at, review_duration)
 
                         raise AuthCircuitBreakerError(
@@ -608,9 +603,7 @@ class AgentRunner:
                     failed_agents += 1
 
                     debug_details = (
-                        exc.format_debug_details()
-                        if hasattr(exc, "format_debug_details")
-                        else None
+                        exc.format_debug_details() if hasattr(exc, "format_debug_details") else None
                     )
                     if self.progress is not None:
                         self.progress.on_event(
@@ -786,9 +779,7 @@ class AgentRunner:
                     prior_usage = entry.execution.usage
                     if rec_usage is not None:
                         combined_usage = (
-                            (prior_usage + rec_usage)
-                            if prior_usage is not None
-                            else rec_usage
+                            (prior_usage + rec_usage) if prior_usage is not None else rec_usage
                         )
                         rec_result.usage = combined_usage
                         entry.execution.usage = combined_usage

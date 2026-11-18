@@ -773,4 +773,3 @@ def test_synthesis_fallback_on_llm_provider_error() -> None:
     assert "SQL Injection in Login" in finding_titles
     assert len(result.themes) > 0
     assert "Consolidated 2 specialist findings" in result.executive_summary
-

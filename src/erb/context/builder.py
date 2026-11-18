@@ -7,6 +7,7 @@ from erb.context.models import ReviewContext
 from erb.context.prior_results import PriorResultsFormatter
 from erb.core.agent import Agent, AgentContext
 from erb.evidence.formatter import EvidenceFormatter
+from erb.evidence.models import EvidenceItem
 from erb.evidence.selector import EvidenceSelector
 from erb.repository.intelligence import RepositoryIntelligence
 
@@ -174,8 +175,46 @@ class ReviewContextBuilder:
             repository_path=resolved_intelligence.repository_path,
             instructions=final_instructions,
             evidence=evidence,
+            evidence_items=list(evidence_context.items),
             prior_results=prior_results,
         )
+
+    @staticmethod
+    def _format_evidence_item_for_llm(item: EvidenceItem) -> str:
+        start = item.line_start or 1
+        if item.content is not None:
+            raw_lines = item.content.splitlines()
+            total_content_lines = len(raw_lines)
+            end = (
+                item.line_end
+                if item.line_end is not None
+                else (start + total_content_lines - 1 if total_content_lines > 0 else start)
+            )
+            numbered_lines = [f"{start + idx:>4} | {line}" for idx, line in enumerate(raw_lines)]
+            content_str = "\n".join(numbered_lines)
+        else:
+            end = item.line_end or start
+            content_str = "[omitted]"
+
+        ev_type = (
+            item.evidence_type.value if hasattr(item.evidence_type, "value") else item.evidence_type
+        )
+        lines = [
+            "## Evidence",
+            f"Evidence ID: {item.evidence_id}",
+            f"Path: {item.path}",
+            f"Lines: {start}-{end}",
+            f"Type: {ev_type}",
+            f"Relevance: {item.relevance:.2f}",
+            f"Reason: {item.reason}",
+        ]
+        if item.is_excerpt:
+            lines.append("Scope: representative excerpt; the complete file was not provided.")
+        if item.content is not None:
+            lines.extend(["", "```", content_str, "```"])
+        else:
+            lines.append("Content: [omitted]")
+        return "\n".join(lines)
 
     def format_for_llm(
         self,
@@ -184,6 +223,13 @@ class ReviewContextBuilder:
         """Render the controlled review context supplied to an LLM."""
 
         prior_results = self.prior_results_formatter.format(context.prior_results)
+
+        if getattr(context, "evidence_items", None):
+            evidence_section_content = "\n\n".join(
+                self._format_evidence_item_for_llm(item) for item in context.evidence_items
+            )
+        else:
+            evidence_section_content = context.evidence
 
         return "\n\n".join(
             [
@@ -220,7 +266,7 @@ class ReviewContextBuilder:
                     [
                         "Evidence",
                         "========",
-                        context.evidence,
+                        evidence_section_content,
                     ]
                 ),
                 "\n".join(
@@ -232,6 +278,16 @@ class ReviewContextBuilder:
                         '(for example, "ev-68f3b408be484263"). '
                         'NEVER place raw file paths (such as "backend/app/main.py") '
                         'inside "evidence_ids".',
+                        "",
+                        "LINE CITATION RULE (MANDATORY): For every finding, populate "
+                        '"evidence_citations" with '
+                        '{"evidence_id": "<ev-...>", "line_start": <int>, "line_end": <int>} '
+                        "pinpointing the EXACT 1-based line numbers from the "
+                        "numbered lines above where the issue occurs (include 2–3 lines of "
+                        "immediate surrounding context). NEVER cite line 1 to EOF on a "
+                        "multi-section file unless the entire file itself is defective, and "
+                        "NEVER attach lockfiles or unrelated reference files unless citing "
+                        "the exact defective lines inside them.",
                     ]
                 ),
             ]

@@ -157,10 +157,7 @@ def _format_vertex_privacy(
 ) -> tuple[str, str, str, str, str]:
     """Build title, border style, provider, destination, and policy text for Vertex AI."""
     project = (
-        vertex_project
-        or os.getenv("ERB_VERTEX_PROJECT")
-        or os.getenv("GOOGLE_CLOUD_PROJECT")
-        or ""
+        vertex_project or os.getenv("ERB_VERTEX_PROJECT") or os.getenv("GOOGLE_CLOUD_PROJECT") or ""
     ).strip()
     location = (
         vertex_location
@@ -215,10 +212,14 @@ def _format_ollama_privacy(
     from erb.llm.defaults import DEFAULT_BASE_URLS
 
     endpoint = (
-        ollama_base_url
-        or os.getenv("ERB_OLLAMA_BASE_URL")
-        or DEFAULT_BASE_URLS[LLMProviderName.OLLAMA]
-    ).strip().rstrip("/")
+        (
+            ollama_base_url
+            or os.getenv("ERB_OLLAMA_BASE_URL")
+            or DEFAULT_BASE_URLS[LLMProviderName.OLLAMA]
+        )
+        .strip()
+        .rstrip("/")
+    )
     parsed = urlparse(endpoint if "://" in endpoint else f"http://{endpoint}")
     host = (parsed.hostname or "localhost").lower()
     is_local_host = host in {"localhost", "127.0.0.1", "::1"}
@@ -949,9 +950,9 @@ def setup(
                 "(ADC / IAM - Recommended for Enterprise & Data Residency)"
             )
             console.print("  [bold][2][/bold] Vertex AI API Key (Express Mode)\n")
-            mode_choice = typer.prompt(
-                "Select authentication mode [1/2]", default="1"
-            ).strip().lower()
+            mode_choice = (
+                typer.prompt("Select authentication mode [1/2]", default="1").strip().lower()
+            )
 
             if mode_choice in ("2", "api-key", "key", "express"):
                 key_val = api_key
@@ -1216,8 +1217,7 @@ def models_command(
         )
         completions_dir = get_completions_dir()
         summary_lines = [
-            f"  • [cyan]{prov}:[/cyan] {count} models cached"
-            for prov, count in results.items()
+            f"  • [cyan]{prov}:[/cyan] {count} models cached" for prov, count in results.items()
         ]
         console.print(
             Panel(
@@ -1270,9 +1270,7 @@ def models_command(
     # 2. Google Cloud Vertex AI
     if all_providers or vertex_ai:
         all_vertex = load_vertex_models()
-        render_model_table(
-            "Google Cloud Vertex AI Models", RECOMMENDED_VERTEX_MODELS, all_vertex
-        )
+        render_model_table("Google Cloud Vertex AI Models", RECOMMENDED_VERTEX_MODELS, all_vertex)
 
     # 3. OpenRouter
     if all_providers or openrouter:
@@ -1295,16 +1293,12 @@ def models_command(
         for m in local_raw:
             if not (m.lower().endswith("-cloud") or m.lower().endswith(":cloud")):
                 local_models.append((m, "[Local] Installed in local Ollama daemon"))
-        render_model_table(
-            "Ollama [Local] Models", RECOMMENDED_OLLAMA_LOCAL_MODELS, local_models
-        )
+        render_model_table("Ollama [Local] Models", RECOMMENDED_OLLAMA_LOCAL_MODELS, local_models)
 
         # Group 2: Ollama Cloud
         cloud_raw = load_ollama_cloud_models()
         cloud_local = [
-            m
-            for m in local_raw
-            if m.lower().endswith("-cloud") or m.lower().endswith(":cloud")
+            m for m in local_raw if m.lower().endswith("-cloud") or m.lower().endswith(":cloud")
         ]
         cloud_models: list[tuple[str, str]] = []
         seen_cloud: set[str] = set()
@@ -1312,9 +1306,7 @@ def models_command(
             norm = to_ollama_cloud_tag(m)
             if norm.lower() not in seen_cloud:
                 seen_cloud.add(norm.lower())
-                cloud_models.append(
-                    (norm, "[Ollama Cloud] Remote cloud model (via ollama signin)")
-                )
+                cloud_models.append((norm, "[Ollama Cloud] Remote cloud model (via ollama signin)"))
         render_model_table(
             "Ollama [Ollama Cloud] Models", RECOMMENDED_OLLAMA_CLOUD_MODELS, cloud_models
         )
@@ -1346,11 +1338,7 @@ def analyze(
     elif not sys.stdout.isatty():
         typer.echo(json_str)
     else:
-        console.print(
-            JSON(
-                json_str
-            )
-        )
+        console.print(JSON(json_str))
 
 
 @app.command()
@@ -1385,18 +1373,11 @@ def evidence(
     elif not sys.stdout.isatty():
         typer.echo(json_str)
     else:
-        console.print(
-            JSON(
-                json_str
-            )
-        )
+        console.print(JSON(json_str))
 
 
 @app.command(
-    help=(
-        "Run an AI engineering review "
-        "(with optional hiring signals assessment)."
-    ),
+    help=("Run an AI engineering review (with optional hiring signals assessment)."),
 )
 def review(
     ctx: typer.Context,
@@ -2203,9 +2184,7 @@ def _run_hiring_signals_workflow(
                 )
                 explanation = explain_vertex_error(exc, v_state)
                 error_panel_text = (
-                    explanation.render(state=v_state, debug=is_debug)
-                    if explanation
-                    else str(exc)
+                    explanation.render(state=v_state, debug=is_debug) if explanation else str(exc)
                 )
                 panel_title = "[bold red]Vertex AI Request Error[/bold red]"
         elif is_ollama:

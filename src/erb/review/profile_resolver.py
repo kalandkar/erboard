@@ -247,9 +247,7 @@ class ReviewProfileResolver:
         if profile == ReviewProfile.HIRING_SIGNALS:
             valid_names = {a.name for a in self.registry.all()}
             return [
-                name
-                for name in ("repository-analyst", "hiring-signals")
-                if name in valid_names
+                name for name in ("repository-analyst", "hiring-signals") if name in valid_names
             ]
 
         if profile == ReviewProfile.QUALITY:
