@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from erb.agents.architecture.agent import ArchitectureAgent
-from erb.agents.registry import AgentRegistry
-from erb.agents.repository_analyst.agent import RepositoryAnalystAgent
-from erb.review.dependencies import AgentDependencyResolver
-from erb.review.profile_resolver import ReviewProfileResolver
-from erb.review.profiles import ReviewProfile
+from erboard.agents.architecture.agent import ArchitectureAgent
+from erboard.agents.registry import AgentRegistry
+from erboard.agents.repository_analyst.agent import RepositoryAnalystAgent
+from erboard.review.dependencies import AgentDependencyResolver
+from erboard.review.profile_resolver import ReviewProfileResolver
+from erboard.review.profiles import ReviewProfile
 
 
 def test_profile_resolver_full() -> None:
@@ -35,7 +35,7 @@ def test_profile_resolver_architecture() -> None:
 
 
 def test_profile_resolver_performance() -> None:
-    from erb.agents.performance.agent import PerformanceAgent
+    from erboard.agents.performance.agent import PerformanceAgent
 
     repo_analyst = RepositoryAnalystAgent()
     performance = PerformanceAgent()
@@ -48,7 +48,7 @@ def test_profile_resolver_performance() -> None:
 
 
 def test_profile_resolver_reliability() -> None:
-    from erb.agents.reliability.agent import ReliabilityAgent
+    from erboard.agents.reliability.agent import ReliabilityAgent
 
     repo_analyst = RepositoryAnalystAgent()
     reliability = ReliabilityAgent()
@@ -61,7 +61,7 @@ def test_profile_resolver_reliability() -> None:
 
 
 def test_profile_resolver_data_architecture() -> None:
-    from erb.agents.data_architecture.agent import DataArchitectureAgent
+    from erboard.agents.data_architecture.agent import DataArchitectureAgent
 
     repo_analyst = RepositoryAnalystAgent()
     data_arch = DataArchitectureAgent()
@@ -74,7 +74,7 @@ def test_profile_resolver_data_architecture() -> None:
 
 
 def test_profile_resolver_caching() -> None:
-    from erb.agents.caching.agent import CachingAgent
+    from erboard.agents.caching.agent import CachingAgent
 
     repo_analyst = RepositoryAnalystAgent()
     caching = CachingAgent()
@@ -87,7 +87,7 @@ def test_profile_resolver_caching() -> None:
 
 
 def test_profile_resolver_security() -> None:
-    from erb.agents.security.agent import SecurityAgent
+    from erboard.agents.security.agent import SecurityAgent
 
     repo_analyst = RepositoryAnalystAgent()
     security = SecurityAgent()
@@ -100,7 +100,7 @@ def test_profile_resolver_security() -> None:
 
 
 def test_profile_resolver_dependency_security() -> None:
-    from erb.agents.dependency_security.agent import DependencySecurityAgent
+    from erboard.agents.dependency_security.agent import DependencySecurityAgent
 
     repo_analyst = RepositoryAnalystAgent()
     dep_sec = DependencySecurityAgent()
@@ -113,7 +113,7 @@ def test_profile_resolver_dependency_security() -> None:
 
 
 def test_profile_resolver_testing() -> None:
-    from erb.agents.testing.agent import TestingAgent
+    from erboard.agents.testing.agent import TestingAgent
 
     repo_analyst = RepositoryAnalystAgent()
     testing = TestingAgent()
@@ -126,7 +126,7 @@ def test_profile_resolver_testing() -> None:
 
 
 def test_profile_resolver_observability() -> None:
-    from erb.agents.observability.agent import ObservabilityAgent
+    from erboard.agents.observability.agent import ObservabilityAgent
 
     repo_analyst = RepositoryAnalystAgent()
     observability = ObservabilityAgent()
@@ -139,7 +139,7 @@ def test_profile_resolver_observability() -> None:
 
 
 def test_profile_resolver_devops() -> None:
-    from erb.agents.devops.agent import DevOpsAgent
+    from erboard.agents.devops.agent import DevOpsAgent
 
     repo_analyst = RepositoryAnalystAgent()
     devops = DevOpsAgent()
@@ -152,7 +152,7 @@ def test_profile_resolver_devops() -> None:
 
 
 def test_profile_resolver_production_readiness() -> None:
-    from erb.agents.production_readiness.agent import ProductionReadinessAgent
+    from erboard.agents.production_readiness.agent import ProductionReadinessAgent
 
     repo_analyst = RepositoryAnalystAgent()
     production_readiness = ProductionReadinessAgent()
@@ -165,7 +165,7 @@ def test_profile_resolver_production_readiness() -> None:
 
 
 def test_profile_resolver_infrastructure_cost() -> None:
-    from erb.agents.infrastructure_cost.agent import InfrastructureCostAgent
+    from erboard.agents.infrastructure_cost.agent import InfrastructureCostAgent
 
     repo_analyst = RepositoryAnalystAgent()
     infrastructure_cost = InfrastructureCostAgent()
@@ -178,7 +178,7 @@ def test_profile_resolver_infrastructure_cost() -> None:
 
 
 def test_profile_resolver_documentation() -> None:
-    from erb.agents.documentation.agent import DocumentationAgent
+    from erboard.agents.documentation.agent import DocumentationAgent
 
     repo_analyst = RepositoryAnalystAgent()
     documentation = DocumentationAgent()
@@ -191,7 +191,7 @@ def test_profile_resolver_documentation() -> None:
 
 
 def test_profile_resolver_developer_experience() -> None:
-    from erb.agents.developer_experience.agent import DeveloperExperienceAgent
+    from erboard.agents.developer_experience.agent import DeveloperExperienceAgent
 
     repo_analyst = RepositoryAnalystAgent()
     dev_exp = DeveloperExperienceAgent()
@@ -204,7 +204,7 @@ def test_profile_resolver_developer_experience() -> None:
 
 
 def test_profile_resolver_product_engineering() -> None:
-    from erb.agents.product_engineering.agent import ProductEngineeringAgent
+    from erboard.agents.product_engineering.agent import ProductEngineeringAgent
 
     repo_analyst = RepositoryAnalystAgent()
     prod_eng = ProductEngineeringAgent()
@@ -217,7 +217,7 @@ def test_profile_resolver_product_engineering() -> None:
 
 
 def test_profile_resolver_frontend_engineering() -> None:
-    from erb.agents.frontend_engineering.agent import FrontendEngineeringAgent
+    from erboard.agents.frontend_engineering.agent import FrontendEngineeringAgent
 
     repo_analyst = RepositoryAnalystAgent()
     fe_eng = FrontendEngineeringAgent()
@@ -230,7 +230,7 @@ def test_profile_resolver_frontend_engineering() -> None:
 
 
 def test_profile_resolver_ai_llm_engineering() -> None:
-    from erb.agents.ai_llm_engineering.agent import AiLlmEngineeringAgent
+    from erboard.agents.ai_llm_engineering.agent import AiLlmEngineeringAgent
 
     repo_analyst = RepositoryAnalystAgent()
     ai_eng = AiLlmEngineeringAgent()
@@ -243,7 +243,7 @@ def test_profile_resolver_ai_llm_engineering() -> None:
 
 
 def test_profile_resolver_hiring_signals() -> None:
-    from erb.agents.hiring_signals.agent import HiringSignalAgent
+    from erboard.agents.hiring_signals.agent import HiringSignalAgent
 
     repo_analyst = RepositoryAnalystAgent()
     port_eng = HiringSignalAgent()
@@ -256,7 +256,7 @@ def test_profile_resolver_hiring_signals() -> None:
 
 
 def test_profile_resolver_full_excludes_hiring_signals() -> None:
-    from erb.agents.defaults import create_default_agent_registry
+    from erboard.agents.defaults import create_default_agent_registry
 
     registry = create_default_agent_registry()
     resolver = ReviewProfileResolver(registry)
@@ -268,11 +268,11 @@ def test_profile_resolver_full_excludes_hiring_signals() -> None:
 
 
 def test_context_selector_unconditionally_excludes_hiring_signals(tmp_path: Path) -> None:
-    from erb.agents.defaults import create_default_agent_registry
-    from erb.repository.application_context import ApplicationContext
-    from erb.repository.intelligence import RepositoryIntelligence
-    from erb.review.agent_config import AgentConfig
-    from erb.review.context_selector import ContextAgentSelector
+    from erboard.agents.defaults import create_default_agent_registry
+    from erboard.repository.application_context import ApplicationContext
+    from erboard.repository.intelligence import RepositoryIntelligence
+    from erboard.review.agent_config import AgentConfig
+    from erboard.review.context_selector import ContextAgentSelector
 
     registry = create_default_agent_registry()
     config = AgentConfig(always_include=["repository-analyst", "hiring-signals", "architecture"])
@@ -322,9 +322,9 @@ def test_profile_resolver_integrates_with_dependency_resolver() -> None:
 
 
 def test_profile_resolver_quality_selection() -> None:
-    from erb.agents.api_design.agent import ApiDesignAgent
-    from erb.agents.code_quality.agent import CodeQualityAgent
-    from erb.agents.maintainability.agent import MaintainabilityAgent
+    from erboard.agents.api_design.agent import ApiDesignAgent
+    from erboard.agents.code_quality.agent import CodeQualityAgent
+    from erboard.agents.maintainability.agent import MaintainabilityAgent
 
     repo_analyst = RepositoryAnalystAgent()
     architecture = ArchitectureAgent()
@@ -363,7 +363,7 @@ def test_profile_resolver_quality_selection() -> None:
 
 
 def test_profile_resolver_quality_isolation_from_full_registry() -> None:
-    from erb.agents.defaults import create_default_agent_registry
+    from erboard.agents.defaults import create_default_agent_registry
 
     registry = create_default_agent_registry()
     resolver = ReviewProfileResolver(registry)
@@ -407,7 +407,7 @@ def test_profile_resolver_quality_isolation_from_full_registry() -> None:
 
 
 def test_profile_resolver_quality_dependency_closure() -> None:
-    from erb.agents.defaults import create_default_agent_registry
+    from erboard.agents.defaults import create_default_agent_registry
 
     registry = create_default_agent_registry()
     resolver = ReviewProfileResolver(registry)
@@ -421,8 +421,8 @@ def test_profile_resolver_quality_dependency_closure() -> None:
 
 
 def test_profile_resolver_quality_metadata_immutability() -> None:
-    from erb.agents.defaults import create_default_agent_registry
-    from erb.core.agent_group import AgentGroup
+    from erboard.agents.defaults import create_default_agent_registry
+    from erboard.core.agent_group import AgentGroup
 
     registry = create_default_agent_registry()
     resolver = ReviewProfileResolver(registry)
@@ -461,8 +461,8 @@ def test_profile_resolver_quality_metadata_immutability() -> None:
 
 
 def test_profile_resolver_quality_category_boundaries() -> None:
-    from erb.agents.defaults import create_default_agent_registry
-    from erb.core.findings import FindingCategory
+    from erboard.agents.defaults import create_default_agent_registry
+    from erboard.core.findings import FindingCategory
 
     registry = create_default_agent_registry()
     resolver = ReviewProfileResolver(registry)
@@ -488,7 +488,7 @@ def test_profile_resolver_quality_category_boundaries() -> None:
 
 
 def test_profile_resolver_quality_subset_registry() -> None:
-    from erb.agents.code_quality.agent import CodeQualityAgent
+    from erboard.agents.code_quality.agent import CodeQualityAgent
 
     repo_analyst = RepositoryAnalystAgent()
     code_quality = CodeQualityAgent()
@@ -508,9 +508,9 @@ def test_profile_resolver_quality_subset_registry() -> None:
 
 
 def test_quality_profile_resolves_expected_agents() -> None:
-    from erb.agents.api_design.agent import ApiDesignAgent
-    from erb.agents.code_quality.agent import CodeQualityAgent
-    from erb.agents.maintainability.agent import MaintainabilityAgent
+    from erboard.agents.api_design.agent import ApiDesignAgent
+    from erboard.agents.code_quality.agent import CodeQualityAgent
+    from erboard.agents.maintainability.agent import MaintainabilityAgent
 
     repo_analyst = RepositoryAnalystAgent()
     architecture = ArchitectureAgent()
@@ -543,9 +543,9 @@ def test_quality_profile_resolves_expected_agents() -> None:
 
 
 def test_quality_profile_dependency_expansion() -> None:
-    from erb.agents.api_design.agent import ApiDesignAgent
-    from erb.agents.code_quality.agent import CodeQualityAgent
-    from erb.agents.maintainability.agent import MaintainabilityAgent
+    from erboard.agents.api_design.agent import ApiDesignAgent
+    from erboard.agents.code_quality.agent import CodeQualityAgent
+    from erboard.agents.maintainability.agent import MaintainabilityAgent
 
     registry = AgentRegistry(
         [
@@ -577,12 +577,12 @@ def test_quality_profile_dependency_expansion() -> None:
 
 
 def test_quality_profile_excludes_unrelated_specialists() -> None:
-    from erb.agents.api_design.agent import ApiDesignAgent
-    from erb.agents.code_quality.agent import CodeQualityAgent
-    from erb.agents.maintainability.agent import MaintainabilityAgent
-    from erb.agents.performance.agent import PerformanceAgent
-    from erb.agents.scalability.agent import ScalabilityAgent
-    from erb.agents.security.agent import SecurityAgent
+    from erboard.agents.api_design.agent import ApiDesignAgent
+    from erboard.agents.code_quality.agent import CodeQualityAgent
+    from erboard.agents.maintainability.agent import MaintainabilityAgent
+    from erboard.agents.performance.agent import PerformanceAgent
+    from erboard.agents.scalability.agent import ScalabilityAgent
+    from erboard.agents.security.agent import SecurityAgent
 
     agents = [
         RepositoryAnalystAgent(),
@@ -621,9 +621,9 @@ def test_quality_profile_excludes_unrelated_specialists() -> None:
 
 
 def test_profile_resolution_does_not_mutate_agent_metadata() -> None:
-    from erb.agents.api_design.agent import ApiDesignAgent
-    from erb.agents.code_quality.agent import CodeQualityAgent
-    from erb.agents.maintainability.agent import MaintainabilityAgent
+    from erboard.agents.api_design.agent import ApiDesignAgent
+    from erboard.agents.code_quality.agent import CodeQualityAgent
+    from erboard.agents.maintainability.agent import MaintainabilityAgent
 
     architecture = ArchitectureAgent()
     code_quality = CodeQualityAgent()
@@ -670,9 +670,9 @@ def test_profile_resolution_does_not_mutate_agent_metadata() -> None:
 
 
 def test_profile_resolver_auto_with_cli_intelligence(tmp_path: Path) -> None:
-    from erb.agents.defaults import create_default_agent_registry
-    from erb.repository.application_context import ApplicationContext
-    from erb.repository.intelligence import RepositoryIntelligence
+    from erboard.agents.defaults import create_default_agent_registry
+    from erboard.repository.application_context import ApplicationContext
+    from erboard.repository.intelligence import RepositoryIntelligence
 
     registry = create_default_agent_registry()
     resolver = ReviewProfileResolver(registry)
@@ -695,7 +695,7 @@ def test_profile_resolver_auto_with_cli_intelligence(tmp_path: Path) -> None:
 
 
 def test_profile_resolver_auto_without_intelligence_fallback() -> None:
-    from erb.agents.defaults import create_default_agent_registry
+    from erboard.agents.defaults import create_default_agent_registry
 
     registry = create_default_agent_registry()
     resolver = ReviewProfileResolver(registry)

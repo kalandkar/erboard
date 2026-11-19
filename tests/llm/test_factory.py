@@ -1,10 +1,10 @@
 import pytest
 
-from erb.llm.config import LLMConfig, LLMProviderName
-from erb.llm.factory import create_llm_provider
-from erb.llm.providers.gemini import GeminiProvider
-from erb.llm.providers.ollama import OllamaProvider
-from erb.llm.providers.openrouter import OpenRouterProvider
+from erboard.llm.config import LLMConfig, LLMProviderName
+from erboard.llm.factory import create_llm_provider
+from erboard.llm.providers.gemini import GeminiProvider
+from erboard.llm.providers.ollama import OllamaProvider
+from erboard.llm.providers.openrouter import OpenRouterProvider
 
 
 def test_factory_creates_gemini_provider() -> None:

@@ -1,8 +1,8 @@
 import pytest
 from pydantic import BaseModel
 
-from erb.llm.errors import StructuredOutputError
-from erb.llm.structured import parse_structured_output
+from erboard.llm.errors import StructuredOutputError
+from erboard.llm.structured import parse_structured_output
 
 
 class ExampleResponse(BaseModel):

@@ -3,27 +3,27 @@ from pathlib import Path
 
 import pytest
 
-from erb.agents.defaults import (
+from erboard.agents.defaults import (
     create_default_agent_registry,
 )
-from erb.agents.registry import AgentRegistry
-from erb.agents.runner import AgentRunner
-from erb.context.agent_context import build_agent_context
-from erb.core.agent import (
+from erboard.agents.registry import AgentRegistry
+from erboard.agents.runner import AgentRunner
+from erboard.context.agent_context import build_agent_context
+from erboard.core.agent import (
     Agent,
     AgentContext,
     AgentResult,
 )
-from erb.core.findings import (
+from erboard.core.findings import (
     Finding,
     FindingCategory,
     FindingSeverity,
 )
-from erb.core.validation import FindingValidationError
-from erb.evidence.models import EvidenceItem, EvidenceType
-from erb.llm.mock import MockLLMProvider
-from erb.llm.service import LLMService
-from erb.progress import (
+from erboard.core.validation import FindingValidationError
+from erboard.evidence.models import EvidenceItem, EvidenceType
+from erboard.llm.mock import MockLLMProvider
+from erboard.llm.service import LLMService
+from erboard.progress import (
     AgentCompleted,
     AgentStarted,
     CLIProgressReporter,
@@ -36,8 +36,8 @@ from erb.progress import (
     SynthesisCompleted,
     SynthesisStarted,
 )
-from erb.review.checkpoint import get_checkpoint_path
-from erb.review.execution import AgentExecutionStatus
+from erboard.review.checkpoint import get_checkpoint_path
+from erboard.review.execution import AgentExecutionStatus
 
 
 class FirstAgent(Agent):
@@ -607,7 +607,7 @@ def test_runner_checkpoint_preserved_on_synthesis_failure(tmp_path: Path) -> Non
     runner = AgentRunner(agents=[a1])
     with (
         patch(
-            "erb.synthesis.agent.ReviewSynthesisAgent.synthesize",
+            "erboard.synthesis.agent.ReviewSynthesisAgent.synthesize",
             side_effect=RuntimeError("Synthesis unexpected crash"),
         ),
         pytest.raises(RuntimeError, match="Synthesis unexpected crash"),
@@ -624,11 +624,11 @@ def test_runner_recovery_pass_heals_transient_503_specialist_before_synthesis(
     """Transient LLMProviderError on a specialist triggers end-of-loop recovery before synthesis."""
     from unittest.mock import patch
 
-    from erb.core.agent_group import AgentGroup
-    from erb.llm.errors import LLMProviderError
-    from erb.llm.models import LLMUsage
-    from erb.progress import AgentRecoveryStarted, ReviewCompleted
-    from erb.synthesis.models import ReviewSynthesis
+    from erboard.core.agent_group import AgentGroup
+    from erboard.llm.errors import LLMProviderError
+    from erboard.llm.models import LLMUsage
+    from erboard.progress import AgentRecoveryStarted, ReviewCompleted
+    from erboard.synthesis.models import ReviewSynthesis
 
     class Transient503Agent(Agent):
         def __init__(self) -> None:
@@ -672,7 +672,7 @@ def test_runner_recovery_pass_heals_transient_503_specialist_before_synthesis(
         fail_fast=False,
     )
     with patch(
-        "erb.synthesis.agent.ReviewSynthesisAgent.synthesize",
+        "erboard.synthesis.agent.ReviewSynthesisAgent.synthesize",
         return_value=ReviewSynthesis(executive_summary="Clean synthesis"),
     ):
         state = runner.run_review(tmp_path, checkpoint_dir=chk_dir, cleanup_checkpoint=True)
@@ -701,9 +701,9 @@ def test_runner_partial_completion_retains_checkpoint_and_resumes_only_failed_ag
     """When a specialist fails, retain checkpoint.json and resume only the missing agent."""
     from unittest.mock import patch
 
-    from erb.core.agent_group import AgentGroup
-    from erb.llm.errors import LLMProviderError
-    from erb.synthesis.models import ReviewSynthesis
+    from erboard.core.agent_group import AgentGroup
+    from erboard.llm.errors import LLMProviderError
+    from erboard.synthesis.models import ReviewSynthesis
 
     class ToggleFailingAgent(Agent):
         def __init__(self, should_fail: bool = True) -> None:
@@ -734,7 +734,7 @@ def test_runner_partial_completion_retains_checkpoint_and_resumes_only_failed_ag
 
     runner = AgentRunner(agents=[a1, a2, toggle], fail_fast=False)
     with patch(
-        "erb.synthesis.agent.ReviewSynthesisAgent.synthesize",
+        "erboard.synthesis.agent.ReviewSynthesisAgent.synthesize",
         return_value=ReviewSynthesis(executive_summary="Partial synthesis"),
     ):
         partial_state = runner.run_review(
@@ -753,7 +753,7 @@ def test_runner_partial_completion_retains_checkpoint_and_resumes_only_failed_ag
     toggle.should_fail = False
     toggle.call_count = 0
     with patch(
-        "erb.synthesis.agent.ReviewSynthesisAgent.synthesize",
+        "erboard.synthesis.agent.ReviewSynthesisAgent.synthesize",
         return_value=ReviewSynthesis(executive_summary="Full synthesis"),
     ):
         clean_state = runner.run_review(
@@ -771,8 +771,8 @@ def test_runner_synthesis_fallback_retains_checkpoint_and_retries_only_synthesis
     tmp_path: Path,
 ) -> None:
     """When synthesis falls back on LLM error, retain checkpoint.json and retry synthesis."""
-    from erb.llm.errors import LLMProviderError
-    from erb.synthesis.models import ReviewSynthesis, SynthesizedFinding
+    from erboard.llm.errors import LLMProviderError
+    from erboard.synthesis.models import ReviewSynthesis, SynthesizedFinding
 
     (tmp_path / "app.py").write_text("print('ok')", encoding="utf-8")
     chk_dir = tmp_path / "chk_reports"
@@ -871,8 +871,8 @@ def test_runner_synthesis_fallback_retains_checkpoint_and_retries_only_synthesis
 def test_runner_ollama_404_renders_ollama_panel_never_vertex(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from erb.core.agent import Agent, AgentContext, AgentResult
-    from erb.llm.errors import AuthCircuitBreakerError
+    from erboard.core.agent import Agent, AgentContext, AgentResult
+    from erboard.llm.errors import AuthCircuitBreakerError
 
     monkeypatch.setenv("ERB_VERTEX_API_KEY", "AQ.test1234abcd")
 
@@ -911,8 +911,8 @@ def test_runner_ollama_404_renders_ollama_panel_never_vertex(
 def test_runner_ollama_cloud_model_404_renders_signin_guidance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from erb.core.agent import Agent, AgentContext, AgentResult
-    from erb.llm.errors import AuthCircuitBreakerError
+    from erboard.core.agent import Agent, AgentContext, AgentResult
+    from erboard.llm.errors import AuthCircuitBreakerError
 
     monkeypatch.setenv("ERB_VERTEX_API_KEY", "AQ.test1234abcd")
 
@@ -948,8 +948,8 @@ def test_runner_ollama_cloud_model_404_renders_signin_guidance(
 def test_runner_vertex_404_still_triggers_vertex_panel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from erb.core.agent import Agent, AgentContext, AgentResult
-    from erb.llm.errors import AuthCircuitBreakerError
+    from erboard.core.agent import Agent, AgentContext, AgentResult
+    from erboard.llm.errors import AuthCircuitBreakerError
 
     monkeypatch.setenv("ERB_VERTEX_API_KEY", "AQ.test1234abcd")
 

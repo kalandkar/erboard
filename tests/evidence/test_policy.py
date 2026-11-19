@@ -1,5 +1,5 @@
-from erb.evidence.policy import EvidencePolicy
-from erb.evidence.source_roles import SourceRole
+from erboard.evidence.policy import EvidencePolicy
+from erboard.evidence.source_roles import SourceRole
 
 
 def test_default_policy_has_broad_repository_access() -> None:

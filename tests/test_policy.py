@@ -8,19 +8,19 @@ from unittest.mock import patch
 
 from typer.testing import CliRunner
 
-from erb.cli import app
-from erb.core.findings import FindingCategory, FindingSeverity
-from erb.policy import (
+from erboard.cli import app
+from erboard.core.findings import FindingCategory, FindingSeverity
+from erboard.policy import (
     FailureThreshold,
     PolicyResult,
     ReviewPolicy,
     ReviewPolicyEvaluator,
 )
-from erb.reporting import FinalReviewReport, ReportFormatter, ReviewStatistics
-from erb.repository.intelligence import RepositoryIntelligence
-from erb.review.execution import AgentExecutionStatus, ReviewExecution
-from erb.review.state import ReviewState
-from erb.synthesis.models import ReviewSynthesis, SynthesizedFinding
+from erboard.reporting import FinalReviewReport, ReportFormatter, ReviewStatistics
+from erboard.repository.intelligence import RepositoryIntelligence
+from erboard.review.execution import AgentExecutionStatus, ReviewExecution
+from erboard.review.state import ReviewState
+from erboard.synthesis.models import ReviewSynthesis, SynthesizedFinding
 
 runner = CliRunner()
 
@@ -263,8 +263,8 @@ def _mock_state_with_finding(repository_path: Path, severity: FindingSeverity) -
 def test_cli_fail_on_high_passes_when_only_medium(tmp_path: Path) -> None:
     mock_state = _mock_state_with_finding(tmp_path, FindingSeverity.MEDIUM)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -279,8 +279,8 @@ def test_cli_fail_on_high_passes_when_only_medium(tmp_path: Path) -> None:
 def test_cli_fail_on_high_fails_when_high_finding(tmp_path: Path) -> None:
     mock_state = _mock_state_with_finding(tmp_path, FindingSeverity.HIGH)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -296,8 +296,8 @@ def test_cli_fail_on_high_fails_when_high_finding(tmp_path: Path) -> None:
 def test_cli_fail_on_critical_passes_when_high_finding(tmp_path: Path) -> None:
     mock_state = _mock_state_with_finding(tmp_path, FindingSeverity.HIGH)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -312,8 +312,8 @@ def test_cli_fail_on_critical_passes_when_high_finding(tmp_path: Path) -> None:
 def test_cli_default_fail_on_none_passes_even_with_critical(tmp_path: Path) -> None:
     mock_state = _mock_state_with_finding(tmp_path, FindingSeverity.CRITICAL)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -327,8 +327,8 @@ def test_cli_default_fail_on_none_passes_even_with_critical(tmp_path: Path) -> N
 def test_cli_fail_on_json_output(tmp_path: Path) -> None:
     mock_state = _mock_state_with_finding(tmp_path, FindingSeverity.HIGH)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,

@@ -1,8 +1,8 @@
-# ERB Evaluation Baseline
+# ERBoard Evaluation Baseline
 
-This document records the baseline evaluation results for Engineering Review Board (ERB) against the test fixtures introduced in Step 116.
+This document records the baseline evaluation results for ERBoard (Engineering Review Board) against the test fixtures introduced in Step 116.
 
-The purpose of the evaluation fixture suite is to measure whether ERB's findings are **correct**, not only whether the pipeline executes cleanly.
+The purpose of the evaluation fixture suite is to measure whether ERBoard's findings are **correct**, not only whether the pipeline executes cleanly.
 
 ---
 
@@ -12,7 +12,7 @@ The purpose of the evaluation fixture suite is to measure whether ERB's findings
 fixture repo + expected.json
         │
         ▼
-   erb review --format json
+   erboard review --format json
         │
         ▼
      score.py  ──►  recall / false claims / severity calibration / tokens / time
@@ -39,7 +39,7 @@ fixture repo + expected.json
 
 ## Verification of Known Bug Detection (Pre-Step 115)
 
-Prior to Step 115 (commit `2f7dbb6`), `src/erb/repository/dependencies.py` did not recognize `uv.lock`. When running against any repository managed by `uv` (including `clean-controls` and ERB itself):
+Prior to Step 115 (commit `2f7dbb6`), `src/erboard/repository/dependencies.py` did not recognize `uv.lock`. When running against any repository managed by `uv` (including `clean-controls` and ERBoard itself):
 
 - **Repository Analyzer**: Reported `has_lockfile = False`.
 - **`dependency-security` Agent**: Emitted a false-positive finding claiming "No lockfile detected in repository".
@@ -56,7 +56,7 @@ With the `clean-controls` fixture in Step 116, this regression is deterministica
 
 - **Model**: `gemini-3.5-flash-lite`
 - **Date**: 2026-09-29
-- **ERB Commit**: `44e45f6`
+- **ERBoard Commit**: `44e45f6`
 - **Runs**: 1 per fixture
 
 #### `planted-issues` Results

@@ -1,6 +1,6 @@
-from erb.core.agent import AgentResult
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.state import ReviewState
+from erboard.core.agent import AgentResult
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.state import ReviewState
 
 
 def test_review_state_stores_agent_results(

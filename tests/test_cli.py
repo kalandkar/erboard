@@ -9,15 +9,15 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-from erb.cli import app
-from erb.core.findings import FindingCategory, FindingSeverity
-from erb.llm.config import LLMConfig, LLMProviderName
-from erb.llm.configuration import build_llm_config
-from erb.llm.defaults import DEFAULT_MODELS
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.execution import AgentExecutionStatus, ReviewExecution
-from erb.review.state import ReviewState
-from erb.synthesis.models import ReviewSynthesis, SynthesizedFinding
+from erboard.cli import app
+from erboard.core.findings import FindingCategory, FindingSeverity
+from erboard.llm.config import LLMConfig, LLMProviderName
+from erboard.llm.configuration import build_llm_config
+from erboard.llm.defaults import DEFAULT_MODELS
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.execution import AgentExecutionStatus, ReviewExecution
+from erboard.review.state import ReviewState
+from erboard.synthesis.models import ReviewSynthesis, SynthesizedFinding
 
 runner = CliRunner()
 
@@ -88,7 +88,7 @@ def test_hello() -> None:
 
     assert result.exit_code == 0
     assert "Engineering Review Board is ready." in result.stdout
-    assert "Engineering Review Board (ERB) v" in result.stdout
+    assert "ERBoard (Engineering Review Board) v" in result.stdout
     assert _UNIFIED_TAGLINE in " ".join(result.stdout.split())
     assert "24 defect specialist agents" in result.stdout
     assert "--hiring-signals" in result.stdout
@@ -154,7 +154,7 @@ def test_cli_bare_invocation_shows_intro_and_help() -> None:
     assert result.exit_code == 0
     assert result.output == help_result.output
     assert "Missing command." not in result.output
-    assert "Engineering Review Board (ERB)" in result.stdout
+    assert "ERBoard (Engineering Review Board)" in result.stdout
     assert _UNIFIED_TAGLINE in result.stdout
     assert "Defect Review" in result.stdout
     assert "Hiring Signals" in result.stdout
@@ -174,7 +174,7 @@ def test_cli_root_help_displays_intro_and_quick_start() -> None:
     result = wide_runner.invoke(app, ["--help"])
 
     assert result.exit_code == 0
-    assert "Engineering Review Board (ERB)" in result.stdout
+    assert "ERBoard (Engineering Review Board)" in result.stdout
     assert _UNIFIED_TAGLINE in result.stdout
     assert "erboard dashboard [repo]" in result.stdout
     assert "Quick Start:" in result.stdout
@@ -203,8 +203,8 @@ def test_cli_rejects_conflicting_providers(tmp_path: Path) -> None:
 def test_cli_selection_gemini(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider") as mock_factory,
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -220,8 +220,8 @@ def test_cli_selection_gemini(tmp_path: Path) -> None:
 def test_cli_selection_openrouter(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider") as mock_factory,
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -237,8 +237,8 @@ def test_cli_selection_openrouter(tmp_path: Path) -> None:
 def test_cli_selection_ollama(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider") as mock_factory,
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -254,8 +254,8 @@ def test_cli_selection_ollama(tmp_path: Path) -> None:
 def test_cli_model_override(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider") as mock_factory,
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -272,8 +272,8 @@ def test_cli_model_override(tmp_path: Path) -> None:
 def test_cli_review_renders_report(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -291,9 +291,9 @@ def test_cli_review_renders_report(tmp_path: Path) -> None:
 def test_cli_review_refresh_ui_flag(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
-        patch("erb.reporting.html_dashboard.persist_html_dashboard") as mock_persist,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.reporting.html_dashboard.persist_html_dashboard") as mock_persist,
     ):
         mock_persist.return_value = (tmp_path, tmp_path / "report.json")
         result = runner.invoke(
@@ -309,8 +309,8 @@ def test_cli_review_refresh_ui_flag(tmp_path: Path) -> None:
 def test_cli_review_explicit_terminal_format(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -326,8 +326,8 @@ def test_cli_review_explicit_terminal_format(tmp_path: Path) -> None:
 def test_cli_review_explicit_text_format(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -343,8 +343,8 @@ def test_cli_review_explicit_text_format(tmp_path: Path) -> None:
 def test_cli_review_json_format(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -362,8 +362,8 @@ def test_cli_review_json_file_output(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     output_file = tmp_path / "review.json"
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -416,8 +416,8 @@ def test_build_llm_config_precedence(monkeypatch) -> None:
 def test_cli_profile_quality(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -435,8 +435,8 @@ def test_cli_profile_quality(tmp_path: Path) -> None:
 def test_cli_review_profile_quality(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -474,8 +474,8 @@ def test_cli_review_profile_quality(tmp_path: Path) -> None:
 def test_cli_review_output_format_alias_json(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -490,8 +490,8 @@ def test_cli_review_output_format_alias_json(tmp_path: Path) -> None:
 def test_cli_review_profile_auto_default(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -530,8 +530,8 @@ def test_cli_review_profile_auto_default(tmp_path: Path) -> None:
 def test_cli_review_profile_full_explicit(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -563,9 +563,9 @@ def test_cli_review_profile_full_explicit(tmp_path: Path) -> None:
 
 def test_cli_review_hiring_signals_explicit_enable(tmp_path: Path) -> None:
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli._run_hiring_signals_workflow") as mock_ph_workflow,
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli._run_hiring_signals_workflow") as mock_ph_workflow,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         result = runner.invoke(
             app,
@@ -584,10 +584,10 @@ def test_cli_review_hiring_signals_generates_dedicated_files(
     (tmp_path / "main.py").write_text("print('hello world')\n", encoding="utf-8")
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
 
-    from erb.llm.mock import MockLLMProvider
+    from erboard.llm.mock import MockLLMProvider
 
     mock_provider = MockLLMProvider()
-    with patch("erb.cli.create_llm_provider", return_value=mock_provider):
+    with patch("erboard.cli.create_llm_provider", return_value=mock_provider):
         result = runner.invoke(
             app,
             ["review", str(tmp_path), "--hiring-signals", "--no-serve"],
@@ -609,8 +609,8 @@ def test_cli_review_hiring_signals_generates_dedicated_files(
 def test_cli_review_hiring_signals_explicit_disable(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -636,13 +636,13 @@ def test_cli_review_never_prompts_interactive(
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
 
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
 
-        # Standard erb review never asks and never runs hiring-signals
+        # Standard erboard review never asks and never runs hiring-signals
         result = runner.invoke(
             app,
             ["review", str(tmp_path)],
@@ -659,8 +659,8 @@ def test_cli_review_never_prompts_interactive(
 def test_cli_review_hiring_signals_non_interactive_never_prompts(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -688,7 +688,7 @@ def test_cli_dashboard_hiring_signals_flag(tmp_path: Path, monkeypatch: pytest.M
         encoding="utf-8",
     )
 
-    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+    with patch("erboard.reporting.server.run_dashboard_server") as mock_server:
         result = runner.invoke(
             app,
             ["dashboard", "sample-repo", "--hiring-signals", "--serve"],
@@ -710,8 +710,8 @@ def test_cli_review_profile_invalid(tmp_path: Path) -> None:
 
 def test_cli_review_cancellation_exits_nonzero(tmp_path: Path) -> None:
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", side_effect=KeyboardInterrupt),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", side_effect=KeyboardInterrupt),
     ):
         result = runner.invoke(
             app,
@@ -723,8 +723,8 @@ def test_cli_review_cancellation_exits_nonzero(tmp_path: Path) -> None:
 
 def test_cli_review_cancellation_json_clean_stdout(tmp_path: Path) -> None:
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", side_effect=KeyboardInterrupt),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", side_effect=KeyboardInterrupt),
     ):
         result = runner.invoke(
             app,
@@ -739,8 +739,8 @@ def test_cli_review_cancellation_json_clean_stdout(tmp_path: Path) -> None:
 def test_cli_review_cancellation_no_output_file(tmp_path: Path) -> None:
     output_file = tmp_path / "review.json"
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", side_effect=KeyboardInterrupt),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", side_effect=KeyboardInterrupt),
     ):
         result = runner.invoke(
             app,
@@ -762,8 +762,8 @@ def test_cli_default_review_exits_zero_regardless_of_findings(tmp_path: Path) ->
     )
     mock_state = _mock_review_state_with_findings(tmp_path, [finding])
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -785,8 +785,8 @@ def test_cli_review_passing_gate(tmp_path: Path) -> None:
     )
     mock_state = _mock_review_state_with_findings(tmp_path, [finding])
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -810,8 +810,8 @@ def test_cli_review_failing_gate(tmp_path: Path) -> None:
     )
     mock_state = _mock_review_state_with_findings(tmp_path, [finding])
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -836,8 +836,8 @@ def test_cli_review_failing_gate_valid_json(tmp_path: Path) -> None:
     )
     mock_state = _mock_review_state_with_findings(tmp_path, [finding])
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -864,8 +864,8 @@ def test_cli_review_passing_gate_valid_json(tmp_path: Path) -> None:
     )
     mock_state = _mock_review_state_with_findings(tmp_path, [finding])
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -883,8 +883,8 @@ def test_cli_review_passing_gate_valid_json(tmp_path: Path) -> None:
 def test_cli_review_multi_profile_combined_execution(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -919,8 +919,8 @@ def test_cli_review_multi_profile_combined_execution(tmp_path: Path) -> None:
 def test_cli_review_multi_profile_order_independence(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -972,8 +972,8 @@ def test_cli_review_multi_profile_order_independence(tmp_path: Path) -> None:
 def test_cli_review_multi_profile_json(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -998,8 +998,8 @@ def test_cli_review_multi_profile_json(tmp_path: Path) -> None:
 def test_cli_config_propagation_explicit_options(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -1033,8 +1033,8 @@ def test_cli_config_propagation_explicit_options(tmp_path: Path) -> None:
 
 def test_cli_invalid_configuration_fails_before_execution(tmp_path: Path) -> None:
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review") as mock_run_review,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review") as mock_run_review,
     ):
         # Conflicting providers should fail before runner execution
         result = runner.invoke(
@@ -1054,8 +1054,8 @@ def test_cli_invalid_configuration_fails_before_execution(tmp_path: Path) -> Non
 def test_cli_default_configuration_values(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -1075,8 +1075,8 @@ def test_cli_default_configuration_values(tmp_path: Path) -> None:
 def test_cli_review_skip_comma_separated(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -1098,8 +1098,8 @@ def test_cli_review_skip_comma_separated(tmp_path: Path) -> None:
 def test_cli_review_skip_repeatable(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -1128,8 +1128,8 @@ def test_cli_review_skip_repeatable(tmp_path: Path) -> None:
 
 def test_cli_review_skip_disallow_repository_analyst(tmp_path: Path) -> None:
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         result = runner.invoke(
             app,
@@ -1144,8 +1144,8 @@ def test_cli_review_skip_disallow_repository_analyst(tmp_path: Path) -> None:
 
 def test_cli_review_skip_unknown_agent(tmp_path: Path) -> None:
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         result = runner.invoke(
             app,
@@ -1174,8 +1174,8 @@ def test_cli_review_custom_agent_config(tmp_path: Path) -> None:
     )
 
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -1199,8 +1199,8 @@ def test_cli_review_custom_agent_config(tmp_path: Path) -> None:
 def test_ci_contract_successful_review_exits_zero(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(app, ["review", str(tmp_path)])
         assert result.exit_code == 0
@@ -1218,8 +1218,8 @@ def test_ci_contract_policy_failure_exits_one_and_preserves_report(tmp_path: Pat
     )
     mock_state = _mock_review_state_with_findings(tmp_path, [finding])
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(app, ["review", str(tmp_path), "--fail-on", "high"])
         assert result.exit_code == 1
@@ -1241,8 +1241,8 @@ def test_ci_contract_policy_pass_exits_zero(tmp_path: Path) -> None:
     )
     mock_state = _mock_review_state_with_findings(tmp_path, [finding])
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(app, ["review", str(tmp_path), "--fail-on", "critical"])
         assert result.exit_code == 0
@@ -1261,8 +1261,8 @@ def test_ci_contract_json_policy_failure_exit_one_and_valid_json(tmp_path: Path)
     )
     mock_state = _mock_review_state_with_findings(tmp_path, [finding])
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -1288,8 +1288,8 @@ def test_ci_contract_json_policy_pass_exit_zero_and_valid_json(tmp_path: Path) -
     )
     mock_state = _mock_review_state_with_findings(tmp_path, [finding])
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -1305,9 +1305,9 @@ def test_ci_contract_json_policy_pass_exit_zero_and_valid_json(tmp_path: Path) -
 
 def test_ci_contract_execution_failure_distinct_from_policy_failure(tmp_path: Path) -> None:
     with (
-        patch("erb.cli.create_llm_provider"),
+        patch("erboard.cli.create_llm_provider"),
         patch(
-            "erb.cli.AgentRunner.run_review",
+            "erboard.cli.AgentRunner.run_review",
             side_effect=RuntimeError("Provider connection lost"),
         ),
     ):
@@ -1331,8 +1331,8 @@ def test_ci_contract_execution_failure_distinct_from_policy_failure(tmp_path: Pa
 
 def test_ci_contract_configuration_failure_before_execution(tmp_path: Path) -> None:
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review") as mock_run_review,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review") as mock_run_review,
     ):
         result = runner.invoke(
             app,
@@ -1344,8 +1344,8 @@ def test_ci_contract_configuration_failure_before_execution(tmp_path: Path) -> N
 
 def test_ci_contract_invalid_repository_path() -> None:
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review") as mock_run_review,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review") as mock_run_review,
     ):
         result = runner.invoke(
             app,
@@ -1358,8 +1358,8 @@ def test_ci_contract_invalid_repository_path() -> None:
 def test_ci_contract_json_stdout_purity(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -1385,8 +1385,8 @@ def test_ci_contract_deterministic_exit(tmp_path: Path) -> None:
     )
     mock_state = _mock_review_state_with_findings(tmp_path, [finding])
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result1 = runner.invoke(
             app,
@@ -1417,8 +1417,8 @@ def test_ci_contract_provider_independence(tmp_path: Path, provider_flag: str) -
     )
     mock_state = _mock_review_state_with_findings(tmp_path, [finding])
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         # 1. Policy failure exits 1 across all providers
         result_fail = runner.invoke(
@@ -1445,8 +1445,8 @@ def test_ci_contract_provider_independence(tmp_path: Path, provider_flag: str) -
 def test_cli_debug_flag_forwarded_from_root(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider") as mock_factory,
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -1463,8 +1463,8 @@ def test_cli_debug_flag_forwarded_from_root(tmp_path: Path) -> None:
 def test_cli_debug_flag_forwarded_from_subcommand(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider") as mock_factory,
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -1481,8 +1481,8 @@ def test_cli_debug_flag_forwarded_from_subcommand(tmp_path: Path) -> None:
 def test_cli_debug_defaults_to_false(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider") as mock_factory,
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -1498,8 +1498,8 @@ def test_cli_debug_defaults_to_false(tmp_path: Path) -> None:
 def test_cli_debug_mode_json_stdout_purity(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
     ):
         result = runner.invoke(
             app,
@@ -1523,7 +1523,7 @@ def test_cli_dashboard_no_reports_exits_2(tmp_path: Path) -> None:
     result = runner.invoke(app, ["dashboard", str(empty_dir), "--no-serve"])
 
     assert result.exit_code == 2
-    assert "No ERB reports found" in result.output
+    assert "No ERBoard reports found" in result.output
 
 
 def test_cli_dashboard_refresh_ui_without_serving(tmp_path: Path) -> None:
@@ -1602,7 +1602,7 @@ def test_cli_reports_alias(tmp_path: Path) -> None:
     result = runner.invoke(app, ["reports", str(empty_dir), "--no-serve"])
 
     assert result.exit_code == 2
-    assert "No ERB reports found" in result.output
+    assert "No ERBoard reports found" in result.output
 
 
 def test_cli_dashboard_serve_invokes_server(tmp_path: Path) -> None:
@@ -1611,7 +1611,7 @@ def test_cli_dashboard_serve_invokes_server(tmp_path: Path) -> None:
     manifest_file = reports_dir / "manifest.json"
     manifest_file.write_text(json.dumps({"reports": []}), encoding="utf-8")
 
-    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+    with patch("erboard.reporting.server.run_dashboard_server") as mock_server:
         result = runner.invoke(
             app,
             ["dashboard", str(reports_dir), "--serve", "--port", "9876", "--no-open"],
@@ -1626,7 +1626,7 @@ def test_cli_dashboard_serve_invokes_server(tmp_path: Path) -> None:
             block=True,
         )
 
-    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+    with patch("erboard.reporting.server.run_dashboard_server") as mock_server:
         result = runner.invoke(
             app,
             [
@@ -1670,8 +1670,8 @@ def test_cli_reports_dot_and_slug_resolution(
 
     monkeypatch.chdir(job_repo_dir)
 
-    # 1. 'erb reports .' from inside ai-job-search-assistant
-    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+    # 1. 'erboard reports .' from inside ai-job-search-assistant
+    with patch("erboard.reporting.server.run_dashboard_server") as mock_server:
         result = runner.invoke(app, ["reports", ".", "--serve", "--no-open"])
         assert result.exit_code == 0
         mock_server.assert_called_once_with(
@@ -1682,8 +1682,8 @@ def test_cli_reports_dot_and_slug_resolution(
             block=True,
         )
 
-    # 2. 'erb reports ai-job-search-assistant' by slug
-    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+    # 2. 'erboard reports ai-job-search-assistant' by slug
+    with patch("erboard.reporting.server.run_dashboard_server") as mock_server:
         result = runner.invoke(app, ["reports", "ai-job-search-assistant", "--serve", "--no-open"])
         assert result.exit_code == 0
         mock_server.assert_called_once_with(
@@ -1732,7 +1732,7 @@ def test_cli_dashboard_interactive_selection(
     )
 
     # 1. Select project 1 interactively
-    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+    with patch("erboard.reporting.server.run_dashboard_server") as mock_server:
         result = runner.invoke(app, ["dashboard", "--serve", "--no-open"], input="1\n")
         assert result.exit_code == 0
         assert "Available project reports:" in result.output
@@ -1745,7 +1745,7 @@ def test_cli_dashboard_interactive_selection(
         )
 
     # 2. Select project 2 interactively
-    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+    with patch("erboard.reporting.server.run_dashboard_server") as mock_server:
         result = runner.invoke(app, ["dashboard", "--serve", "--no-open"], input="2\n")
         assert result.exit_code == 0
         mock_server.assert_called_once_with(
@@ -1782,7 +1782,7 @@ def test_cli_dashboard_single_project_auto_selects(
         encoding="utf-8",
     )
 
-    with patch("erb.reporting.server.run_dashboard_server") as mock_server:
+    with patch("erboard.reporting.server.run_dashboard_server") as mock_server:
         result = runner.invoke(app, ["dashboard", "--serve", "--no-open"])
         assert result.exit_code == 0
         assert "Opening reports for my-only-project" in result.output
@@ -1800,8 +1800,8 @@ def test_cli_review_resume_and_fresh_flags(tmp_path: Path) -> None:
 
     # 1. Explicit --resume
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state) as mock_run_review,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state) as mock_run_review,
     ):
         result = runner.invoke(app, ["review", str(tmp_path), "--resume"])
         assert result.exit_code == 0
@@ -1809,8 +1809,8 @@ def test_cli_review_resume_and_fresh_flags(tmp_path: Path) -> None:
 
     # 2. Explicit --no-resume
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state) as mock_run_review,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state) as mock_run_review,
     ):
         result = runner.invoke(app, ["review", str(tmp_path), "--no-resume"])
         assert result.exit_code == 0
@@ -1818,9 +1818,9 @@ def test_cli_review_resume_and_fresh_flags(tmp_path: Path) -> None:
 
     # 3. Explicit --fresh deletes checkpoint and sets resume=False
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.review.checkpoint.delete_checkpoint") as mock_delete,
-        patch("erb.cli.AgentRunner.run_review", return_value=mock_state) as mock_run_review,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.review.checkpoint.delete_checkpoint") as mock_delete,
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state) as mock_run_review,
     ):
         result = runner.invoke(app, ["review", str(tmp_path), "--fresh"])
         assert result.exit_code == 0
@@ -1833,8 +1833,8 @@ def test_cli_review_fail_fast_flag(tmp_path: Path) -> None:
 
     # Default is fail_fast=False in review CLI
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_cls.return_value.run_review.return_value = mock_state
         result = runner.invoke(app, ["review", str(tmp_path)])
@@ -1843,8 +1843,8 @@ def test_cli_review_fail_fast_flag(tmp_path: Path) -> None:
 
     # Explicit --fail-fast
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_cls.return_value.run_review.return_value = mock_state
         result = runner.invoke(app, ["review", str(tmp_path), "--fail-fast"])
@@ -1970,7 +1970,7 @@ def test_rich_help_suggestion_style() -> None:
 
 
 def test_cli_review_help_documents_hiring_signals() -> None:
-    """Verify erb review --help explicitly documents --hiring-signals as an isolated agent."""
+    """Verify erboard review --help explicitly documents --hiring-signals as an isolated agent."""
     import re
 
     wide_runner = CliRunner(env={"COLUMNS": "160"})
@@ -1987,8 +1987,8 @@ def test_cli_review_help_documents_hiring_signals() -> None:
 def test_cli_review_comma_separated_profiles(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -2198,8 +2198,8 @@ def test_cli_setup_interactive_simulated_vertex_ai_express_mode(
 def test_cli_review_vertex_ai_flags_resolution(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -2222,8 +2222,8 @@ def test_cli_review_vertex_ai_flags_resolution(tmp_path: Path) -> None:
 def test_cli_review_gemini_and_vertex_ai_upgrades(tmp_path: Path) -> None:
     mock_state = _mock_review_state(tmp_path)
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_instance = mock_runner_cls.return_value
         mock_runner_instance.run_review.return_value = mock_state
@@ -2265,12 +2265,12 @@ def test_cli_partial_review_retains_checkpoint_writes_report_and_resumes_cleanly
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Partial completion keeps checkpoint.json + heal hint; re-running runs failed agent only."""
-    from erb.core.agent import Agent, AgentContext, AgentResult
-    from erb.core.agent_group import AgentGroup
-    from erb.llm.errors import LLMProviderError
-    from erb.llm.mock import MockLLMProvider
-    from erb.reporting.html_dashboard import get_project_reports_dir, sanitize_project_name
-    from erb.review.checkpoint import get_checkpoint_path
+    from erboard.core.agent import Agent, AgentContext, AgentResult
+    from erboard.core.agent_group import AgentGroup
+    from erboard.llm.errors import LLMProviderError
+    from erboard.llm.mock import MockLLMProvider
+    from erboard.reporting.html_dashboard import get_project_reports_dir, sanitize_project_name
+    from erboard.review.checkpoint import get_checkpoint_path
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
@@ -2309,10 +2309,10 @@ def test_cli_partial_review_retains_checkpoint_writes_report_and_resumes_cleanly
 
     with (
         patch(
-            "erb.review.dependencies.AgentDependencyResolver.resolve",
+            "erboard.review.dependencies.AgentDependencyResolver.resolve",
             return_value=[foundation, security, scalability],
         ),
-        patch("erb.cli.create_llm_provider", return_value=MockLLMProvider()),
+        patch("erboard.cli.create_llm_provider", return_value=MockLLMProvider()),
     ):
         res1 = runner.invoke(
             app,
@@ -2344,10 +2344,10 @@ def test_cli_partial_review_retains_checkpoint_writes_report_and_resumes_cleanly
 
     with (
         patch(
-            "erb.review.dependencies.AgentDependencyResolver.resolve",
+            "erboard.review.dependencies.AgentDependencyResolver.resolve",
             return_value=[foundation, security, scalability],
         ),
-        patch("erb.cli.create_llm_provider", return_value=MockLLMProvider()),
+        patch("erboard.cli.create_llm_provider", return_value=MockLLMProvider()),
     ):
         res2 = runner.invoke(
             app,
@@ -2366,13 +2366,13 @@ def test_cli_synthesis_fallback_retains_checkpoint_and_skips_agents_on_resume(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Deterministic synthesis fallback retains checkpoint.json; re-run runs 0 specialist agents."""
-    from erb.core.agent import Agent, AgentContext, AgentResult
-    from erb.core.agent_group import AgentGroup
-    from erb.core.findings import Finding
-    from erb.evidence.models import EvidenceItem, EvidenceType
-    from erb.llm.errors import LLMProviderError
-    from erb.review.checkpoint import get_checkpoint_path
-    from erb.synthesis.models import ReviewSynthesis, SynthesizedFinding
+    from erboard.core.agent import Agent, AgentContext, AgentResult
+    from erboard.core.agent_group import AgentGroup
+    from erboard.core.findings import Finding
+    from erboard.evidence.models import EvidenceItem, EvidenceType
+    from erboard.llm.errors import LLMProviderError
+    from erboard.review.checkpoint import get_checkpoint_path
+    from erboard.synthesis.models import ReviewSynthesis, SynthesizedFinding
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
@@ -2459,10 +2459,10 @@ def test_cli_synthesis_fallback_retains_checkpoint_and_skips_agents_on_resume(
 
     with (
         patch(
-            "erb.review.dependencies.AgentDependencyResolver.resolve",
+            "erboard.review.dependencies.AgentDependencyResolver.resolve",
             return_value=[foundation, architecture],
         ),
-        patch("erb.cli.create_llm_provider", return_value=fake_llm),
+        patch("erboard.cli.create_llm_provider", return_value=fake_llm),
     ):
         res1 = runner.invoke(
             app,
@@ -2482,10 +2482,10 @@ def test_cli_synthesis_fallback_retains_checkpoint_and_skips_agents_on_resume(
     fake_llm.should_fail_synthesis = False
     with (
         patch(
-            "erb.review.dependencies.AgentDependencyResolver.resolve",
+            "erboard.review.dependencies.AgentDependencyResolver.resolve",
             return_value=[foundation, architecture],
         ),
-        patch("erb.cli.create_llm_provider", return_value=fake_llm),
+        patch("erboard.cli.create_llm_provider", return_value=fake_llm),
     ):
         res2 = runner.invoke(
             app,
@@ -2502,11 +2502,11 @@ def test_cli_partial_review_cwd_uses_dot_heal_hint_and_keeps_json_stdout_clean(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Running 'erb review .' emits dot heal hint to stderr while keeping JSON stdout valid."""
-    from erb.core.agent import Agent, AgentContext, AgentResult
-    from erb.core.agent_group import AgentGroup
-    from erb.llm.errors import LLMProviderError
-    from erb.llm.mock import MockLLMProvider
+    """Running 'erboard review .' emits dot heal hint to stderr while keeping JSON stdout valid."""
+    from erboard.core.agent import Agent, AgentContext, AgentResult
+    from erboard.core.agent_group import AgentGroup
+    from erboard.llm.errors import LLMProviderError
+    from erboard.llm.mock import MockLLMProvider
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
@@ -2541,10 +2541,10 @@ def test_cli_partial_review_cwd_uses_dot_heal_hint_and_keeps_json_stdout_clean(
 
     with (
         patch(
-            "erb.review.dependencies.AgentDependencyResolver.resolve",
+            "erboard.review.dependencies.AgentDependencyResolver.resolve",
             return_value=agents,
         ),
-        patch("erb.cli.create_llm_provider", return_value=MockLLMProvider()),
+        patch("erboard.cli.create_llm_provider", return_value=MockLLMProvider()),
     ):
         res = runner.invoke(
             app,
@@ -2567,7 +2567,7 @@ def test_cli_review_privacy_prompt_displays_provider_details_and_proceeds_on_yes
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("erb.cli._is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("erboard.cli._is_interactive_stdin", lambda: True)
     monkeypatch.delenv("ERB_NO_CONFIRMATION", raising=False)
     monkeypatch.delenv("ERB_OLLAMA_BASE_URL", raising=False)
     mock_state = _mock_review_state(tmp_path)
@@ -2673,8 +2673,8 @@ def test_cli_review_privacy_prompt_displays_provider_details_and_proceeds_on_yes
 
     for args, user_input, expected_fragments in cases:
         with (
-            patch("erb.cli.create_llm_provider"),
-            patch("erb.cli.AgentRunner") as mock_runner_cls,
+            patch("erboard.cli.create_llm_provider"),
+            patch("erboard.cli.AgentRunner") as mock_runner_cls,
         ):
             mock_runner_cls.return_value.run_review.return_value = mock_state
             res = wide_runner.invoke(app, args, input=user_input)
@@ -2689,8 +2689,8 @@ def test_cli_review_privacy_prompt_displays_provider_details_and_proceeds_on_yes
     # Remote Ollama URL detection via ERB_OLLAMA_BASE_URL
     monkeypatch.setenv("ERB_OLLAMA_BASE_URL", "http://gpu-server.internal:11434")
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_cls.return_value.run_review.return_value = mock_state
         remote_res = runner.invoke(
@@ -2709,8 +2709,8 @@ def test_cli_review_privacy_prompt_displays_provider_details_and_proceeds_on_yes
 
     # --format json keeps stdout strictly pure JSON even when interactive prompt renders to stderr
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_cls.return_value.run_review.return_value = mock_state
         json_res = runner.invoke(
@@ -2727,8 +2727,8 @@ def test_cli_review_privacy_prompt_displays_provider_details_and_proceeds_on_yes
 
     # --hiring-signals reports full-repo context.md scope in the notice
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli._run_hiring_signals_workflow") as mock_hs,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli._run_hiring_signals_workflow") as mock_hs,
     ):
         hs_res = runner.invoke(
             app,
@@ -2747,8 +2747,8 @@ def test_cli_review_privacy_prompt_displays_provider_details_and_proceeds_on_yes
     from rich.console import Console
     from rich.panel import Panel
 
-    from erb.cli import _build_privacy_notice
-    from erb.llm.config import LLMProviderName
+    from erboard.cli import _build_privacy_notice
+    from erboard.llm.config import LLMProviderName
 
     v_title, v_style, v_body = _build_privacy_notice(
         LLMProviderName.VERTEX_AI, "gemini-3.5-flash-lite", "standard"
@@ -2767,14 +2767,14 @@ def test_cli_review_privacy_prompt_cancels_on_no_or_empty(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("erb.cli._is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("erboard.cli._is_interactive_stdin", lambda: True)
     monkeypatch.delenv("ERB_NO_CONFIRMATION", raising=False)
 
     for user_input in ("no\n", "n\n", "\n", ""):
         with (
-            patch("erb.cli.RepositoryAnalyzer") as mock_analyzer,
-            patch("erb.cli.create_llm_provider") as mock_create,
-            patch("erb.cli.AgentRunner") as mock_runner_cls,
+            patch("erboard.cli.RepositoryAnalyzer") as mock_analyzer,
+            patch("erboard.cli.create_llm_provider") as mock_create,
+            patch("erboard.cli.AgentRunner") as mock_runner_cls,
         ):
             res = runner.invoke(
                 app,
@@ -2793,10 +2793,10 @@ def test_cli_review_privacy_prompt_cancels_on_no_or_empty(
     def _raise_interrupt() -> str:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr("erb.cli._read_confirmation_line", _raise_interrupt)
+    monkeypatch.setattr("erboard.cli._read_confirmation_line", _raise_interrupt)
     with (
-        patch("erb.cli.create_llm_provider") as mock_create,
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider") as mock_create,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         res = runner.invoke(app, ["review", str(tmp_path), "--gemini", "--no-serve"])
         assert res.exit_code == 130
@@ -2811,7 +2811,7 @@ def test_cli_review_no_confirmation_flag_skips_prompt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("erb.cli._is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("erboard.cli._is_interactive_stdin", lambda: True)
     monkeypatch.delenv("ERB_NO_CONFIRMATION", raising=False)
     mock_state = _mock_review_state(tmp_path)
 
@@ -2826,8 +2826,8 @@ def test_cli_review_no_confirmation_flag_skips_prompt(
 
     for args in flag_invocations:
         with (
-            patch("erb.cli.create_llm_provider"),
-            patch("erb.cli.AgentRunner") as mock_runner_cls,
+            patch("erboard.cli.create_llm_provider"),
+            patch("erboard.cli.AgentRunner") as mock_runner_cls,
         ):
             mock_runner_cls.return_value.run_review.return_value = mock_state
             res = runner.invoke(app, args, input="")
@@ -2840,8 +2840,8 @@ def test_cli_review_no_confirmation_flag_skips_prompt(
     for env_val in ("1", "true", "YES"):
         monkeypatch.setenv("ERB_NO_CONFIRMATION", env_val)
         with (
-            patch("erb.cli.create_llm_provider"),
-            patch("erb.cli.AgentRunner") as mock_runner_cls,
+            patch("erboard.cli.create_llm_provider"),
+            patch("erboard.cli.AgentRunner") as mock_runner_cls,
         ):
             mock_runner_cls.return_value.run_review.return_value = mock_state
             res = runner.invoke(
@@ -2869,9 +2869,9 @@ def test_cli_review_zdr_with_non_openrouter_provider_exits_2(
     ]
     for args in invocations:
         with (
-            patch("erb.cli.RepositoryAnalyzer") as mock_analyzer,
-            patch("erb.cli.create_llm_provider") as mock_factory,
-            patch("erb.cli.AgentRunner") as mock_runner_cls,
+            patch("erboard.cli.RepositoryAnalyzer") as mock_analyzer,
+            patch("erboard.cli.create_llm_provider") as mock_factory,
+            patch("erboard.cli.AgentRunner") as mock_runner_cls,
         ):
             result = runner.invoke(app, args)
             assert result.exit_code == 2, f"Expected exit 2 for {args}, got {result.exit_code}"
@@ -2919,9 +2919,9 @@ def test_cli_review_zdr_with_free_openrouter_model_exits_2(
             monkeypatch.setenv(k, v)
         try:
             with (
-                patch("erb.cli.RepositoryAnalyzer") as mock_analyzer,
-                patch("erb.cli.create_llm_provider") as mock_factory,
-                patch("erb.cli.AgentRunner") as mock_runner_cls,
+                patch("erboard.cli.RepositoryAnalyzer") as mock_analyzer,
+                patch("erboard.cli.create_llm_provider") as mock_factory,
+                patch("erboard.cli.AgentRunner") as mock_runner_cls,
             ):
                 result = runner.invoke(app, args)
                 assert result.exit_code == 2, f"Expected exit 2 for {args}, got {result.exit_code}"
@@ -2944,14 +2944,14 @@ def test_cli_review_openrouter_zdr_with_paid_model_succeeds_and_updates_privacy_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _clear_erb_env(monkeypatch)
-    monkeypatch.setattr("erb.cli._is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("erboard.cli._is_interactive_stdin", lambda: True)
     monkeypatch.delenv("ERB_NO_CONFIRMATION", raising=False)
     mock_state = _mock_review_state(tmp_path)
     wide_runner = CliRunner(env={"COLUMNS": "160"})
 
     with (
-        patch("erb.cli.create_llm_provider") as mock_factory,
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_cls.return_value.run_review.return_value = mock_state
         res = wide_runner.invoke(
@@ -2986,8 +2986,8 @@ def test_cli_review_openrouter_zdr_with_paid_model_succeeds_and_updates_privacy_
     # Ambient ERB_OPENROUTER_ZDR=1 does not break --gemini runs
     monkeypatch.setenv("ERB_OPENROUTER_ZDR", "1")
     with (
-        patch("erb.cli.create_llm_provider") as mock_factory,
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_cls.return_value.run_review.return_value = mock_state
         gem_res = wide_runner.invoke(
@@ -3005,7 +3005,7 @@ def test_cli_ollama_cloud_vs_local_notices_and_auth_line(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("erb.cli._is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("erboard.cli._is_interactive_stdin", lambda: True)
     monkeypatch.delenv("ERB_NO_CONFIRMATION", raising=False)
     monkeypatch.delenv("ERB_OLLAMA_BASE_URL", raising=False)
     mock_state = _mock_review_state(tmp_path)
@@ -3013,8 +3013,8 @@ def test_cli_ollama_cloud_vs_local_notices_and_auth_line(
 
     # 1. Cloud model nemotron-3-super:cloud
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_cls.return_value.run_review.return_value = mock_state
         res = wide_runner.invoke(
@@ -3041,8 +3041,8 @@ def test_cli_ollama_cloud_vs_local_notices_and_auth_line(
 
     # 2. Local model gpt-oss:120b
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner") as mock_runner_cls,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
     ):
         mock_runner_cls.return_value.run_review.return_value = mock_state
         res = wide_runner.invoke(
@@ -3061,7 +3061,7 @@ def test_cli_ollama_cloud_vs_local_notices_and_auth_line(
 
 
 def test_cli_models_display(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verifies erb models command displays recommended and cached models."""
+    """Verifies erboard models command displays recommended and cached models."""
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
     runner = CliRunner()
 
@@ -3106,7 +3106,7 @@ def test_cli_models_display(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_cli_models_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verifies erb models --refresh populates ~/.erboard/completions/*.json and exits 0."""
+    """Verifies erboard models --refresh populates ~/.erboard/completions/*.json and exits 0."""
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
     monkeypatch.setenv("ERB_GEMINI_API_KEY", "mock-gemini-key")
     monkeypatch.setenv("ERB_OLLAMA_BASE_URL", "http://localhost:11434")
@@ -3168,7 +3168,7 @@ def test_cli_models_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 def test_cli_setup_refreshes_model_catalogs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verifies erb setup triggers model catalog refresh for the configured provider."""
+    """Verifies erboard setup triggers model catalog refresh for the configured provider."""
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
     refreshed_providers = []
 
@@ -3176,7 +3176,7 @@ def test_cli_setup_refreshes_model_catalogs(
         refreshed_providers.append(kwargs)
         return {"test": 1}
 
-    monkeypatch.setattr("erb.completion.refresh_model_catalogs", mock_refresh)
+    monkeypatch.setattr("erboard.completion.refresh_model_catalogs", mock_refresh)
 
     runner = CliRunner()
     res = runner.invoke(

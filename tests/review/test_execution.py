@@ -5,15 +5,15 @@ from pathlib import Path
 
 import pytest
 
-from erb.agents.runner import AgentRunner
-from erb.core.agent import Agent, AgentContext, AgentResult
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.review.execution import (
+from erboard.agents.runner import AgentRunner
+from erboard.core.agent import Agent, AgentContext, AgentResult
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.review.execution import (
     AgentExecution,
     AgentExecutionStatus,
     ReviewExecution,
 )
-from erb.review.timing import ReviewClock
+from erboard.review.timing import ReviewClock
 
 
 class FakeClock(ReviewClock):

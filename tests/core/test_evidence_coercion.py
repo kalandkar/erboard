@@ -2,15 +2,15 @@ from __future__ import annotations
 
 import pytest
 
-from erb.core.agent import AgentResult
-from erb.core.evidence_coercion import (
+from erboard.core.agent import AgentResult
+from erboard.core.evidence_coercion import (
     coerce_finding_evidence_ids,
     normalize_evidence_candidate,
 )
-from erb.core.finding_validator import FindingValidator
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.core.validation import FindingValidationError
-from erb.evidence.models import EvidenceItem, EvidenceType
+from erboard.core.finding_validator import FindingValidator
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.core.validation import FindingValidationError
+from erboard.evidence.models import EvidenceItem, EvidenceType
 
 
 def test_normalize_evidence_candidate() -> None:

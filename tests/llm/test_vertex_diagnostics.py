@@ -7,16 +7,16 @@ from unittest.mock import Mock, patch
 import pytest
 from typer.testing import CliRunner
 
-from erb.cli import app
-from erb.llm.config import LLMConfig, LLMProviderName
-from erb.llm.errors import (
+from erboard.cli import app
+from erboard.llm.config import LLMConfig, LLMProviderName
+from erboard.llm.errors import (
     AuthCircuitBreakerError,
     VertexConfigurationError,
 )
-from erb.llm.factory import create_llm_provider
-from erb.llm.providers.gemini import GeminiProvider, _format_gemini_error
-from erb.llm.settings import get_env_source, load_layered_env, prompt_and_save_api_key
-from erb.llm.vertex_diagnostics import (
+from erboard.llm.factory import create_llm_provider
+from erboard.llm.providers.gemini import GeminiProvider, _format_gemini_error
+from erboard.llm.settings import get_env_source, load_layered_env, prompt_and_save_api_key
+from erboard.llm.vertex_diagnostics import (
     VertexAuthState,
     explain_vertex_error,
     format_auth_line,
@@ -317,8 +317,8 @@ def test_key_masking_never_leaks_secrets(monkeypatch: pytest.MonkeyPatch) -> Non
 
 # Test 10: Circuit breaker cancels pending agents on SERVICE_DISABLED; 429 retries
 def test_circuit_breaker_cancels_pending_agents(monkeypatch: pytest.MonkeyPatch) -> None:
-    from erb.agents.runner import AgentRunner
-    from erb.core.agent import Agent, AgentContext, AgentResult
+    from erboard.agents.runner import AgentRunner
+    from erboard.core.agent import Agent, AgentContext, AgentResult
 
     # Mock 13 agents
     agents: list[Agent] = []
@@ -432,7 +432,7 @@ def test_no_network_call_in_none_path(monkeypatch: pytest.MonkeyPatch) -> None:
 
 # Test 15: is_ollama_cloud_model helper
 def test_is_ollama_cloud_model_classification() -> None:
-    from erb.llm.vertex_diagnostics import is_ollama_cloud_model
+    from erboard.llm.vertex_diagnostics import is_ollama_cloud_model
 
     assert is_ollama_cloud_model("nemotron-3-super:cloud") is True
     assert is_ollama_cloud_model("gemma4:31b-cloud") is True

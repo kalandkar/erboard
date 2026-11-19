@@ -1,11 +1,11 @@
 from pathlib import Path
 
-from erb.context.builder import ReviewContextBuilder
-from erb.context.prior_results import PriorResultsFormatter
-from erb.core.agent import Agent, AgentContext, AgentResult
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.state import ReviewState
+from erboard.context.builder import ReviewContextBuilder
+from erboard.context.prior_results import PriorResultsFormatter
+from erboard.core.agent import Agent, AgentContext, AgentResult
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.state import ReviewState
 
 
 def test_formatter_formats_prior_results() -> None:

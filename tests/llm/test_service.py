@@ -2,17 +2,17 @@ import json
 
 import pytest
 
-from erb.agents.repository_analyst.models import (
+from erboard.agents.repository_analyst.models import (
     RepositoryAnalystResult,
 )
-from erb.llm.errors import StructuredOutputError
-from erb.llm.mock import MockLLMProvider
-from erb.llm.models import (
+from erboard.llm.errors import StructuredOutputError
+from erboard.llm.mock import MockLLMProvider
+from erboard.llm.models import (
     LLMMessage,
     LLMMessageRole,
     LLMRequest,
 )
-from erb.llm.service import LLMService
+from erboard.llm.service import LLMService
 
 
 def test_llm_service_delegates_to_provider() -> None:

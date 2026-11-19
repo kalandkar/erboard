@@ -3,14 +3,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from erb.core.agent import AgentResult
-from erb.llm.errors import (
+from erboard.core.agent import AgentResult
+from erboard.llm.errors import (
     LLMConfigurationError,
     LLMResponseError,
     StructuredOutputError,
 )
-from erb.llm.gemini import GeminiProvider
-from erb.llm.models import (
+from erboard.llm.gemini import GeminiProvider
+from erboard.llm.models import (
     LLMMessage,
     LLMMessageRole,
     LLMRequest,
@@ -291,7 +291,7 @@ def test_gemini_vertex_express_mode_initialization(
 ) -> None:
     from unittest.mock import patch
 
-    from erb.llm.errors import LLMProviderError
+    from erboard.llm.errors import LLMProviderError
 
     monkeypatch.delenv("ERB_VERTEX_PROJECT", raising=False)
     monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
@@ -330,7 +330,7 @@ def test_gemini_ai_studio_ignores_key_prefix_and_never_falls_back(
 ) -> None:
     from unittest.mock import patch
 
-    from erb.llm.errors import LLMProviderError
+    from erboard.llm.errors import LLMProviderError
 
     monkeypatch.setenv("ERB_VERTEX_PROJECT", "unrelated-vertex-project")
     ai_studio_client = Mock()
@@ -377,7 +377,7 @@ def test_gemini_vertex_missing_both_project_and_key_raises(
 
 
 def test_gemini_error_hint_on_service_blocked() -> None:
-    from erb.llm.errors import LLMProviderError
+    from erboard.llm.errors import LLMProviderError
 
     client = Mock()
     client.models.generate_content.side_effect = Exception("403 API_KEY_SERVICE_BLOCKED")

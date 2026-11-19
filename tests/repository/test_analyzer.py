@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from erb.repository.analyzer import RepositoryAnalyzer
+from erboard.repository.analyzer import RepositoryAnalyzer
 
 
 def test_analyzer_builds_repository_intelligence(

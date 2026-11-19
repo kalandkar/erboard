@@ -519,8 +519,8 @@ try {
 
     $targetVertexJson = Join-Path $erbHome "vertex_locations.json"
     if (-not (Test-Path -LiteralPath $targetVertexJson)) {
-        if ($isLocalSource -and (Test-Path -LiteralPath (Join-Path $localSourceDir "src\erb\llm\vertex_locations.json"))) {
-            Copy-Item -LiteralPath (Join-Path $localSourceDir "src\erb\llm\vertex_locations.json") -Destination $targetVertexJson -Force -ErrorAction SilentlyContinue
+        if ($isLocalSource -and (Test-Path -LiteralPath (Join-Path $localSourceDir "src\erboard\llm\vertex_locations.json"))) {
+            Copy-Item -LiteralPath (Join-Path $localSourceDir "src\erboard\llm\vertex_locations.json") -Destination $targetVertexJson -Force -ErrorAction SilentlyContinue
         } else {
             # Run vertex locations initialization via tool interpreter or erboard
             $toolPython = $null
@@ -537,7 +537,7 @@ try {
             }
 
             if ($null -ne $toolPython) {
-                & $toolPython -c "from erb.llm.settings import ensure_vertex_locations_file; ensure_vertex_locations_file()" 2>$null | Out-Null
+                & $toolPython -c "from erboard.llm.settings import ensure_vertex_locations_file; ensure_vertex_locations_file()" 2>$null | Out-Null
             } else {
                 & erboard --help 2>$null | Out-Null
             }

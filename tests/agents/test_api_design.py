@@ -4,25 +4,25 @@ from pathlib import Path
 
 import pytest
 
-from erb.agents.api_design import ApiDesignAgent
-from erb.agents.api_design.prompt import (
+from erboard.agents.api_design import ApiDesignAgent
+from erboard.agents.api_design.prompt import (
     API_DESIGN_REVIEW_PROMPT,
     SYSTEM_PROMPT,
     USER_INSTRUCTIONS,
 )
-from erb.agents.defaults import create_default_agent_registry
-from erb.core.agent import AgentContext, AgentResult
-from erb.core.agent_group import AgentGroup
-from erb.core.finding_validator import FindingValidator
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.core.validation import FindingValidationError
-from erb.evidence.source_roles import SourceRole
-from erb.llm.mock import MockLLMProvider
-from erb.llm.models import LLMRequest
-from erb.llm.service import LLMService
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.dependencies import AgentDependencyResolver
-from erb.review.state import ReviewState
+from erboard.agents.defaults import create_default_agent_registry
+from erboard.core.agent import AgentContext, AgentResult
+from erboard.core.agent_group import AgentGroup
+from erboard.core.finding_validator import FindingValidator
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.core.validation import FindingValidationError
+from erboard.evidence.source_roles import SourceRole
+from erboard.llm.mock import MockLLMProvider
+from erboard.llm.models import LLMRequest
+from erboard.llm.service import LLMService
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.dependencies import AgentDependencyResolver
+from erboard.review.state import ReviewState
 
 
 class RecordingMockLLMProvider(MockLLMProvider):
@@ -95,7 +95,7 @@ def test_api_design_agent_evidence_policy() -> None:
 
 
 def test_api_design_agent_provider_agnostic() -> None:
-    import erb.agents.api_design.agent as api_module
+    import erboard.agents.api_design.agent as api_module
 
     source = Path(api_module.__file__).read_text(
         encoding="utf-8",

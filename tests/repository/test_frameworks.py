@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from erb.repository.frameworks import detect_frameworks
+from erboard.repository.frameworks import detect_frameworks
 
 
 def test_detects_node_frameworks(

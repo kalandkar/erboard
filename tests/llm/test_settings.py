@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from erb.llm.config import LLMProviderName
-from erb.llm.defaults import DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT_SECONDS
-from erb.llm.errors import LLMConfigurationError
-from erb.llm.settings import get_provider_max_retries, get_provider_timeout
+from erboard.llm.config import LLMProviderName
+from erboard.llm.defaults import DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT_SECONDS
+from erboard.llm.errors import LLMConfigurationError
+from erboard.llm.settings import get_provider_max_retries, get_provider_timeout
 
 
 def test_provider_timeout_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -71,7 +71,7 @@ def test_load_layered_env_global_fallback(
 ) -> None:
     from pathlib import Path
 
-    from erb.llm.settings import get_provider_api_key, load_layered_env
+    from erboard.llm.settings import get_provider_api_key, load_layered_env
 
     erb_home = Path(str(tmp_path))
     monkeypatch.setenv("ERB_HOME", str(erb_home))
@@ -92,7 +92,7 @@ def test_load_layered_env_repo_override(
 ) -> None:
     from pathlib import Path
 
-    from erb.llm.settings import get_provider_api_key, load_layered_env
+    from erboard.llm.settings import get_provider_api_key, load_layered_env
 
     erb_home = Path(str(tmp_path)) / "home"
     monkeypatch.setenv("ERB_HOME", str(erb_home))
@@ -121,7 +121,7 @@ def test_load_layered_env_process_env_precedence(
 ) -> None:
     from pathlib import Path
 
-    from erb.llm.settings import get_provider_api_key, load_layered_env
+    from erboard.llm.settings import get_provider_api_key, load_layered_env
 
     erb_home = Path(str(tmp_path)) / "home"
     monkeypatch.setenv("ERB_HOME", str(erb_home))
@@ -147,7 +147,7 @@ def test_save_global_env_vars_preserves_and_updates(
 ) -> None:
     from pathlib import Path
 
-    from erb.llm.settings import get_global_env_path, save_global_env_vars
+    from erboard.llm.settings import get_global_env_path, save_global_env_vars
 
     erb_home = Path(str(tmp_path))
     monkeypatch.setenv("ERB_HOME", str(erb_home))
@@ -181,8 +181,8 @@ def test_prompt_and_save_api_key(
     from pathlib import Path
     from unittest.mock import patch
 
-    from erb.llm.config import LLMConfig, LLMProviderName
-    from erb.llm.settings import get_global_env_path, prompt_and_save_api_key
+    from erboard.llm.config import LLMConfig, LLMProviderName
+    from erboard.llm.settings import get_global_env_path, prompt_and_save_api_key
 
     erb_home = Path(str(tmp_path))
     monkeypatch.setenv("ERB_HOME", str(erb_home))
@@ -206,8 +206,8 @@ def test_prompt_and_save_api_key(
 def test_no_prompt_under_ci_or_non_tty(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import patch
 
-    from erb.llm.config import LLMConfig, LLMProviderName
-    from erb.llm.settings import prompt_and_save_api_key
+    from erboard.llm.config import LLMConfig, LLMProviderName
+    from erboard.llm.settings import prompt_and_save_api_key
 
     config = LLMConfig(provider=LLMProviderName.GEMINI, model="gemini-test")
     with patch("typer.prompt") as mock_prompt:

@@ -4,19 +4,19 @@ from pathlib import Path
 
 import pytest
 
-from erb.agents.performance import PerformanceAgent
-from erb.core.agent import AgentContext, AgentResult
-from erb.core.agent_group import AgentGroup
-from erb.core.finding_validator import FindingValidator
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.core.validation import FindingValidationError
-from erb.evidence.models import EvidenceType
-from erb.llm.mock import MockLLMProvider
-from erb.llm.models import LLMRequest
-from erb.llm.service import LLMService
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.dependencies import AgentDependencyResolver
-from erb.review.state import ReviewState
+from erboard.agents.performance import PerformanceAgent
+from erboard.core.agent import AgentContext, AgentResult
+from erboard.core.agent_group import AgentGroup
+from erboard.core.finding_validator import FindingValidator
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.core.validation import FindingValidationError
+from erboard.evidence.models import EvidenceType
+from erboard.llm.mock import MockLLMProvider
+from erboard.llm.models import LLMRequest
+from erboard.llm.service import LLMService
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.dependencies import AgentDependencyResolver
+from erboard.review.state import ReviewState
 
 
 class RecordingMockLLMProvider(MockLLMProvider):
@@ -51,7 +51,7 @@ def test_performance_agent_metadata() -> None:
 
 def test_performance_agent_provider_agnostic() -> None:
     # Verify PerformanceAgent module does not import vendor SDKs directly
-    import erb.agents.performance.agent as perf_module
+    import erboard.agents.performance.agent as perf_module
 
     source = Path(perf_module.__file__).read_text(encoding="utf-8")
     assert "google.genai" not in source
@@ -158,8 +158,8 @@ def test_performance_agent_rejects_disallowed_finding_category() -> None:
 
 
 def test_performance_agent_dependency_resolution() -> None:
-    from erb.agents.architecture.agent import ArchitectureAgent
-    from erb.agents.repository_analyst.agent import RepositoryAnalystAgent
+    from erboard.agents.architecture.agent import ArchitectureAgent
+    from erboard.agents.repository_analyst.agent import RepositoryAnalystAgent
 
     repo_analyst = RepositoryAnalystAgent()
     architecture = ArchitectureAgent()

@@ -7,18 +7,18 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import ValidationError
 
-from erb.core.findings import FindingCategory, FindingSeverity
-from erb.llm.config import LLMProviderName
-from erb.llm.errors import LLMConfigurationError
-from erb.llm.provider import LLMProvider
-from erb.policy.evaluator import ReviewPolicyEvaluator
-from erb.policy.models import FailureThreshold, ReviewPolicy
-from erb.reporting.formatter import ReportFormatter
-from erb.reporting.models import FinalReviewReport, OutputFormat, ReviewStatistics
-from erb.review.config import ReviewConfig, resolve_review_config
-from erb.review.profiles import ReviewProfile
-from erb.review.runner import ReviewRunner
-from erb.synthesis.models import SynthesizedFinding
+from erboard.core.findings import FindingCategory, FindingSeverity
+from erboard.llm.config import LLMProviderName
+from erboard.llm.errors import LLMConfigurationError
+from erboard.llm.provider import LLMProvider
+from erboard.policy.evaluator import ReviewPolicyEvaluator
+from erboard.policy.models import FailureThreshold, ReviewPolicy
+from erboard.reporting.formatter import ReportFormatter
+from erboard.reporting.models import FinalReviewReport, OutputFormat, ReviewStatistics
+from erboard.review.config import ReviewConfig, resolve_review_config
+from erboard.review.profiles import ReviewProfile
+from erboard.review.runner import ReviewRunner
+from erboard.synthesis.models import SynthesizedFinding
 
 
 def test_default_review_config(tmp_path: Path) -> None:

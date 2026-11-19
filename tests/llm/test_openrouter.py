@@ -6,9 +6,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pydantic import BaseModel
 
-from erb.core.agent import AgentResult
-from erb.llm.errors import StructuredOutputError
-from erb.llm.providers.openrouter import OpenRouterProvider
+from erboard.core.agent import AgentResult
+from erboard.llm.errors import StructuredOutputError
+from erboard.llm.providers.openrouter import OpenRouterProvider
 
 
 class DummyResponseModel(BaseModel):

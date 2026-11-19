@@ -9,7 +9,7 @@ from pathlib import Path
 ERB_ENTRY_CMD = [
     sys.executable,
     "-c",
-    "import sys; from erb.cli import app; sys.exit(app())",
+    "import sys; from erboard.cli import app; sys.exit(app())",
 ]
 
 

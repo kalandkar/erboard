@@ -1,4 +1,4 @@
-from erb.evidence.provenance import build_evidence_id
+from erboard.evidence.provenance import build_evidence_id
 
 
 def test_same_evidence_produces_same_id() -> None:

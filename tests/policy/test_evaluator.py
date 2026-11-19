@@ -4,10 +4,10 @@ from copy import deepcopy
 
 import pytest
 
-from erb.core.findings import FindingCategory, FindingSeverity
-from erb.policy.evaluator import ReviewPolicyEvaluator
-from erb.policy.models import FailureThreshold, PolicyResult, ReviewPolicy
-from erb.synthesis.models import SynthesizedFinding
+from erboard.core.findings import FindingCategory, FindingSeverity
+from erboard.policy.evaluator import ReviewPolicyEvaluator
+from erboard.policy.models import FailureThreshold, PolicyResult, ReviewPolicy
+from erboard.synthesis.models import SynthesizedFinding
 
 
 def _make_finding(

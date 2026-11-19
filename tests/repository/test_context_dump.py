@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from erb.repository.context_dump import (
+from erboard.repository.context_dump import (
     FileContextBlock,
     estimate_tokens,
     generate_repo_context_dump,

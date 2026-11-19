@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from erb.report.factory import create_report_renderer
-from erb.report.formats import ReportFormat
-from erb.report.json import JsonReportRenderer
-from erb.report.text import TextReportRenderer
+from erboard.report.factory import create_report_renderer
+from erboard.report.formats import ReportFormat
+from erboard.report.json import JsonReportRenderer
+from erboard.report.text import TextReportRenderer
 
 
 def test_create_text_renderer() -> None:

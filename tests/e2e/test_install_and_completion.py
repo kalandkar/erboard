@@ -6,7 +6,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-from erb.completion import (
+from erboard.completion import (
     generate_bash_completion,
     generate_fish_completion,
     generate_zsh_completion,
@@ -42,14 +42,14 @@ def test_wheel_build_and_package_data_integrity(tmp_path: Path) -> None:
 
         # Core templates & static assets
         expected_assets = [
-            "erb/reporting/templates/report.html",
-            "erb/reporting/templates/main.js",
-            "erb/reporting/templates/style.css",
-            "erb/reporting/templates/docs.json",
-            "erb/llm/vertex_locations.json",
-            "erb/reporting/templates/hiring-signals-report.html",
-            "erb/reporting/templates/portfolio.js",
-            "erb/reporting/templates/portfolio.css",
+            "erboard/reporting/templates/report.html",
+            "erboard/reporting/templates/main.js",
+            "erboard/reporting/templates/style.css",
+            "erboard/reporting/templates/docs.json",
+            "erboard/llm/vertex_locations.json",
+            "erboard/reporting/templates/hiring-signals-report.html",
+            "erboard/reporting/templates/portfolio.js",
+            "erboard/reporting/templates/portfolio.css",
         ]
         for asset in expected_assets:
             assert asset in names, f"Asset '{asset}' missing from packaged wheel: {names}"
@@ -58,7 +58,7 @@ def test_wheel_build_and_package_data_integrity(tmp_path: Path) -> None:
         entry_points = [n for n in names if n.endswith("entry_points.txt")]
         assert len(entry_points) == 1, "entry_points.txt missing from wheel"
         entry_text = archive.read(entry_points[0]).decode("utf-8")
-        assert "erboard = erb.cli:app" in entry_text
+        assert "erboard = erboard.cli:app" in entry_text
 
     # Install into clean virtualenv to verify runtime execution
     clean_venv = tmp_path / "clean_env"

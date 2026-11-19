@@ -1,10 +1,10 @@
-from erb.core.agent import AgentResult
-from erb.core.findings import (
+from erboard.core.agent import AgentResult
+from erboard.core.findings import (
     Finding,
     FindingCategory,
     FindingSeverity,
 )
-from erb.llm.structured import parse_structured_output
+from erboard.llm.structured import parse_structured_output
 
 
 def test_agent_result_supports_agent_specific_data() -> None:

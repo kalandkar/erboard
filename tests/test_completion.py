@@ -8,8 +8,8 @@ from unittest.mock import MagicMock
 import pytest
 from typer.testing import CliRunner
 
-from erb.cli import app
-from erb.completion import (
+from erboard.cli import app
+from erboard.completion import (
     ANALYZE_OPTION_SPECS,
     DASHBOARD_OPTION_SPECS,
     EVIDENCE_OPTION_SPECS,
@@ -58,11 +58,11 @@ from erb.completion import (
 
 
 def test_subcommand_relevance_ordering() -> None:
-    """Verifies resolve_cli_completions(["erb"], 1, "") returns review as #0, dashboard as #1,
+    """Verifies resolve_cli_completions(["erboard"], 1, "") returns review as #0, dashboard as #1,
 
     reports as #2, and setup as #3 (not alphabetical analyze), each with its description.
     """
-    completions = resolve_cli_completions(["erb"], 1, "")
+    completions = resolve_cli_completions(["erboard"], 1, "")
     assert len(completions) >= 9
 
     assert completions[0][0] == "review"
@@ -84,8 +84,8 @@ def test_subcommand_relevance_ordering() -> None:
 
 
 def test_review_options_relevance_ordering() -> None:
-    """Verifies erb review . - suggests --profile, --hiring-signals, --skip, --fail-on."""
-    completions = resolve_cli_completions(["erb", "review", ".", "-"], 3, "-")
+    """Verifies erboard review . - suggests --profile, --hiring-signals, --skip, --fail-on."""
+    completions = resolve_cli_completions(["erboard", "review", ".", "-"], 3, "-")
     assert len(completions) >= 4
 
     opts = [c[0] for c in completions]
@@ -144,14 +144,14 @@ def test_complete_profile_supports_comma_separated_lists() -> None:
 
     # Multiple flags and comma lists in resolve_cli_completions
     cli_res = resolve_cli_completions(
-        ["erb", "review", ".", "--profile", "quality,sec"], 4, "quality,sec"
+        ["erboard", "review", ".", "--profile", "quality,sec"], 4, "quality,sec"
     )
     assert len(cli_res) == 1
     assert cli_res[0][0] == "quality,security"
 
     # Multiple --profile flags
     multi_res = resolve_cli_completions(
-        ["erb", "review", ".", "--profile", "quality", "--profile", "sec"], 6, "sec"
+        ["erboard", "review", ".", "--profile", "quality", "--profile", "sec"], 6, "sec"
     )
     assert len(multi_res) == 1
     assert multi_res[0][0] == "security"
@@ -232,7 +232,7 @@ def test_complete_dashboard_target(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     (tmp_path / "Documents").mkdir()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
-        "erb.reporting.html_dashboard.list_available_projects",
+        "erboard.reporting.html_dashboard.list_available_projects",
         lambda: [{"project_name": "demo-repo", "dir_name": "demo-repo"}],
     )
 
@@ -318,8 +318,8 @@ def test_descriptions_are_pure_ascii() -> None:
 def test_completion_install_and_uninstall_idempotent(tmp_path: Path) -> None:
     """Uses a temporary HOME directory with mock .bashrc and .zshrc files to verify
 
-    erb completion install writes ~/.erboard/completions/ and adds the source block once,
-    and erb completion uninstall cleanly removes it without modifying existing user lines.
+    erboard completion install writes ~/.erboard/completions/ and adds the source block once,
+    and erboard completion uninstall cleanly removes it without modifying existing user lines.
     """
     mock_bashrc = tmp_path / ".bashrc"
     mock_zshrc = tmp_path / ".zshrc"
@@ -352,7 +352,7 @@ def test_completion_install_and_uninstall_idempotent(tmp_path: Path) -> None:
     assert bashrc_content_2.count("# ERBOARD CLI Autocomplete") == 1
     assert bashrc_content_2.count('source "$HOME/.erboard/completions/erboard.bash"') == 1
 
-    # 3. Uninstall cleanly removes ERB completions and preserves user lines
+    # 3. Uninstall cleanly removes ERBoard completions and preserves user lines
     removed = uninstall_completion(home=tmp_path)
     assert len(removed) >= 2
     assert not (tmp_path / ".erboard" / "completions").exists()
@@ -373,7 +373,7 @@ def test_completion_install_and_uninstall_idempotent(tmp_path: Path) -> None:
 
 
 def test_cli_completion_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verifies erb completion CLI subcommands (show, install, uninstall)."""
+    """Verifies erboard completion CLI subcommands (show, install, uninstall)."""
     runner = CliRunner()
 
     # Show bash
@@ -402,12 +402,12 @@ def test_cli_completion_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
     res_uninstall = runner.invoke(app, ["completion", "uninstall"])
     assert res_uninstall.exit_code == 0
-    assert "Uninstalled ERB autocomplete scripts" in res_uninstall.stdout
+    assert "Uninstalled ERBoard autocomplete scripts" in res_uninstall.stdout
     assert not (tmp_path / ".erboard" / "completions").exists()
 
 
 def test_cli_hidden_complete_subcommand() -> None:
-    """Verifies erb _complete hidden command via Typer runner and direct function."""
+    """Verifies erboard _complete hidden command via Typer runner and direct function."""
     runner = CliRunner()
     res = runner.invoke(app, ["_complete", "--cword", "1", "--", "erboard"])
     assert res.exit_code == 0
@@ -443,7 +443,7 @@ def test_complete_vertex_location_relevance_and_ascii() -> None:
 
 def test_resolve_cli_completions_vertex_location_flag() -> None:
     """Verifies typing '--vertex-location ' suggests location slugs with global first."""
-    completions = resolve_cli_completions(["erb", "review", ".", "--vertex-location"], 4, "")
+    completions = resolve_cli_completions(["erboard", "review", ".", "--vertex-location"], 4, "")
     assert len(completions) == 23
     assert completions[0][0] == "global"
     assert completions[1][0] == "us-central1"
@@ -451,7 +451,7 @@ def test_resolve_cli_completions_vertex_location_flag() -> None:
 
 def test_resolve_cli_completions_vertex_options_present() -> None:
     """Verifies review options include vertex flags (--vertex-ai, --vertex, etc.)."""
-    completions = resolve_cli_completions(["erb", "review", ".", "-"], 3, "-")
+    completions = resolve_cli_completions(["erboard", "review", ".", "-"], 3, "-")
     opts = [c[0] for c in completions]
     assert "--vertex-ai" in opts
     assert "--vertex" in opts
@@ -487,7 +487,7 @@ def test_target_commands_omit_local_directories_and_avoid_repeating_dot(
     monkeypatch.chdir(tmp_path)
 
     # 1. Before any positional target: '.' first, followed immediately by --options
-    initial = resolve_cli_completions(["erb", subcmd], 2, "")
+    initial = resolve_cli_completions(["erboard", subcmd], 2, "")
     assert initial[0] == (".", "Current working directory repository")
     vals = [v for v, _ in initial]
     assert "Android" not in vals
@@ -498,7 +498,7 @@ def test_target_commands_omit_local_directories_and_avoid_repeating_dot(
     assert initial[1][0] == expected_first_opt
 
     # 2. After positional target '.': only --options, no '.' repeated
-    after_dot = resolve_cli_completions(["erb", subcmd, "."], 3, "")
+    after_dot = resolve_cli_completions(["erboard", subcmd, "."], 3, "")
     after_vals = [v for v, _ in after_dot]
     assert "." not in after_vals
     assert after_dot[0][0] == expected_first_opt
@@ -514,13 +514,13 @@ def test_review_value_flag_does_not_suppress_dot_target(
     (tmp_path / "Android").mkdir()
     monkeypatch.chdir(tmp_path)
 
-    completions = resolve_cli_completions(["erb", "review", "--profile", "full"], 4, "")
+    completions = resolve_cli_completions(["erboard", "review", "--profile", "full"], 4, "")
     assert completions[0] == (".", "Current working directory repository")
     assert completions[1][0] == "--profile"
     assert all("Local directory:" not in desc for _, desc in completions)
 
     # Value-taking freeform flags like --output wait for filename rather than suggesting options
-    assert resolve_cli_completions(["erb", "review", ".", "--output"], 4, "") == []
+    assert resolve_cli_completions(["erboard", "review", ".", "--output"], 4, "") == []
 
 
 @pytest.mark.parametrize("subcmd", ["dashboard", "reports"])
@@ -534,11 +534,11 @@ def test_dashboard_and_reports_completions_include_targets_and_options_without_l
     (tmp_path / "Documents").mkdir()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
-        "erb.reporting.html_dashboard.list_available_projects",
+        "erboard.reporting.html_dashboard.list_available_projects",
         lambda: [{"project_name": "saved-proj", "dir_name": "saved-proj"}],
     )
 
-    initial = resolve_cli_completions(["erb", subcmd], 2, "")
+    initial = resolve_cli_completions(["erboard", subcmd], 2, "")
     vals = [v for v, _ in initial]
     assert vals[:3] == [".", "saved-proj", "all"]
     assert "--hiring-signals" in vals
@@ -548,7 +548,7 @@ def test_dashboard_and_reports_completions_include_targets_and_options_without_l
     assert all("Local directory:" not in desc for _, desc in initial)
 
     # Once a target is provided, suggest only dashboard options
-    after_target = resolve_cli_completions(["erb", subcmd, "."], 3, "")
+    after_target = resolve_cli_completions(["erboard", subcmd, "."], 3, "")
     after_vals = [v for v, _ in after_target]
     assert "." not in after_vals
     assert "saved-proj" not in after_vals
@@ -567,7 +567,7 @@ def test_zdr_option_and_model_completion_filters_free_and_uses_zdr_catalog(
     # 1. --zdr present in REVIEW_OPTION_SPECS and review CLI completions
     review_opts = [opt for opt, _ in REVIEW_OPTION_SPECS]
     assert "--zdr" in review_opts
-    flag_completions = resolve_cli_completions(["erb", "review", ".", "--z"], 3, "--z")
+    flag_completions = resolve_cli_completions(["erboard", "review", ".", "--z"], 3, "--z")
     assert any(opt == "--zdr" for opt, _ in flag_completions)
 
     # 2. --zdr with --openrouter prioritizes openrouter__zdr_models.json and filters :free
@@ -587,7 +587,7 @@ def test_zdr_option_and_model_completion_filters_free_and_uses_zdr_catalog(
     )
 
     completions = resolve_cli_completions(
-        ["erb", "review", ".", "--openrouter", "--zdr", "--model", ""],
+        ["erboard", "review", ".", "--openrouter", "--zdr", "--model", ""],
         6,
         "",
     )
@@ -915,7 +915,7 @@ def test_ollama_completion_two_groups_and_fast_check(
 
 def test_smart_ollama_cloud_recognition(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verifies smart Ollama Cloud model recognition."""
-    from erb.cli import _is_ollama_cloud_model
+    from erboard.cli import _is_ollama_cloud_model
 
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
 
@@ -948,11 +948,11 @@ def test_smart_ollama_cloud_recognition(tmp_path: Path, monkeypatch: pytest.Monk
 
 
 def test_models_autocomplete_subcommand_and_options() -> None:
-    """Verifies erb models subcommand and option autocompletions."""
-    subcmds = resolve_cli_completions(["erb", "mod"], 1, "mod")
+    """Verifies erboard models subcommand and option autocompletions."""
+    subcmds = resolve_cli_completions(["erboard", "mod"], 1, "mod")
     assert any(s[0] == "models" for s in subcmds)
 
-    opts = resolve_cli_completions(["erb", "models", "--"], 2, "--")
+    opts = resolve_cli_completions(["erboard", "models", "--"], 2, "--")
     opt_names = [o[0] for o in opts]
     assert "--refresh" in opt_names
     assert "--gemini" in opt_names

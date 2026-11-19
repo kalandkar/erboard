@@ -8,17 +8,17 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from erb.cli import app
-from erb.core.agent import AgentResult
-from erb.core.evidence_coercion import coerce_finding_evidence_ids
-from erb.core.finding_validator import FindingValidator
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.core.validation import FindingValidationError
-from erb.reporting.html_dashboard import backfill_reports_contributors
-from erb.repository.context_dump import generate_repo_context_dump
-from erb.repository.git import GitContributorResolver, is_bot_contributor
-from erb.repository.scanner import RepositoryScanner
-from erb.review.config import resolve_review_config
+from erboard.cli import app
+from erboard.core.agent import AgentResult
+from erboard.core.evidence_coercion import coerce_finding_evidence_ids
+from erboard.core.finding_validator import FindingValidator
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.core.validation import FindingValidationError
+from erboard.reporting.html_dashboard import backfill_reports_contributors
+from erboard.repository.context_dump import generate_repo_context_dump
+from erboard.repository.git import GitContributorResolver, is_bot_contributor
+from erboard.repository.scanner import RepositoryScanner
+from erboard.review.config import resolve_review_config
 from tests.support.fake_llm import (
     FakeLLMServer,
     RecordedRequest,
@@ -102,7 +102,7 @@ def test_finding_provenance_and_priority_calculation(
 
 def test_evidence_coercion_from_raw_file_path() -> None:
     """Verify an agent returning raw file path as evidence_id is coerced to ev-..."""
-    from erb.evidence.models import EvidenceItem, EvidenceType
+    from erboard.evidence.models import EvidenceItem, EvidenceType
 
     ev_item = EvidenceItem(
         evidence_id="ev-12345678abcdef00",
@@ -516,8 +516,8 @@ def test_layered_config_precedence_and_vertex_mutual_exclusion(
     assert config.model == "anthropic/claude-3-haiku"
 
     # 2. Vertex Mode A (project) overrides API key strictly
-    from erb.llm.config import LLMConfig, LLMProviderName
-    from erb.llm.vertex_diagnostics import resolve_vertex_auth
+    from erboard.llm.config import LLMConfig, LLMProviderName
+    from erboard.llm.vertex_diagnostics import resolve_vertex_auth
 
     v_config = LLMConfig(
         provider=LLMProviderName.VERTEX_AI,

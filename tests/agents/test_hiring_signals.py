@@ -5,23 +5,23 @@ from typing import Any
 
 import pytest
 
-from erb.agents.defaults import create_default_agent_registry
-from erb.agents.hiring_signals import HiringSignalAgent
-from erb.agents.hiring_signals.prompt import (
+from erboard.agents.defaults import create_default_agent_registry
+from erboard.agents.hiring_signals import HiringSignalAgent
+from erboard.agents.hiring_signals.prompt import (
     HIRING_SIGNALS_REVIEW_PROMPT,
 )
-from erb.core.agent import AgentContext, AgentResult
-from erb.core.agent_group import AgentGroup
-from erb.core.finding_validator import FindingValidator
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.core.validation import FindingValidationError
-from erb.evidence.source_roles import SourceRole
-from erb.llm.mock import MockLLMProvider
-from erb.llm.models import LLMRequest
-from erb.llm.service import LLMService
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.dependencies import AgentDependencyResolver
-from erb.review.state import ReviewState
+from erboard.core.agent import AgentContext, AgentResult
+from erboard.core.agent_group import AgentGroup
+from erboard.core.finding_validator import FindingValidator
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.core.validation import FindingValidationError
+from erboard.evidence.source_roles import SourceRole
+from erboard.llm.mock import MockLLMProvider
+from erboard.llm.models import LLMRequest
+from erboard.llm.service import LLMService
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.dependencies import AgentDependencyResolver
+from erboard.review.state import ReviewState
 
 # Alias for compatibility with prompt specification
 build_agent_registry = create_default_agent_registry
@@ -192,7 +192,7 @@ def test_hiring_signals_prompt_covers_18_categories_and_4_states():
 
 
 def test_hiring_signals_agent_provider_agnostic():
-    import erb.agents.hiring_signals.agent as port_module
+    import erboard.agents.hiring_signals.agent as port_module
 
     source = Path(port_module.__file__).read_text(encoding="utf-8")
     assert "google.genai" not in source
@@ -447,8 +447,8 @@ def test_hiring_signals_agent_multi_chunk_execution_and_deduplication(tmp_path: 
 
 
 def test_hiring_signals_run_chunked_resumes_from_checkpoint(tmp_path: Path):
-    from erb.reporting.html_dashboard import sanitize_project_name
-    from erb.review.checkpoint import (
+    from erboard.reporting.html_dashboard import sanitize_project_name
+    from erboard.review.checkpoint import (
         HiringSignalsCheckpoint,
         HiringSignalsChunkEntry,
         save_hiring_signals_checkpoint,
@@ -534,7 +534,7 @@ def test_hiring_signals_run_chunked_resumes_from_checkpoint(tmp_path: Path):
 
 
 def test_hiring_signals_progress_events_emitted(tmp_path: Path):
-    from erb.progress import (
+    from erboard.progress import (
         AgentCompleted,
         AgentStarted,
         ContextDumpGenerated,
@@ -571,7 +571,7 @@ def test_hiring_signals_progress_events_emitted(tmp_path: Path):
 
 
 def test_are_similar_signals_similarity_and_stems():
-    from erb.agents.hiring_signals.agent import are_similar_signals, extract_signal_title_stems
+    from erboard.agents.hiring_signals.agent import are_similar_signals, extract_signal_title_stems
 
     stems = extract_signal_title_stems(
         "[DEMONSTRATED] Secure Credential Handling and Encryption at Rest"
@@ -598,7 +598,7 @@ def test_are_similar_signals_similarity_and_stems():
 
 
 def test_hiring_signals_chunked_merges_near_duplicate_signals(tmp_path: Path):
-    from erb.agents.hiring_signals.agent import HiringSignalAgent
+    from erboard.agents.hiring_signals.agent import HiringSignalAgent
 
     (tmp_path / "mod_a.py").write_text("x = 1\n", encoding="utf-8")
     (tmp_path / "mod_b.py").write_text("y = 2\n", encoding="utf-8")

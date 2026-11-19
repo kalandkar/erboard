@@ -1,5 +1,5 @@
-from erb.evidence.formatter import EvidenceFormatter
-from erb.evidence.models import (
+from erboard.evidence.formatter import EvidenceFormatter
+from erboard.evidence.models import (
     EvidenceContext,
     EvidenceItem,
     EvidenceType,

@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 import typer
 
-import erb
-from erb.cli import app
+import erboard
+from erboard.cli import app
 
 
 def _get_project_root() -> Path:
@@ -19,12 +19,12 @@ def _get_project_root() -> Path:
 
 
 def test_package_version_consistency() -> None:
-    """Verify __version__ in erb matches pyproject.toml and package metadata."""
+    """Verify __version__ in erboard matches pyproject.toml and package metadata."""
     root = _get_project_root()
     pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     toml_version = pyproject["project"]["version"]
 
-    assert erb.__version__ == toml_version
+    assert erboard.__version__ == toml_version
     assert version("erboard") == toml_version
 
 
@@ -32,7 +32,7 @@ def test_package_metadata_contract() -> None:
     """Verify package metadata adheres to specification."""
     meta = metadata("erboard")
     assert meta["Name"] == "erboard"
-    assert meta["Version"] == erb.__version__
+    assert meta["Version"] == erboard.__version__
     assert set(meta["Requires-Python"].split(",")) == {">=3.13", "<3.14"}
 
     root = _get_project_root()
@@ -40,7 +40,7 @@ def test_package_metadata_contract() -> None:
     assert pyproject["project"]["requires-python"] == ">=3.13,<3.14"
     scripts = pyproject["project"]["scripts"]
     assert "erboard" in scripts
-    assert scripts["erboard"] == "erb.cli:app"
+    assert scripts["erboard"] == "erboard.cli:app"
 
 
 def test_cli_entry_point_is_typer_app() -> None:
@@ -48,7 +48,7 @@ def test_cli_entry_point_is_typer_app() -> None:
     eps = entry_points(group="console_scripts")
     erb_ep = next((ep for ep in eps if ep.name == "erboard"), None)
     assert erb_ep is not None
-    assert erb_ep.value == "erb.cli:app"
+    assert erb_ep.value == "erboard.cli:app"
 
     # Verify the referenced object is a Typer instance
     target = erb_ep.load()
@@ -57,12 +57,12 @@ def test_cli_entry_point_is_typer_app() -> None:
 
 
 def test_declared_dependencies_cover_all_external_imports() -> None:
-    """Verify that all external imports in src/erb are declared in pyproject.toml."""
+    """Verify that all external imports in src/erboard are declared in pyproject.toml."""
     root = _get_project_root()
-    src_erb = root / "src" / "erb"
+    src_erboard = root / "src" / "erboard"
 
     imports: set[str] = set()
-    for py_file in src_erb.rglob("*.py"):
+    for py_file in src_erboard.rglob("*.py"):
         tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -72,7 +72,7 @@ def test_declared_dependencies_cover_all_external_imports() -> None:
                 imports.add(node.module.split(".")[0])
 
     stdlib = sys.stdlib_module_names
-    external = {m for m in imports if m not in stdlib and m != "erb"}
+    external = {m for m in imports if m not in stdlib and m != "erboard"}
 
     # Map import names to known package distribution names
     import_to_pkg = {
@@ -98,34 +98,34 @@ def test_declared_dependencies_cover_all_external_imports() -> None:
 
 
 def test_installed_cli_help_subprocess() -> None:
-    """Verify that the erb CLI executable can be invoked as a subprocess."""
+    """Verify that the erboard CLI executable can be invoked as a subprocess."""
     res = subprocess.run(
-        [sys.executable, "-m", "erb.cli", "--help"],
+        [sys.executable, "-m", "erboard.cli", "--help"],
         capture_output=True,
         text=True,
         check=False,
     )
     assert res.returncode == 0
-    assert "Engineering Review Board (ERB)" in res.stdout
+    assert "ERBoard (Engineering Review Board)" in res.stdout
     assert "Multi-agent AI engineering review" in res.stdout
 
 
 def test_installed_cli_version_subprocess() -> None:
-    """Verify that erb version command runs and outputs version."""
+    """Verify that erboard version command runs and outputs version."""
     res = subprocess.run(
-        [sys.executable, "-m", "erb.cli", "version"],
+        [sys.executable, "-m", "erboard.cli", "version"],
         capture_output=True,
         text=True,
         check=False,
     )
     assert res.returncode == 0
-    assert f"Engineering Review Board {erb.__version__}" in res.stdout
+    assert f"Engineering Review Board {erboard.__version__}" in res.stdout
 
 
 def test_installed_cli_invalid_command_fails() -> None:
     """Verify malformed command invocation returns exit code 2."""
     res = subprocess.run(
-        [sys.executable, "-m", "erb.cli", "nonexistent-command"],
+        [sys.executable, "-m", "erboard.cli", "nonexistent-command"],
         capture_output=True,
         text=True,
         check=False,
@@ -137,7 +137,7 @@ def test_installed_cli_invalid_command_fails() -> None:
 def test_installed_cli_invalid_repo_path_fails() -> None:
     """Verify nonexistent repository path returns exit code 2."""
     res = subprocess.run(
-        [sys.executable, "-m", "erb.cli", "review", "/nonexistent/repo/path/12345"],
+        [sys.executable, "-m", "erboard.cli", "review", "/nonexistent/repo/path/12345"],
         capture_output=True,
         text=True,
         check=False,
@@ -154,10 +154,10 @@ def test_dashboard_templates_packaged() -> None:
     setuptools_cfg = pyproject.get("tool", {}).get("setuptools", {})
     assert setuptools_cfg.get("include-package-data") is True
     pkg_data = setuptools_cfg.get("package-data", {})
-    assert "erb.reporting.templates" in pkg_data
-    assert set(pkg_data["erb.reporting.templates"]) == {"*.html", "*.js", "*.css", "*.json"}
+    assert "erboard.reporting.templates" in pkg_data
+    assert set(pkg_data["erboard.reporting.templates"]) == {"*.html", "*.js", "*.css", "*.json"}
 
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
     assert (templates_dir / "__init__.py").is_file()
     assert (templates_dir / "report.html").is_file()
     assert (templates_dir / "main.js").is_file()
@@ -227,7 +227,10 @@ def test_uninstall_script_purge_cleans_mock_installation(tmp_path: Path) -> None
         check=False,
     )
     assert res.returncode == 0, f"uninstall.sh failed: {res.stderr}\n{res.stdout}"
-    assert "Purging all ERB configuration" in res.stdout or "uninstallation complete" in res.stdout
+    assert (
+        "Purging all ERBoard configuration" in res.stdout
+        or "uninstallation complete" in res.stdout
+    )
 
     assert not mock_venv.exists()
     assert not mock_binary.exists()
@@ -272,13 +275,13 @@ def test_vertex_locations_packaged_and_valid() -> None:
     """Verify vertex_locations.json exists, is valid JSON, and has global default."""
     import json
 
-    from erb.llm.settings import get_packaged_vertex_locations_path
+    from erboard.llm.settings import get_packaged_vertex_locations_path
 
     root = _get_project_root()
     pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     pkg_data = pyproject.get("tool", {}).get("setuptools", {}).get("package-data", {})
-    assert "erb.llm" in pkg_data
-    assert "*.json" in pkg_data["erb.llm"]
+    assert "erboard.llm" in pkg_data
+    assert "*.json" in pkg_data["erboard.llm"]
 
     packaged_path = get_packaged_vertex_locations_path()
     assert packaged_path.is_file()
@@ -296,7 +299,7 @@ def test_ensure_vertex_locations_file_copies_to_erb_home(
     """Verify ensure_vertex_locations_file() installs ~/.erboard/vertex_locations.json cleanly."""
     import json
 
-    from erb.llm.settings import ensure_vertex_locations_file
+    from erboard.llm.settings import ensure_vertex_locations_file
 
     mock_erb_home = tmp_path / "custom_home"
     monkeypatch.setenv("ERB_HOME", str(mock_erb_home))

@@ -2,7 +2,7 @@ import json
 
 from pydantic import BaseModel
 
-from erb.llm.json_utils import append_schema_to_prompt, extract_json_payload
+from erboard.llm.json_utils import append_schema_to_prompt, extract_json_payload
 
 
 class SampleModel(BaseModel):

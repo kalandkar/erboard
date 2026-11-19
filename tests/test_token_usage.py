@@ -6,22 +6,22 @@ from unittest.mock import MagicMock
 
 from rich.console import Console
 
-from erb.agents.runner import AgentRunner
-from erb.core.agent import Agent, AgentContext, AgentResult
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.llm.mock import MockLLMProvider
-from erb.llm.models import LLMUsage
-from erb.llm.providers.gemini import GeminiProvider
-from erb.llm.providers.ollama import OllamaProvider
-from erb.llm.providers.openrouter import OpenRouterProvider
-from erb.llm.service import LLMService
-from erb.progress import (
+from erboard.agents.runner import AgentRunner
+from erboard.core.agent import Agent, AgentContext, AgentResult
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.llm.mock import MockLLMProvider
+from erboard.llm.models import LLMUsage
+from erboard.llm.providers.gemini import GeminiProvider
+from erboard.llm.providers.ollama import OllamaProvider
+from erboard.llm.providers.openrouter import OpenRouterProvider
+from erboard.llm.service import LLMService
+from erboard.progress import (
     AgentCompleted,
     CLIProgressReporter,
     ReviewCompleted,
     SynthesisCompleted,
 )
-from erb.reporting import FinalReviewReport, ReportFormatter, ReviewStatistics
+from erboard.reporting import FinalReviewReport, ReportFormatter, ReviewStatistics
 
 
 class DummyUsageAgent(Agent):

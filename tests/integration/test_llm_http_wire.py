@@ -11,11 +11,11 @@ from openai import (
     PermissionDeniedError,
 )
 
-from erb.core.agent import AgentResult
-from erb.llm.errors import StructuredOutputError
-from erb.llm.models import LLMUsage
-from erb.llm.providers.ollama import OllamaProvider
-from erb.llm.providers.openrouter import OpenRouterProvider
+from erboard.core.agent import AgentResult
+from erboard.llm.errors import StructuredOutputError
+from erboard.llm.models import LLMUsage
+from erboard.llm.providers.ollama import OllamaProvider
+from erboard.llm.providers.openrouter import OpenRouterProvider
 from tests.support.fake_llm import FakeLLMServer, RecordedRequest, Reply
 
 
@@ -41,7 +41,7 @@ def test_ollama_structured_round_trip(fake_llm: FakeLLMServer) -> None:
 
     # Act
     result = provider.generate_structured(
-        system_prompt="You are the Security Review Agent for ERB.",
+        system_prompt="You are the Security Review Agent for ERBoard.",
         user_prompt="Evidence ID: ev-1\nPath: src/main.py\nReview for flaws.",
         response_model=AgentResult,
     )
@@ -119,7 +119,7 @@ def test_self_healing_format_retry_success_on_second_request(
 
     # Act
     result = provider.generate_structured(
-        system_prompt="You are the Security Review Agent for ERB.",
+        system_prompt="You are the Security Review Agent for ERBoard.",
         user_prompt="Initial prompt text",
         response_model=AgentResult,
     )
@@ -153,7 +153,7 @@ def test_fenced_and_think_block_parsed_in_single_request(fake_llm: FakeLLMServer
 
     # Act
     result = provider.generate_structured(
-        system_prompt="You are the Reliability Review Agent for ERB.",
+        system_prompt="You are the Reliability Review Agent for ERBoard.",
         user_prompt="Review file",
         response_model=AgentResult,
     )
@@ -195,7 +195,7 @@ def test_http_429_retry_after_zero_recovers(fake_llm: FakeLLMServer) -> None:
 
     # Act
     result = provider.generate_structured(
-        system_prompt="You are the Security Review Agent for ERB.",
+        system_prompt="You are the Security Review Agent for ERBoard.",
         user_prompt="Review code",
         response_model=AgentResult,
     )
@@ -227,7 +227,7 @@ def test_http_503_overload_then_200_recovers(fake_llm: FakeLLMServer) -> None:
 
     # Act
     result = provider.generate_structured(
-        system_prompt="You are the Security Review Agent for ERB.",
+        system_prompt="You are the Security Review Agent for ERBoard.",
         user_prompt="Review code",
         response_model=AgentResult,
     )
@@ -250,7 +250,7 @@ def test_http_500_persistent_surfaces_error(fake_llm: FakeLLMServer) -> None:
     # Act & Assert
     with pytest.raises(InternalServerError):
         provider.generate_structured(
-            system_prompt="You are the Security Review Agent for ERB.",
+            system_prompt="You are the Security Review Agent for ERBoard.",
             user_prompt="Review code",
             response_model=AgentResult,
         )
@@ -276,7 +276,7 @@ def test_hung_request_exceeding_timeout_surfaces_timeout_error(fake_llm: FakeLLM
     # Act & Assert
     with pytest.raises((APITimeoutError, APIConnectionError)):
         provider.generate_structured(
-            system_prompt="You are the Security Review Agent for ERB.",
+            system_prompt="You are the Security Review Agent for ERBoard.",
             user_prompt="Review code",
             response_model=AgentResult,
         )
@@ -297,7 +297,7 @@ def test_ollama_401_desired_single_request_with_zero_retries(fake_llm: FakeLLMSe
     )
     with pytest.raises(AuthenticationError):
         provider.generate_structured(
-            system_prompt="You are the Security Review Agent for ERB.",
+            system_prompt="You are the Security Review Agent for ERBoard.",
             user_prompt="Review code",
             response_model=AgentResult,
         )
@@ -337,7 +337,7 @@ def test_auth_errors_fail_fast_single_wire_request(
 
     with pytest.raises(expected_exc):
         provider.generate_structured(
-            system_prompt="You are the Security Review Agent for ERB.",
+            system_prompt="You are the Security Review Agent for ERBoard.",
             user_prompt="Review code",
             response_model=AgentResult,
         )
@@ -367,7 +367,7 @@ def test_http_400_json_schema_fallback_succeeds_on_second_request(
         max_retries=0,
     )
     res = provider.generate_structured(
-        system_prompt="You are the Security Review Agent for ERB.",
+        system_prompt="You are the Security Review Agent for ERBoard.",
         user_prompt="Review code",
         response_model=AgentResult,
     )
@@ -438,7 +438,7 @@ def test_malformed_empty_choices_raises_without_hang(fake_llm: FakeLLMServer) ->
 
     with pytest.raises((StructuredOutputError, RuntimeError, IndexError)):
         provider.generate_structured(
-            system_prompt="You are the Security Review Agent for ERB.",
+            system_prompt="You are the Security Review Agent for ERBoard.",
             user_prompt="Review code",
             response_model=AgentResult,
         )
@@ -463,7 +463,7 @@ def test_malformed_null_content_raises_without_hang(fake_llm: FakeLLMServer) -> 
 
     with pytest.raises(StructuredOutputError):
         provider.generate_structured(
-            system_prompt="You are the Security Review Agent for ERB.",
+            system_prompt="You are the Security Review Agent for ERBoard.",
             user_prompt="Review code",
             response_model=AgentResult,
         )
@@ -486,7 +486,7 @@ def test_non_json_body_raises_json_decode_error(fake_llm: FakeLLMServer) -> None
 
     with pytest.raises(StructuredOutputError):
         provider.generate_structured(
-            system_prompt="You are the Security Review Agent for ERB.",
+            system_prompt="You are the Security Review Agent for ERBoard.",
             user_prompt="Review code",
             response_model=AgentResult,
         )
@@ -552,8 +552,8 @@ def test_openrouter_zdr_with_free_model_rejected_before_traffic(fake_llm: FakeLL
     """Verify configuring OpenRouter ZDR with a :free model raises before sending traffic."""
     from pathlib import Path
 
-    from erb.llm.errors import LLMConfigurationError
-    from erb.review.config import resolve_review_config
+    from erboard.llm.errors import LLMConfigurationError
+    from erboard.review.config import resolve_review_config
 
     with pytest.raises(LLMConfigurationError, match="cannot be used with ':free' models"):
         resolve_review_config(
@@ -576,7 +576,7 @@ def test_ollama_404_diagnostic_isolation_does_not_render_vertex(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify an Ollama 404 diagnostic renders Ollama panel and never Vertex diagnostics."""
-    from erb.llm.vertex_diagnostics import check_ollama_fatal_error
+    from erboard.llm.vertex_diagnostics import check_ollama_fatal_error
 
     # Set ERB_VERTEX_API_KEY to test isolation
     monkeypatch.setenv("ERB_VERTEX_API_KEY", "vertex-test-key-leak")

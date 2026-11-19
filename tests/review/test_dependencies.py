@@ -1,7 +1,7 @@
 import pytest
 
-from erb.core.agent import Agent, AgentContext, AgentResult
-from erb.review.dependencies import (
+from erboard.core.agent import Agent, AgentContext, AgentResult
+from erboard.review.dependencies import (
     AgentDependencyError,
     AgentDependencyResolver,
 )

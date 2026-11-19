@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from erb.core.findings import FindingCategory, FindingPriority, FindingSeverity
-from erb.llm.mock import MockLLMProvider
-from erb.synthesis.agent import ReviewSynthesisAgent
-from erb.synthesis.deduplication import synthesize_deterministically
-from erb.synthesis.models import ReviewSynthesis, SourceFinding, SynthesizedFinding
-from erb.synthesis.validator import SynthesisValidator
+from erboard.core.findings import FindingCategory, FindingPriority, FindingSeverity
+from erboard.llm.mock import MockLLMProvider
+from erboard.synthesis.agent import ReviewSynthesisAgent
+from erboard.synthesis.deduplication import synthesize_deterministically
+from erboard.synthesis.models import ReviewSynthesis, SourceFinding, SynthesizedFinding
+from erboard.synthesis.validator import SynthesisValidator
 
 
 def _make_source(

@@ -2,18 +2,18 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from erb.agents.architecture.agent import ArchitectureAgent
-from erb.agents.registry import AgentRegistry
-from erb.agents.reliability.agent import ReliabilityAgent
-from erb.agents.repository_analyst.agent import RepositoryAnalystAgent
-from erb.agents.security.agent import SecurityAgent
-from erb.core.findings import FindingCategory, FindingSeverity
-from erb.llm.provider import LLMProvider
-from erb.reporting.formatter import ReportFormatter
-from erb.reporting.models import FinalReviewReport
-from erb.review.profile_resolver import ReviewProfileResolver
-from erb.review.profiles import ReviewProfile
-from erb.synthesis.models import SynthesizedFinding
+from erboard.agents.architecture.agent import ArchitectureAgent
+from erboard.agents.registry import AgentRegistry
+from erboard.agents.reliability.agent import ReliabilityAgent
+from erboard.agents.repository_analyst.agent import RepositoryAnalystAgent
+from erboard.agents.security.agent import SecurityAgent
+from erboard.core.findings import FindingCategory, FindingSeverity
+from erboard.llm.provider import LLMProvider
+from erboard.reporting.formatter import ReportFormatter
+from erboard.reporting.models import FinalReviewReport
+from erboard.review.profile_resolver import ReviewProfileResolver
+from erboard.review.profiles import ReviewProfile
+from erboard.synthesis.models import SynthesizedFinding
 
 
 def _create_test_registry(provider: LLMProvider | None = None) -> AgentRegistry:

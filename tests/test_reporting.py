@@ -5,11 +5,11 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
 
-from erb.core.agent import AgentResult
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.llm.models import LLMUsage
-from erb.policy.models import FailureThreshold, PolicyResult
-from erb.reporting import (
+from erboard.core.agent import AgentResult
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.llm.models import LLMUsage
+from erboard.policy.models import FailureThreshold, PolicyResult
+from erboard.reporting import (
     DIVIDER,
     AgentExecutionReport,
     FinalReviewReport,
@@ -18,10 +18,10 @@ from erb.reporting import (
     ReportRepositoryOverview,
     ReviewStatistics,
 )
-from erb.repository.intelligence import RepositoryIntelligence
-from erb.review.execution import AgentExecution, AgentExecutionStatus, ReviewExecution
-from erb.review.state import ReviewState
-from erb.synthesis.models import ReviewSynthesis, ReviewTheme, SynthesizedFinding
+from erboard.repository.intelligence import RepositoryIntelligence
+from erboard.review.execution import AgentExecution, AgentExecutionStatus, ReviewExecution
+from erboard.review.state import ReviewState
+from erboard.synthesis.models import ReviewSynthesis, ReviewTheme, SynthesizedFinding
 
 
 def test_empty_report() -> None:
@@ -75,7 +75,7 @@ def test_single_finding() -> None:
         recommendation="Configure an explicit timeout appropriate for the operation.",
         category=FindingCategory.RELIABILITY,
         severity=FindingSeverity.HIGH,
-        evidence=["src/erb/llm/client.py:84-91"],
+        evidence=["src/erboard/llm/client.py:84-91"],
     )
     report = FinalReviewReport(
         repository="engineering-review-board",
@@ -102,7 +102,7 @@ def test_single_finding() -> None:
     assert "[HIGH | P1 | 100%] Missing timeout on external model requests" in terminal_output
     assert "Category:    reliability" in terminal_output
     assert "Sources:     reliability:1, ai-llm-engineering:2" in terminal_output
-    assert "src/erb/llm/client.py:84-91" in terminal_output
+    assert "src/erboard/llm/client.py:84-91" in terminal_output
     assert "The external request does not configure a timeout." in terminal_output
     rec_text = "Recommendation: Configure an explicit timeout appropriate for the operation."
     assert rec_text in terminal_output
@@ -282,7 +282,7 @@ def test_special_characters_preservation() -> None:
 
 def test_evidence_paths_and_line_ranges() -> None:
     evidence_items = [
-        "src/erb/llm/client.py:84-91",
+        "src/erboard/llm/client.py:84-91",
         "tests/fixtures/config.json:1-15",
     ]
     finding = SynthesizedFinding(
@@ -913,7 +913,7 @@ def test_terminal_report_displays_unknown_or_omitted_project_types() -> None:
 
 def test_from_review_state_with_application_context() -> None:
     """Verify from_review_state extracts project_types from application_context."""
-    from erb.repository.application_context import ApplicationContext
+    from erboard.repository.application_context import ApplicationContext
 
     intel = RepositoryIntelligence(
         repository_path="/tmp/test-service",
@@ -936,11 +936,11 @@ def test_from_review_state_with_application_context() -> None:
 
 def test_review_context_builder_registers_evidence_items(tmp_path: Path) -> None:
     """Verify ReviewContextBuilder registers full EvidenceItem instances in ReviewState."""
-    from erb.agents.repository_analyst.agent import RepositoryAnalystAgent
-    from erb.context.builder import ReviewContextBuilder
-    from erb.llm.mock import MockLLMProvider
-    from erb.llm.service import LLMService
-    from erb.repository.analyzer import RepositoryAnalyzer
+    from erboard.agents.repository_analyst.agent import RepositoryAnalystAgent
+    from erboard.context.builder import ReviewContextBuilder
+    from erboard.llm.mock import MockLLMProvider
+    from erboard.llm.service import LLMService
+    from erboard.repository.analyzer import RepositoryAnalyzer
 
     src_dir = tmp_path / "src"
     src_dir.mkdir()
@@ -972,8 +972,8 @@ def test_review_context_builder_registers_evidence_items(tmp_path: Path) -> None
 
 def test_from_review_state_resolves_evidence_ids() -> None:
     """Verify from_review_state resolves evidence_ids into evidence and evidence_details."""
-    from erb.evidence.models import EvidenceItem, EvidenceType
-    from erb.reporting import ReportFinding, ResolvedEvidence, ReviewReport
+    from erboard.evidence.models import EvidenceItem, EvidenceType
+    from erboard.reporting import ReportFinding, ResolvedEvidence, ReviewReport
 
     intel = RepositoryIntelligence(
         repository_path="/tmp/mock-service",
@@ -1520,7 +1520,7 @@ def test_from_review_state_populates_agent_executions_telemetry() -> None:
 
 def test_from_review_state_populates_repository_overview() -> None:
     """Verify from_review_state populates repository and git intelligence overview."""
-    from erb.repository.intelligence import FileStatistics
+    from erboard.repository.intelligence import FileStatistics
 
     intel = RepositoryIntelligence(
         repository_path="/tmp/my-polyglot-repo",
@@ -1626,7 +1626,7 @@ def test_format_json_includes_agent_executions_and_repository_overview() -> None
 
 def test_from_review_state_hiring_signals_and_evidence() -> None:
     """Verify from_review_state() builds hiring_signals with 4 states and resolved evidence."""
-    from erb.evidence.models import EvidenceItem, EvidenceType
+    from erboard.evidence.models import EvidenceItem, EvidenceType
 
     item = EvidenceItem(
         evidence_id="ev-1234567890abcdef",
@@ -1800,7 +1800,7 @@ def test_from_review_state_hiring_signals_prevents_defect_pollution() -> None:
 
 def test_hiring_signals_terminal_and_json_formatting() -> None:
     """Verify terminal and JSON formatters include Hiring Signals Assessment."""
-    from erb.reporting.models import HiringSignalItem, HiringSignalsReport
+    from erboard.reporting.models import HiringSignalItem, HiringSignalsReport
 
     sig = HiringSignalItem(
         id="hiring:1",
@@ -1866,8 +1866,8 @@ def test_git_contributor_attribution_and_bot_filtering(tmp_path: Path) -> None:
     """Verify GitContributorResolver, bot exclusion, alias merging, and line blame slicing."""
     import subprocess
 
-    from erb.evidence.models import ContributorAttribution
-    from erb.repository.git import GitContributorResolver, collect_repository_contributors
+    from erboard.evidence.models import ContributorAttribution
+    from erboard.repository.git import GitContributorResolver, collect_repository_contributors
 
     # 1. Non-git directory gracefully returns empty
     non_git_dir = tmp_path / "not-a-git-repo"
@@ -2040,9 +2040,9 @@ def test_git_contributor_attribution_and_bot_filtering(tmp_path: Path) -> None:
 
 
 def test_resolve_evidence_exact_line_range_slicing() -> None:
-    from erb.evidence.models import EvidenceCitation, EvidenceItem, EvidenceType
-    from erb.reporting.models import resolve_evidence_for_finding
-    from erb.review.state import ReviewState
+    from erboard.evidence.models import EvidenceCitation, EvidenceItem, EvidenceType
+    from erboard.reporting.models import resolve_evidence_for_finding
+    from erboard.review.state import ReviewState
 
     content_lines = [f"line {i} code" for i in range(1, 101)]
     item = EvidenceItem(
@@ -2082,9 +2082,9 @@ def test_resolve_evidence_exact_line_range_slicing() -> None:
 
 
 def test_resolve_evidence_fallback_large_file_keyword_anchor() -> None:
-    from erb.evidence.models import EvidenceItem, EvidenceType
-    from erb.reporting.models import MAX_EVIDENCE_EXCERPT_LINES, resolve_evidence_for_finding
-    from erb.review.state import ReviewState
+    from erboard.evidence.models import EvidenceItem, EvidenceType
+    from erboard.reporting.models import MAX_EVIDENCE_EXCERPT_LINES, resolve_evidence_for_finding
+    from erboard.review.state import ReviewState
 
     content_lines = [f"dummy line {i}" for i in range(1, 501)]
     content_lines[249] = "ERB_OPENROUTER_ZDR = 'secret_key_value'"
@@ -2124,9 +2124,9 @@ def test_resolve_evidence_fallback_large_file_keyword_anchor() -> None:
 
 
 def test_resolve_evidence_fallback_large_file_head_cap_lockfile() -> None:
-    from erb.evidence.models import EvidenceItem, EvidenceType
-    from erb.reporting.models import resolve_evidence_for_finding
-    from erb.review.state import ReviewState
+    from erboard.evidence.models import EvidenceItem, EvidenceType
+    from erboard.reporting.models import resolve_evidence_for_finding
+    from erboard.review.state import ReviewState
 
     content_lines = [f"package-{i}@1.0.0:\n  version '1.0.0'" for i in range(1, 501)]
     item = EvidenceItem(
@@ -2164,9 +2164,9 @@ def test_resolve_evidence_fallback_large_file_head_cap_lockfile() -> None:
 
 
 def test_resolve_evidence_multiple_ranges_same_file() -> None:
-    from erb.evidence.models import EvidenceCitation, EvidenceItem, EvidenceType
-    from erb.reporting.models import resolve_evidence_for_finding
-    from erb.review.state import ReviewState
+    from erboard.evidence.models import EvidenceCitation, EvidenceItem, EvidenceType
+    from erboard.reporting.models import resolve_evidence_for_finding
+    from erboard.review.state import ReviewState
 
     content_lines = [f"line {i}" for i in range(1, 1001)]
     item = EvidenceItem(

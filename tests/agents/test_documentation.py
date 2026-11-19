@@ -4,21 +4,21 @@ from pathlib import Path
 
 import pytest
 
-from erb.agents.defaults import create_default_agent_registry
-from erb.agents.documentation import DocumentationAgent
-from erb.agents.documentation.prompt import DOCUMENTATION_REVIEW_PROMPT
-from erb.core.agent import AgentContext, AgentResult
-from erb.core.agent_group import AgentGroup
-from erb.core.finding_validator import FindingValidator
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.core.validation import FindingValidationError
-from erb.evidence.source_roles import SourceRole
-from erb.llm.mock import MockLLMProvider
-from erb.llm.models import LLMRequest
-from erb.llm.service import LLMService
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.dependencies import AgentDependencyResolver
-from erb.review.state import ReviewState
+from erboard.agents.defaults import create_default_agent_registry
+from erboard.agents.documentation import DocumentationAgent
+from erboard.agents.documentation.prompt import DOCUMENTATION_REVIEW_PROMPT
+from erboard.core.agent import AgentContext, AgentResult
+from erboard.core.agent_group import AgentGroup
+from erboard.core.finding_validator import FindingValidator
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.core.validation import FindingValidationError
+from erboard.evidence.source_roles import SourceRole
+from erboard.llm.mock import MockLLMProvider
+from erboard.llm.models import LLMRequest
+from erboard.llm.service import LLMService
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.dependencies import AgentDependencyResolver
+from erboard.review.state import ReviewState
 
 
 class RecordingMockLLMProvider(MockLLMProvider):
@@ -128,7 +128,7 @@ def test_documentation_agent_evidence_policy() -> None:
 
 
 def test_documentation_agent_provider_agnostic() -> None:
-    import erb.agents.documentation.agent as doc_module
+    import erboard.agents.documentation.agent as doc_module
 
     source = Path(doc_module.__file__).read_text(encoding="utf-8")
     assert "google.genai" not in source

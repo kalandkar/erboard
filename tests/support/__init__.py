@@ -1,1 +1,1 @@
-"""Support utilities and test doubles for ERB integration and E2E suites."""
+"""Support utilities and test doubles for ERBoard integration and E2E suites."""

@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from erb.agents.dependency_security.agent import DependencySecurityAgent
-from erb.context.builder import ReviewContextBuilder
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.repository.dependencies import detect_dependency_manifests
+from erboard.agents.dependency_security.agent import DependencySecurityAgent
+from erboard.context.builder import ReviewContextBuilder
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.repository.dependencies import detect_dependency_manifests
 
 
 def test_repo_with_pyproject_and_uv_lock(tmp_path: Path) -> None:

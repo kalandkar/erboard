@@ -1,8 +1,8 @@
-from erb.agents.defaults import (
+from erboard.agents.defaults import (
     create_default_agent_registry,
 )
-from erb.llm.mock import MockLLMProvider
-from erb.llm.service import LLMService
+from erboard.llm.mock import MockLLMProvider
+from erboard.llm.service import LLMService
 
 
 def test_default_registry_contains_review_agents() -> None:

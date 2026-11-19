@@ -9,10 +9,10 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-from erb.cli import app
-from erb.core.findings import FindingCategory, FindingSeverity
-from erb.policy.models import FailureThreshold, PolicyResult
-from erb.reporting import (
+from erboard.cli import app
+from erboard.core.findings import FindingCategory, FindingSeverity
+from erboard.policy.models import FailureThreshold, PolicyResult
+from erboard.reporting import (
     DASHBOARD_UI_VERSION,
     FinalReviewReport,
     ResolvedEvidence,
@@ -25,7 +25,7 @@ from erb.reporting import (
     run_dashboard_server,
     scan_reports_dir,
 )
-from erb.reporting.html_dashboard import (
+from erboard.reporting.html_dashboard import (
     TEMPLATES_DIR,
     get_archetype_profile,
     get_reports_root_dir,
@@ -33,11 +33,11 @@ from erb.reporting.html_dashboard import (
     resolve_primary_project_type,
     sanitize_project_name,
 )
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.config import resolve_review_config
-from erb.review.execution import AgentExecutionStatus, ReviewExecution
-from erb.review.state import ReviewState
-from erb.synthesis.models import ReviewSynthesis, ReviewTheme, SynthesizedFinding
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.config import resolve_review_config
+from erboard.review.execution import AgentExecutionStatus, ReviewExecution
+from erboard.review.state import ReviewState
+from erboard.synthesis.models import ReviewSynthesis, ReviewTheme, SynthesizedFinding
 
 runner = CliRunner()
 
@@ -567,9 +567,9 @@ def test_cli_review_serve_flag_and_json_safety(tmp_path: Path) -> None:
 
     # Case 1: --format json MUST NEVER start server and output ONLY valid JSON
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=state),
-        patch("erb.reporting.server.run_dashboard_server") as mock_server,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=state),
+        patch("erboard.reporting.server.run_dashboard_server") as mock_server,
     ):
         result = runner.invoke(app, ["review", str(tmp_path), "--format", "json", "--serve"])
         assert result.exit_code == 0
@@ -579,9 +579,9 @@ def test_cli_review_serve_flag_and_json_safety(tmp_path: Path) -> None:
 
     # Case 2: Explicit --serve in terminal mode starts server
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=state),
-        patch("erb.reporting.server.run_dashboard_server") as mock_server,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=state),
+        patch("erboard.reporting.server.run_dashboard_server") as mock_server,
     ):
         result = runner.invoke(app, ["review", str(tmp_path), "--serve"])
         assert result.exit_code == 0
@@ -589,9 +589,9 @@ def test_cli_review_serve_flag_and_json_safety(tmp_path: Path) -> None:
 
     # Case 3: Explicit --no-serve never starts server
     with (
-        patch("erb.cli.create_llm_provider"),
-        patch("erb.cli.AgentRunner.run_review", return_value=state),
-        patch("erb.reporting.server.run_dashboard_server") as mock_server,
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=state),
+        patch("erboard.reporting.server.run_dashboard_server") as mock_server,
     ):
         result = runner.invoke(app, ["review", str(tmp_path), "--no-serve"])
         assert result.exit_code == 0
@@ -734,12 +734,12 @@ def test_persist_html_dashboard_includes_telemetry_and_repository_overview(
     """Verify persist_html_dashboard includes agent_executions and repository_overview in JSON."""
     from datetime import UTC, datetime
 
-    from erb.core.agent import AgentResult
-    from erb.core.findings import Finding, FindingCategory, FindingSeverity
-    from erb.llm.models import LLMUsage
-    from erb.repository.intelligence import FileStatistics, RepositoryIntelligence
-    from erb.review.execution import AgentExecution, AgentExecutionStatus, ReviewExecution
-    from erb.review.state import ReviewState
+    from erboard.core.agent import AgentResult
+    from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+    from erboard.llm.models import LLMUsage
+    from erboard.repository.intelligence import FileStatistics, RepositoryIntelligence
+    from erboard.review.execution import AgentExecution, AgentExecutionStatus, ReviewExecution
+    from erboard.review.state import ReviewState
 
     now = datetime.now(UTC)
     base_reports_dir = tmp_path / "reports"
@@ -1101,7 +1101,7 @@ def test_persist_html_dashboard_with_hiring_signals(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Verify persist_html_dashboard serializes hiring_signals and UI assets have elements."""
-    from erb.reporting.models import HiringSignalItem, HiringSignalsReport
+    from erboard.reporting.models import HiringSignalItem, HiringSignalsReport
 
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
 
@@ -1191,7 +1191,7 @@ def test_persist_html_dashboard_with_hiring_signals(
 def test_persist_hiring_signals_dashboard_contract(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from erb.reporting.models import HiringSignalItem, HiringSignalsReport
+    from erboard.reporting.models import HiringSignalItem, HiringSignalsReport
 
     base_reports_dir = tmp_path / "reports"
     sig = HiringSignalItem(
@@ -1397,7 +1397,7 @@ def test_persist_hiring_signals_dashboard_contract(
 
 
 def test_signal_dimension_classification_guardrails():
-    from erb.reporting.models import _classify_signal_dimension
+    from erboard.reporting.models import _classify_signal_dimension
 
     # 1. DTO repository with "workflow" word -> Architecture (not CI/CD)
     dim1 = _classify_signal_dimension(
@@ -1507,7 +1507,7 @@ def test_docs_json_generated_and_refreshed_on_persist_hiring_signals_dashboard(
     tmp_path: Path,
 ) -> None:
     """Verify persist_hiring_signals_dashboard creates and refreshes docs.json."""
-    from erb.reporting.models import HiringSignalsReport
+    from erboard.reporting.models import HiringSignalsReport
 
     report = _create_sample_report(repo_name="my-hiring-service")
     report.hiring_signals = HiringSignalsReport(
@@ -1580,7 +1580,7 @@ def test_all_doc_keys_in_html_dashboards_match_docs_json() -> None:
     import re
 
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
     docs_file = templates_dir / "docs.json"
     assert docs_file.is_file()
 
@@ -1644,7 +1644,7 @@ def test_all_doc_keys_in_html_dashboards_match_docs_json() -> None:
 def test_media_print_hides_section_info_btn_and_doc_modal() -> None:
     """Verify both style.css and portfolio.css hide .section-info-btn in @media print."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
     style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
     port_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
 
@@ -1660,7 +1660,7 @@ def test_media_print_hides_section_info_btn_and_doc_modal() -> None:
 def test_exported_pdf_layout_exclusions_and_pagination() -> None:
     """Verify print styles exclude headers, view scorecards, and enforce pagination flow."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
     style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
     port_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
 
@@ -1701,7 +1701,7 @@ def test_exported_pdf_layout_exclusions_and_pagination() -> None:
 def test_exported_pdf_kpi_grid_2x2_and_text_wrapping() -> None:
     """Verify print styles render KPI blocks in 2x2 grid without text clipping."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
     style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
     port_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
 
@@ -1725,7 +1725,7 @@ def test_server_api_export_pdf_endpoint(tmp_path: Path) -> None:
     import io
     from unittest.mock import patch
 
-    from erb.reporting.server import DashboardRequestHandler
+    from erboard.reporting.server import DashboardRequestHandler
 
     proj_dir = tmp_path / "test-proj"
     proj_dir.mkdir(parents=True, exist_ok=True)
@@ -1765,7 +1765,7 @@ def test_server_api_export_pdf_endpoint(tmp_path: Path) -> None:
     handler = TestHandler(req_bytes)
 
     with patch(
-        "erb.reporting.server.render_html_to_pdf_bytes", return_value=fake_pdf
+        "erboard.reporting.server.render_html_to_pdf_bytes", return_value=fake_pdf
     ) as mock_render:
         handler.do_POST()
         assert handler._code == 200
@@ -1782,7 +1782,7 @@ def test_server_api_export_pdf_fallback(tmp_path: Path) -> None:
     import io
     from unittest.mock import patch
 
-    from erb.reporting.server import DashboardRequestHandler
+    from erboard.reporting.server import DashboardRequestHandler
 
     proj_dir = tmp_path / "test-proj"
     proj_dir.mkdir(parents=True, exist_ok=True)
@@ -1818,7 +1818,7 @@ def test_server_api_export_pdf_fallback(tmp_path: Path) -> None:
     }
     handler = TestHandler(json.dumps(payload).encode("utf-8"))
 
-    with patch("erb.reporting.server.render_html_to_pdf_bytes", return_value=None):
+    with patch("erboard.reporting.server.render_html_to_pdf_bytes", return_value=None):
         handler.do_POST()
         assert handler._code == 501
         res_json = json.loads(handler.wfile.getvalue().decode("utf-8"))
@@ -1830,7 +1830,7 @@ def test_render_html_to_pdf_bytes_cli_invocation(tmp_path: Path) -> None:
     import subprocess
     from unittest.mock import patch
 
-    from erb.reporting.server import render_html_to_pdf_bytes
+    from erboard.reporting.server import render_html_to_pdf_bytes
 
     fake_pdf = b"%PDF-1.4 CLI generated pdf bytes"
     captured_cmd: list[str] = []
@@ -1846,7 +1846,7 @@ def test_render_html_to_pdf_bytes_cli_invocation(tmp_path: Path) -> None:
 
     with (
         patch(
-            "erb.reporting.server.find_headless_browser_binary",
+            "erboard.reporting.server.find_headless_browser_binary",
             return_value="/usr/bin/google-chrome",
         ),
         patch("subprocess.run", side_effect=fake_subprocess_run) as mock_run,
@@ -1865,7 +1865,7 @@ def test_render_html_to_pdf_bytes_cli_invocation(tmp_path: Path) -> None:
 def test_frontend_js_and_css_pdf_integration() -> None:
     """Verify main.js, portfolio.js, and CSS include export-pdf, footers, and margins."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
     main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
     port_js = (templates_dir / "portfolio.js").read_text(encoding="utf-8")
     style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
@@ -1878,11 +1878,11 @@ def test_frontend_js_and_css_pdf_integration() -> None:
     assert "margin: 6mm 7mm 10mm 7mm" in port_css
     # Running footers with Engineering Review and page numbers
     assert "Engineering Review" in style_css
-    assert "Generated by ERB" in style_css
+    assert "Generated by ERBoard" in style_css
     assert "counter(page)" in style_css
     assert "counter(pages)" in style_css
     assert "Hiring Signals" in port_css
-    assert "Generated by ERB" in port_css
+    assert "Generated by ERBoard" in port_css
     assert "counter(page)" in port_css
     assert "counter(pages)" in port_css
     # 2x2 KPI grid in both stylesheets
@@ -1893,7 +1893,7 @@ def test_frontend_js_and_css_pdf_integration() -> None:
 def test_portfolio_print_theme_and_snapshot_clone() -> None:
     """Verify portfolio.css enforces light print theme and portfolio.js strips dark attributes."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
     port_js = (templates_dir / "portfolio.js").read_text(encoding="utf-8")
     port_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
 
@@ -1904,7 +1904,7 @@ def test_portfolio_print_theme_and_snapshot_clone() -> None:
 
     # Live details/summary state preservation
     assert "liveDetails.forEach" in port_js
-    assert 'footer_label: "Hiring Signals • Generated by ERB"' in port_js
+    assert 'footer_label: "Hiring Signals • Generated by ERBoard"' in port_js
 
     # portfolio.css overrides variables in @media print
     print_idx = port_css.rindex("@media print")
@@ -1929,7 +1929,7 @@ def test_portfolio_print_theme_and_snapshot_clone() -> None:
 
 def test_server_running_footer_injection_and_fallback(tmp_path: Path) -> None:
     """Verify server.py injects running footer CSS and supports footer verification."""
-    from erb.reporting.server import (
+    from erboard.reporting.server import (
         HIRING_SIGNALS_FOOTER_LABEL,
         RUNNING_FOOTER_CSS,
         _pdf_has_running_footer,
@@ -1940,18 +1940,18 @@ def test_server_running_footer_injection_and_fallback(tmp_path: Path) -> None:
     assert "@bottom-left" in RUNNING_FOOTER_CSS
     assert "@bottom-right" in RUNNING_FOOTER_CSS
     assert "Engineering Review" in RUNNING_FOOTER_CSS
-    assert "Generated by ERB" in RUNNING_FOOTER_CSS
+    assert "Generated by ERBoard" in RUNNING_FOOTER_CSS
 
     html = "<html><head><title>Test</title></head><body>Hello</body></html>"
     injected = ensure_running_footer_styles(html)
-    assert "erb-running-footer-style" in injected
+    assert "erboard-running-footer-style" in injected
     assert "@bottom-left" in injected
 
     # Already containing footer styles
     assert ensure_running_footer_styles(injected) == injected
 
     # Check footer detection
-    fake_pdf_with_footer = b"%PDF-1.4\nEngineering Review \xe2\x80\xa2 Generated by ERB\n%%EOF"
+    fake_pdf_with_footer = b"%PDF-1.4\nEngineering Review \xe2\x80\xa2 Generated by ERBoard\n%%EOF"
     assert _pdf_has_running_footer(fake_pdf_with_footer) is True
 
     # Check resolve_footer_label
@@ -1965,7 +1965,7 @@ def test_server_running_footer_injection_and_fallback(tmp_path: Path) -> None:
 def test_dashboard_server_serves_docs_json(tmp_path: Path) -> None:
     """Verify DashboardRequestHandler serves GET /docs.json with HTTP 200 and application/json."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
     docs_content = (templates_dir / "docs.json").read_text(encoding="utf-8")
     (tmp_path / "docs.json").write_text(docs_content, encoding="utf-8")
 
@@ -1987,7 +1987,7 @@ def test_dashboard_server_serves_docs_json(tmp_path: Path) -> None:
 
 def test_build_agent_execution_reports_omits_hiring_signals_when_not_run() -> None:
     """Verify build_agent_execution_reports omits hiring-signals when not executed."""
-    from erb.reporting.models import build_agent_execution_reports
+    from erboard.reporting.models import build_agent_execution_reports
 
     state = ReviewState()
     reports = build_agent_execution_reports(state)
@@ -1999,8 +1999,8 @@ def test_build_agent_execution_reports_omits_hiring_signals_when_not_run() -> No
 
 def test_build_agent_execution_reports_includes_hiring_signals_when_run() -> None:
     """Verify build_agent_execution_reports includes hiring-signals when executed."""
-    from erb.reporting.models import build_agent_execution_reports
-    from erb.review.execution import AgentExecution
+    from erboard.reporting.models import build_agent_execution_reports
+    from erboard.review.execution import AgentExecution
 
     state = ReviewState(
         execution=ReviewExecution(
@@ -2031,7 +2031,7 @@ def test_build_agent_execution_reports_includes_hiring_signals_when_run() -> Non
 def test_scorecard_styling_and_client_side_filter() -> None:
     """Verify main.js filters skipped hiring-signals and style.css is compact."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
     main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
     style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
 
@@ -2044,7 +2044,7 @@ def test_scorecard_styling_and_client_side_filter() -> None:
 def test_ui_polish_collapse_toggle_and_explorer_toolbar() -> None:
     """Verify themed collapse button with chevron icon and 2-row Findings Explorer toolbar."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
     report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
     main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
     style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
@@ -2076,7 +2076,7 @@ def test_hiring_signals_manifest_generation_and_server_fallback(tmp_path: Path) 
     report_file = project_dir / "hiring_server_test_hiring-signals_report_24102026_120000.json"
     report_file.write_text(json.dumps({"repository": "hiring_server_test"}), encoding="utf-8")
 
-    from erb.reporting.html_dashboard import update_hiring_signals_manifest
+    from erboard.reporting.html_dashboard import update_hiring_signals_manifest
 
     manifest_path = update_hiring_signals_manifest(
         directory=project_dir,
@@ -2116,7 +2116,7 @@ def test_hiring_signals_manifest_generation_and_server_fallback(tmp_path: Path) 
 def test_failed_agent_status_message_button_and_modal() -> None:
     """Verify failed agent errors render compact status-message-btn and popup modal."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
     report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
     main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
     style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
@@ -2271,7 +2271,7 @@ def test_print_styles_telemetry_isolation() -> None:
 
 def test_synthesized_finding_triage_status() -> None:
     """Verify SynthesizedFinding defaults to 'open' and validates triage_status."""
-    from erb.synthesis.models import SynthesizedFinding
+    from erboard.synthesis.models import SynthesizedFinding
 
     f = SynthesizedFinding(title="Test Finding", summary="Summary")
     assert f.triage_status == "open"
@@ -2287,7 +2287,7 @@ def test_synthesized_finding_triage_status() -> None:
 
 def test_persist_html_dashboard_preserves_triage_state(tmp_path: Path) -> None:
     """Verify persist_html_dashboard pre-populates triage_status from triage_state.json."""
-    from erb.reporting.html_dashboard import compute_finding_fingerprint
+    from erboard.reporting.html_dashboard import compute_finding_fingerprint
 
     base_reports_dir = tmp_path / "reports"
     report = _create_sample_report(repo_name="triage-sync-app")
@@ -2320,7 +2320,7 @@ def test_server_api_triage_endpoint(tmp_path: Path) -> None:
     """Verify DashboardRequestHandler POST /api/triage updates disk JSON and triage_state.json."""
     import io
 
-    from erb.reporting.server import DashboardRequestHandler
+    from erboard.reporting.server import DashboardRequestHandler
 
     proj_dir = tmp_path / "test-proj"
     proj_dir.mkdir(parents=True, exist_ok=True)
@@ -2416,7 +2416,7 @@ def test_ui_ux_tech_stack_header_labels_and_unclipped_title() -> None:
     import re
 
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
 
     report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
     hiring_html = (templates_dir / "hiring-signals-report.html").read_text(encoding="utf-8")
@@ -2498,7 +2498,7 @@ def test_launch_browser_gracefully_isolates_zygote_noise(
     import os
     from unittest.mock import patch
 
-    from erb.reporting.server import _launch_browser_gracefully
+    from erboard.reporting.server import _launch_browser_gracefully
 
     def fake_open(url: str) -> bool:
         os.write(1, b"Opening in existing browser session.\n")
@@ -2520,7 +2520,7 @@ def test_launch_browser_gracefully_new_window(capsys: pytest.CaptureFixture[str]
     """Verify _launch_browser_gracefully emits clean new-window launch message."""
     from unittest.mock import patch
 
-    from erb.reporting.server import _launch_browser_gracefully
+    from erboard.reporting.server import _launch_browser_gracefully
 
     with patch("webbrowser.open", return_value=True):
         _launch_browser_gracefully(
@@ -2535,7 +2535,7 @@ def test_launch_browser_gracefully_failure(capsys: pytest.CaptureFixture[str]) -
     """Verify _launch_browser_gracefully emits warning when browser launch fails."""
     from unittest.mock import patch
 
-    from erb.reporting.server import _launch_browser_gracefully
+    from erboard.reporting.server import _launch_browser_gracefully
 
     with patch("webbrowser.open", return_value=False):
         _launch_browser_gracefully(
@@ -2552,7 +2552,7 @@ def test_launch_browser_gracefully_preserves_monkeypatch(
     """Verify monkeypatched webbrowser.open is invoked directly for test compatibility."""
     from unittest.mock import MagicMock, patch
 
-    from erb.reporting.server import _launch_browser_gracefully
+    from erboard.reporting.server import _launch_browser_gracefully
 
     mock_open = MagicMock(return_value=True)
     with patch("webbrowser.open", mock_open):
@@ -2632,7 +2632,7 @@ def test_serve_project_dashboard_with_monkeypatched_browser(
     """Verify serve_project_dashboard alias works with monkeypatched webbrowser and emits Step 1."""
     from unittest.mock import MagicMock, patch
 
-    from erb.reporting.server import serve_project_dashboard
+    from erboard.reporting.server import serve_project_dashboard
 
     (tmp_path / "report.html").write_text("<!DOCTYPE html><html>Report</html>", encoding="utf-8")
     mock_open = MagicMock(return_value=True)
@@ -2661,7 +2661,7 @@ def test_serve_project_dashboard_with_monkeypatched_browser(
 def test_action_button_symmetry_and_mobile_responsive_overflow() -> None:
     """Verify action control symmetry, mobile 2-col grid, and overflow protections."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
 
     style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
     portfolio_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
@@ -2706,7 +2706,7 @@ def test_action_button_symmetry_and_mobile_responsive_overflow() -> None:
 def test_contributor_attribution_ui_templates_elements() -> None:
     """Verify presence and wiring of contributor attribution, views, banners, and docs."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
 
     report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
     hiring_html = (templates_dir / "hiring-signals-report.html").read_text(encoding="utf-8")
@@ -2769,7 +2769,7 @@ def test_backfill_reports_contributors_zero_token(tmp_path: Path) -> None:
     """Verify zero-LLM-token contributor backfilling on existing report JSON files."""
     import subprocess
 
-    from erb.reporting.html_dashboard import backfill_reports_contributors
+    from erboard.reporting.html_dashboard import backfill_reports_contributors
 
     # 1. Set up a git repository
     repo = tmp_path / "test-repo"
@@ -2926,7 +2926,7 @@ def test_multiselect_contributor_combobox_modal_and_lockfile_deduplication() -> 
     """Verify 3-row symmetrical filter layout, searchable multi-select combobox,
     contributor popup modal, lockfile deduplication, and pro tip formatting."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
 
     report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
     hiring_html = (templates_dir / "hiring-signals-report.html").read_text(encoding="utf-8")
@@ -2973,7 +2973,7 @@ def test_multiselect_contributor_combobox_modal_and_lockfile_deduplication() -> 
     assert "snippetContribHtml" not in portfolio_js
 
     # 5. Lockfile deduplication helper
-    from erb.repository.dependencies import deduplicate_lockfile_names
+    from erboard.repository.dependencies import deduplicate_lockfile_names
 
     raw_locks = ["foo/bar/uv.lock", "uv.lock", "baz/package-lock.json", "package-lock.json", ""]
     deduped = deduplicate_lockfile_names(raw_locks)
@@ -2993,7 +2993,7 @@ def test_contributor_filter_hidden_select_modal_provenance_and_theme_contrast() 
     modal contains commit & line provenance sub-pills and filter buttons, and active banner
     count badge has proper dark/light theme contrast styling."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
 
     report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
     hiring_html = (templates_dir / "hiring-signals-report.html").read_text(encoding="utf-8")
@@ -3048,7 +3048,7 @@ def test_table_view_contributor_modal_scroll_and_print_layout() -> None:
     """Verify By Contributor commit badge styling, table view contributor modal button,
     table fixed layout without horizontal scrollbar, and PDF print table rules."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
 
     main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
     style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
@@ -3104,7 +3104,7 @@ def test_mobile_view_switcher_and_contributor_modal_restructuring() -> None:
     """Verify mobile responsive rules for view-mode-switcher to eliminate button clipping,
     and vertical stacking/restructuring of the contributor modal cards."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
 
     report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
     main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
@@ -3149,10 +3149,10 @@ def test_html_dashboard_partial_review_metadata_and_warning_banner(tmp_path: Pat
     """Verify partial-review fields serialize and UI templates include offline warning banner."""
     from datetime import UTC, datetime
 
-    from erb.core.agent import AgentResult
-    from erb.review.execution import AgentExecution, AgentExecutionStatus, ReviewExecution
-    from erb.review.state import ReviewState
-    from erb.synthesis.models import ReviewSynthesis
+    from erboard.core.agent import AgentResult
+    from erboard.review.execution import AgentExecution, AgentExecutionStatus, ReviewExecution
+    from erboard.review.state import ReviewState
+    from erboard.synthesis.models import ReviewSynthesis
 
     state = ReviewState()
     state.add_result(AgentResult(agent_name="repository-analyst", summary="Repo ok", findings=[]))
@@ -3181,14 +3181,14 @@ def test_html_dashboard_partial_review_metadata_and_warning_banner(tmp_path: Pat
     state.metadata["synthesis_fallback_reason"] = "503 UNAVAILABLE"
     state.metadata["incomplete_review"] = True
     state.metadata["checkpoint_retained"] = True
-    state.metadata["recovery_command"] = "erb review ."
+    state.metadata["recovery_command"] = "erboard review ."
 
     report = FinalReviewReport.from_review_state(state)
     assert report.incomplete_review is True
     assert report.failed_agent_names == ["scalability"]
     assert report.synthesis_fallback is True
     assert report.checkpoint_retained is True
-    assert report.recovery_command == "erb review ."
+    assert report.recovery_command == "erboard review ."
 
     base_reports_dir = tmp_path / "reports"
     review_cfg = resolve_review_config(repository=tmp_path)
@@ -3205,7 +3205,7 @@ def test_html_dashboard_partial_review_metadata_and_warning_banner(tmp_path: Pat
     assert persisted["failed_agent_names"] == ["scalability"]
     assert persisted["synthesis_fallback"] is True
     assert persisted["checkpoint_retained"] is True
-    assert persisted["recovery_command"] == "erb review ."
+    assert persisted["recovery_command"] == "erboard review ."
 
     html_content = (target_dir / "report.html").read_text(encoding="utf-8")
     js_content = (target_dir / "main.js").read_text(encoding="utf-8")
@@ -3222,7 +3222,7 @@ def test_html_dashboard_partial_review_metadata_and_warning_banner(tmp_path: Pat
 def test_report_pdf_export_wysiwyg_live_ui_state_preservation() -> None:
     """Verify report.html PDF export strictly preserves live UI states (WYSIWYG)."""
     root = Path(__file__).resolve().parent.parent.parent
-    templates_dir = root / "src" / "erb" / "reporting" / "templates"
+    templates_dir = root / "src" / "erboard" / "reporting" / "templates"
     report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
     main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
     style_css = (templates_dir / "style.css").read_text(encoding="utf-8")

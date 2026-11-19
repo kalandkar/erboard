@@ -1,10 +1,10 @@
 from pathlib import Path
 
-from erb.evidence.models import EvidenceType
-from erb.evidence.policy import EvidencePolicy
-from erb.evidence.selector import EvidenceSelector
-from erb.evidence.source_roles import SourceRole
-from erb.repository.analyzer import RepositoryAnalyzer
+from erboard.evidence.models import EvidenceType
+from erboard.evidence.policy import EvidencePolicy
+from erboard.evidence.selector import EvidenceSelector
+from erboard.evidence.source_roles import SourceRole
+from erboard.repository.analyzer import RepositoryAnalyzer
 
 
 def test_evidence_selector_prioritizes_dependency_files(

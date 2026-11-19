@@ -4,9 +4,9 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from erb.agents.descriptor import AgentDescriptor
-from erb.core.agent import Agent, AgentContext, AgentResult
-from erb.core.agent_group import AgentGroup
+from erboard.agents.descriptor import AgentDescriptor
+from erboard.core.agent import Agent, AgentContext, AgentResult
+from erboard.core.agent_group import AgentGroup
 
 
 class SampleAgent(Agent):

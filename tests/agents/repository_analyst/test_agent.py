@@ -1,14 +1,14 @@
 import json
 from pathlib import Path
 
-from erb.agents.repository_analyst.agent import (
+from erboard.agents.repository_analyst.agent import (
     RepositoryAnalystAgent,
 )
-from erb.core.agent import AgentContext
-from erb.llm.mock import MockLLMProvider
-from erb.llm.service import LLMService
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.state import ReviewState
+from erboard.core.agent import AgentContext
+from erboard.llm.mock import MockLLMProvider
+from erboard.llm.service import LLMService
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.state import ReviewState
 
 
 def test_repository_analyst_runs(

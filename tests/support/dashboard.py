@@ -4,7 +4,7 @@ import http.server
 import threading
 from pathlib import Path
 
-from erb.reporting.server import create_dashboard_server
+from erboard.reporting.server import create_dashboard_server
 
 
 class ManagedDashboardServer:

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from erb.llm.errors import LLMConfigurationError
-from erb.llm.retry import execute_with_retry, is_auth_error
+from erboard.llm.errors import LLMConfigurationError
+from erboard.llm.retry import execute_with_retry, is_auth_error
 
 
 def test_retry_succeeds_first_attempt() -> None:
@@ -273,7 +273,7 @@ def test_retry_rate_limit_allows_extra_attempts_for_429() -> None:
 
 def test_adaptive_rate_pacer_paid_key_fast_path_zero_wait() -> None:
     """Verify that with no 429 errors discovered, wait time is always 0.0s for paid keys."""
-    from erb.llm.rate_pacer import AdaptiveRatePacer
+    from erboard.llm.rate_pacer import AdaptiveRatePacer
 
     pacer = AdaptiveRatePacer()
     assert pacer.discovered_tpm_limit is None
@@ -293,7 +293,7 @@ def test_adaptive_rate_pacer_paid_key_fast_path_zero_wait() -> None:
 
 def test_adaptive_rate_pacer_extract_quota_metadata_gemini_429() -> None:
     """Verify extracting retryDelay and quotaValue from Gemini RPC details structure."""
-    from erb.llm.rate_pacer import AdaptiveRatePacer, extract_quota_metadata
+    from erboard.llm.rate_pacer import AdaptiveRatePacer, extract_quota_metadata
 
     class MockGoogleRpcError(Exception):
         def __init__(self) -> None:
@@ -325,7 +325,7 @@ def test_adaptive_rate_pacer_extract_quota_metadata_gemini_429() -> None:
 
 def test_adaptive_rate_pacer_extract_quota_metadata_from_message() -> None:
     """Verify extracting quota limits and retry delay from error message strings."""
-    from erb.llm.rate_pacer import AdaptiveRatePacer, extract_quota_metadata
+    from erboard.llm.rate_pacer import AdaptiveRatePacer, extract_quota_metadata
 
     exc = RuntimeError(
         "Resource exhausted: 429 RESOURCE_EXHAUSTED. Generate content input tokens per minute "
@@ -342,7 +342,7 @@ def test_adaptive_rate_pacer_extract_quota_metadata_from_message() -> None:
 
 def test_adaptive_rate_pacer_sliding_window_wait_calculation_free_tier() -> None:
     """Verify exact sliding-window wait calculation when TPM threshold is approached."""
-    from erb.llm.rate_pacer import AdaptiveRatePacer
+    from erboard.llm.rate_pacer import AdaptiveRatePacer
 
     # Discovered TPM limit 250,000 (headroom 0.92 -> threshold = 230,000)
     pacer = AdaptiveRatePacer(window_seconds=60.0, headroom_factor=0.92)
@@ -363,7 +363,7 @@ def test_adaptive_rate_pacer_sliding_window_wait_calculation_free_tier() -> None
 
 def test_adaptive_rate_pacer_zero_wait_when_within_headroom() -> None:
     """Verify that if tokens fit within 92% headroom, wait is 0s even with discovered limit."""
-    from erb.llm.rate_pacer import AdaptiveRatePacer
+    from erboard.llm.rate_pacer import AdaptiveRatePacer
 
     pacer = AdaptiveRatePacer(window_seconds=60.0, headroom_factor=0.92)
     pacer.discovered_tpm_limit = 250_000
@@ -377,8 +377,8 @@ def test_adaptive_rate_pacer_zero_wait_when_within_headroom() -> None:
 
 
 def test_is_overload_error_distinguishes_503_from_429_and_connection_error() -> None:
-    from erb.llm.errors import LLMProviderError
-    from erb.llm.retry import is_overload_error
+    from erboard.llm.errors import LLMProviderError
+    from erboard.llm.retry import is_overload_error
 
     class FakeServerError(Exception):
         def __init__(self, message: str, *, code: int | None = None, status: str | None = None):

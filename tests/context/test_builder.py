@@ -1,22 +1,22 @@
 from pathlib import Path
 
-from erb.agents.repository_analyst.agent import (
+from erboard.agents.repository_analyst.agent import (
     RepositoryAnalystAgent,
 )
-from erb.context.builder import (
+from erboard.context.builder import (
     ReviewContextBuilder,
 )
-from erb.core.agent import (
+from erboard.core.agent import (
     Agent,
     AgentContext,
     AgentResult,
 )
-from erb.evidence.policy import EvidencePolicy
-from erb.evidence.source_roles import SourceRole
-from erb.llm.mock import MockLLMProvider
-from erb.llm.service import LLMService
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.state import ReviewState
+from erboard.evidence.policy import EvidencePolicy
+from erboard.evidence.source_roles import SourceRole
+from erboard.llm.mock import MockLLMProvider
+from erboard.llm.service import LLMService
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.state import ReviewState
 
 
 class APIOnlyAgent(Agent):
@@ -304,8 +304,8 @@ def test_format_for_llm_includes_application_context() -> None:
 
 
 def test_format_for_llm_prefixes_line_numbers_and_line_citation_rule() -> None:
-    from erb.context.models import ReviewContext
-    from erb.evidence.models import EvidenceItem, EvidenceType
+    from erboard.context.models import ReviewContext
+    from erboard.evidence.models import EvidenceItem, EvidenceType
 
     item = EvidenceItem(
         evidence_id="ev-68f3b408be484263",

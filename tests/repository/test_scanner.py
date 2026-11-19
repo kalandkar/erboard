@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from erb.repository.scanner import RepositoryScanner
+from erboard.repository.scanner import RepositoryScanner
 
 
 def test_scanner_finds_files(tmp_path: Path) -> None:

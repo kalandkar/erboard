@@ -1,4 +1,4 @@
-from erb.evidence.source_roles import (
+from erboard.evidence.source_roles import (
     SourceRole,
     classify_source_file,
 )

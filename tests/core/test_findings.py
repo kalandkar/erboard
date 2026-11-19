@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from erb.core.findings import (
+from erboard.core.findings import (
     Finding,
     FindingCategory,
     FindingSeverity,

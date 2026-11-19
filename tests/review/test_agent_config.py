@@ -6,16 +6,16 @@ from unittest.mock import patch
 
 import pytest
 
-from erb.agents.defaults import create_default_agent_registry
-from erb.repository.application_context import ApplicationContext
-from erb.repository.intelligence import RepositoryIntelligence
-from erb.review.agent_config import (
+from erboard.agents.defaults import create_default_agent_registry
+from erboard.repository.application_context import ApplicationContext
+from erboard.repository.intelligence import RepositoryIntelligence
+from erboard.review.agent_config import (
     DEFAULT_ALWAYS_INCLUDE,
     AgentConfig,
     AgentConfigLoader,
 )
-from erb.review.context_selector import ContextAgentSelector
-from erb.review.skip import parse_skip_agents, validate_skip_agents
+from erboard.review.context_selector import ContextAgentSelector
+from erboard.review.skip import parse_skip_agents, validate_skip_agents
 
 
 def test_agent_config_defaults() -> None:
@@ -209,7 +209,7 @@ def test_context_agent_selector_conditional_signals(tmp_path: Path) -> None:
         repository_name=tmp_path.name,
         application_context=ApplicationContext(types=["cli"]),
         dependency_manifests=["pyproject.toml"],
-        files=["pyproject.toml", "src/erb/llm/provider.py"],
+        files=["pyproject.toml", "src/erboard/llm/provider.py"],
     )
     selected_ai = selector.select(intelligence_ai)
     assert "ai-llm-engineering" in selected_ai

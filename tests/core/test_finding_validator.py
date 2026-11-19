@@ -1,9 +1,9 @@
 import pytest
 
-from erb.core.agent import AgentResult
-from erb.core.finding_validator import FindingValidator
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.core.validation import FindingValidationError
+from erboard.core.agent import AgentResult
+from erboard.core.finding_validator import FindingValidator
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.core.validation import FindingValidationError
 
 KNOWN_EVIDENCE_ID = "ev-7c9d2f4a8b31e612"
 

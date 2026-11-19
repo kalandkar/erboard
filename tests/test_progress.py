@@ -7,10 +7,10 @@ from unittest.mock import MagicMock
 import pytest
 from rich.console import Console
 
-from erb.agents.runner import AgentRunner
-from erb.core.agent import Agent, AgentContext, AgentResult
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.progress import (
+from erboard.agents.runner import AgentRunner
+from erboard.core.agent import Agent, AgentContext, AgentResult
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.progress import (
     AgentCompleted,
     AgentFailed,
     AgentSkipped,
@@ -26,9 +26,9 @@ from erb.progress import (
     SynthesisCompleted,
     SynthesisStarted,
 )
-from erb.review.dependencies import AgentDependencyResolver
-from erb.review.profile_resolver import ReviewProfileResolver
-from erb.review.profiles import ReviewProfile
+from erboard.review.dependencies import AgentDependencyResolver
+from erboard.review.profile_resolver import ReviewProfileResolver
+from erboard.review.profiles import ReviewProfile
 
 
 class DummySpecialist(Agent):
@@ -151,8 +151,8 @@ def test_progress_runner_end_to_end_counts(tmp_path: Path) -> None:
 
     (tmp_path / "app.py").write_text("print('test')", encoding="utf-8")
 
-    from erb.agents.repository_analyst.agent import RepositoryAnalystAgent
-    from erb.llm.mock import MockLLMProvider
+    from erboard.agents.repository_analyst.agent import RepositoryAnalystAgent
+    from erboard.llm.mock import MockLLMProvider
 
     mock_llm = MockLLMProvider('{"summary": "Analysis", "confidence": 0.9, "key_observations": []}')
     repo_agent = RepositoryAnalystAgent(llm=mock_llm)
@@ -201,7 +201,7 @@ def test_progress_runner_end_to_end_counts(tmp_path: Path) -> None:
 
 def test_progress_profile_dependency_expanded_count() -> None:
     """Verify that profile resolution + dependency expansion accurately reports total agents."""
-    from erb.agents.defaults import create_default_agent_registry
+    from erboard.agents.defaults import create_default_agent_registry
 
     mock_llm = MagicMock()
     registry = create_default_agent_registry(mock_llm)
@@ -229,8 +229,8 @@ def test_progress_handles_agent_failure(tmp_path: Path) -> None:
 
     (tmp_path / "app.py").write_text("print('test')", encoding="utf-8")
 
-    from erb.agents.repository_analyst.agent import RepositoryAnalystAgent
-    from erb.llm.mock import MockLLMProvider
+    from erboard.agents.repository_analyst.agent import RepositoryAnalystAgent
+    from erboard.llm.mock import MockLLMProvider
 
     mock_llm = MockLLMProvider('{"summary": "Analysis", "confidence": 0.9, "key_observations": []}')
     repo_agent = RepositoryAnalystAgent(llm=mock_llm)
@@ -476,7 +476,7 @@ def test_progress_renders_debug_details_when_debug_enabled() -> None:
 
 
 def test_cli_progress_reporter_recovery_and_synthesis_fallback_warnings() -> None:
-    from erb.progress import (
+    from erboard.progress import (
         AgentRecoveryStarted,
         CLIProgressReporter,
         ReviewCompleted,

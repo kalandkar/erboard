@@ -3,9 +3,9 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.synthesis.models import ReviewSynthesis, SourceFinding, SynthesizedFinding
-from erb.synthesis.validator import SynthesisValidationError, SynthesisValidator
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.synthesis.models import ReviewSynthesis, SourceFinding, SynthesizedFinding
+from erboard.synthesis.validator import SynthesisValidationError, SynthesisValidator
 
 
 def _make_source(

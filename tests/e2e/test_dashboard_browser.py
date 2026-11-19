@@ -194,7 +194,7 @@ def test_section_documentation_modal_interaction(
 
 def test_dashboard_run_comparison_delta_banner(tmp_path: Path, page: Page) -> None:
     """Verify run comparison delta banner renders +New, =Unchanged, and ✓Resolved counts."""
-    from erb.reporting.html_dashboard import refresh_dashboard_ui
+    from erboard.reporting.html_dashboard import refresh_dashboard_ui
     from tests.support.dashboard import serve_dashboard
 
     reports_dir = tmp_path / "planted-issues"
@@ -338,7 +338,7 @@ def test_hiring_signals_dashboard_consolidated_and_contributor_filter(
     page: Page,
 ) -> None:
     """Verify consolidated view renders verification badges and contributor filter shows banner."""
-    from erb.reporting.html_dashboard import refresh_portfolio_dashboard_ui
+    from erboard.reporting.html_dashboard import refresh_portfolio_dashboard_ui
     from tests.support.dashboard import serve_dashboard
 
     reports_dir = tmp_path / "planted-issues"

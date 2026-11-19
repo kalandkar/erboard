@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from erb.context.agent_context import build_agent_context
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.repository.application_context import (
+from erboard.context.agent_context import build_agent_context
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.repository.application_context import (
     ApplicationContextDetector,
     ApplicationType,
     detect_application_context,
@@ -233,7 +233,7 @@ def test_evidence_traceability(tmp_path: Path) -> None:
 
 def test_agent_context_propagation(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "erb-like"\n\n[project.scripts]\nerb-like = "cli:app"\n',
+        '[project]\nname = "erboard-like"\n\n[project.scripts]\nerboard-like = "cli:app"\n',
         encoding="utf-8",
     )
     (tmp_path / "src").mkdir()

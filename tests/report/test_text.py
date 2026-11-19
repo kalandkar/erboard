@@ -2,14 +2,14 @@ from datetime import UTC, datetime
 
 import pytest
 
-from erb.core.agent import AgentResult
-from erb.core.findings import (
+from erboard.core.agent import AgentResult
+from erboard.core.findings import (
     Finding,
     FindingCategory,
     FindingSeverity,
 )
-from erb.report import ReviewReport, TextReportRenderer
-from erb.review.execution import (
+from erboard.report import ReviewReport, TextReportRenderer
+from erboard.review.execution import (
     AgentExecution,
     AgentExecutionStatus,
 )

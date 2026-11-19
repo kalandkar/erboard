@@ -2,20 +2,20 @@ from datetime import UTC, datetime
 
 import pytest
 
-from erb.core.agent import AgentResult
-from erb.core.findings import (
+from erboard.core.agent import AgentResult
+from erboard.core.findings import (
     Finding,
     FindingCategory,
     FindingSeverity,
 )
-from erb.report import ReviewReportBuilder
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.execution import (
+from erboard.report import ReviewReportBuilder
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.execution import (
     AgentExecution,
     AgentExecutionStatus,
     ReviewExecution,
 )
-from erb.review.state import ReviewState
+from erboard.review.state import ReviewState
 
 
 def test_report_builder_collects_agent_results(tmp_path) -> None:

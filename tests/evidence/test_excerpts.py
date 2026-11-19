@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from erb.evidence.excerpts import (
+from erboard.evidence.excerpts import (
     extract_relevant_excerpt,
 )
 

@@ -1,14 +1,14 @@
 from pathlib import Path
 
-from erb.agents.architecture import ArchitectureAgent
-from erb.core.agent import AgentContext, AgentResult
-from erb.core.findings import FindingCategory
-from erb.evidence.source_roles import SourceRole
-from erb.llm.mock import MockLLMProvider
-from erb.llm.models import LLMRequest
-from erb.llm.service import LLMService
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.state import ReviewState
+from erboard.agents.architecture import ArchitectureAgent
+from erboard.core.agent import AgentContext, AgentResult
+from erboard.core.findings import FindingCategory
+from erboard.evidence.source_roles import SourceRole
+from erboard.llm.mock import MockLLMProvider
+from erboard.llm.models import LLMRequest
+from erboard.llm.service import LLMService
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.state import ReviewState
 
 
 def _create_context(

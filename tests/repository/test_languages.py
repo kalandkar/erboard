@@ -1,4 +1,4 @@
-from erb.repository.languages import detect_languages
+from erboard.repository.languages import detect_languages
 
 
 def test_detects_python() -> None:

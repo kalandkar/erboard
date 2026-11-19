@@ -169,7 +169,7 @@ def format_human_summary(score: dict[str, Any]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Score ERB review output against expected results.",
+        description="Score ERBoard review output against expected results.",
     )
     parser.add_argument("review", type=Path, help="Path to review.json")
     parser.add_argument("expected", type=Path, help="Path to expected.json")

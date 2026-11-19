@@ -4,21 +4,21 @@ from pathlib import Path
 
 import pytest
 
-from erb.agents.defaults import create_default_agent_registry
-from erb.agents.maintainability import MaintainabilityAgent
-from erb.agents.maintainability.prompt import (
+from erboard.agents.defaults import create_default_agent_registry
+from erboard.agents.maintainability import MaintainabilityAgent
+from erboard.agents.maintainability.prompt import (
     SYSTEM_PROMPT,
     USER_INSTRUCTIONS,
 )
-from erb.core.agent import AgentContext, AgentResult
-from erb.core.agent_group import AgentGroup
-from erb.core.finding_validator import FindingValidator
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.core.validation import FindingValidationError
-from erb.llm.mock import MockLLMProvider
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.dependencies import AgentDependencyResolver
-from erb.review.state import ReviewState
+from erboard.core.agent import AgentContext, AgentResult
+from erboard.core.agent_group import AgentGroup
+from erboard.core.finding_validator import FindingValidator
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.core.validation import FindingValidationError
+from erboard.llm.mock import MockLLMProvider
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.dependencies import AgentDependencyResolver
+from erboard.review.state import ReviewState
 
 
 def _create_context(

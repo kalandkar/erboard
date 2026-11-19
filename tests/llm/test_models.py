@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from erb.llm.models import (
+from erboard.llm.models import (
     LLMMessage,
     LLMMessageRole,
     LLMProvider,

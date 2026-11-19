@@ -3,13 +3,13 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from erb.agents.architecture import ArchitectureAgent
-from erb.agents.repository_analyst.agent import RepositoryAnalystAgent
-from erb.context.agent_context import build_agent_context
-from erb.core.agent import AgentResult
-from erb.llm.provider import LLMProvider
-from erb.repository.analyzer import RepositoryAnalyzer
-from erb.review.state import ReviewState
+from erboard.agents.architecture import ArchitectureAgent
+from erboard.agents.repository_analyst.agent import RepositoryAnalystAgent
+from erboard.context.agent_context import build_agent_context
+from erboard.core.agent import AgentResult
+from erboard.llm.provider import LLMProvider
+from erboard.repository.analyzer import RepositoryAnalyzer
+from erboard.review.state import ReviewState
 
 T = TypeVar("T", bound=BaseModel)
 

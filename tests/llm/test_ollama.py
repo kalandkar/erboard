@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pydantic import BaseModel
 
-from erb.llm.providers.ollama import OllamaProvider
+from erboard.llm.providers.ollama import OllamaProvider
 
 
 class DummyResponseModel(BaseModel):
@@ -299,7 +299,7 @@ def test_ollama_generate_structured_with_fences_and_think_tags() -> None:
 
 def test_ollama_generate_structured_repository_analyst_small_model() -> None:
     """Verify generate_structured succeeds with RepositoryAnalystResult on small model quirks."""
-    from erb.agents.repository_analyst.models import RepositoryAnalystResult
+    from erboard.agents.repository_analyst.models import RepositoryAnalystResult
 
     provider = OllamaProvider(
         model="qwen2.5-coder:3b",
@@ -338,7 +338,7 @@ def test_ollama_generate_structured_repository_analyst_small_model() -> None:
 
 def test_ollama_generate_structured_debug_diagnostics_on_failure() -> None:
     """Verify debug mode emits raw response preview and validation details on failure."""
-    from erb.llm.errors import StructuredOutputError
+    from erboard.llm.errors import StructuredOutputError
 
     emitted: list[str] = []
     provider = OllamaProvider(
@@ -439,7 +439,7 @@ def test_ollama_self_healing_retry_on_invalid_json() -> None:
 
 
 def test_is_ollama_cloud_model_in_ollama_module() -> None:
-    from erb.llm.providers.ollama import is_ollama_cloud_model
+    from erboard.llm.providers.ollama import is_ollama_cloud_model
 
     assert is_ollama_cloud_model("nemotron-3-super:cloud") is True
     assert is_ollama_cloud_model("gemma4:31b-cloud") is True
@@ -448,7 +448,7 @@ def test_is_ollama_cloud_model_in_ollama_module() -> None:
 
 
 def test_check_ollama_fatal_error_cases() -> None:
-    from erb.llm.vertex_diagnostics import check_ollama_fatal_error
+    from erboard.llm.vertex_diagnostics import check_ollama_fatal_error
 
     # Case A: Local model 404
     is_fatal, title, body = check_ollama_fatal_error(

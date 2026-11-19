@@ -211,10 +211,10 @@ fi
 mkdir -p "$ERB_HOME"
 mkdir -p "$ERB_HOME/completions"
 
-if [ "$IS_LOCAL_SOURCE" -eq 1 ] && [ -f "$SCRIPT_DIR/src/erb/llm/vertex_locations.json" ] && [ ! -f "$ERB_HOME/vertex_locations.json" ]; then
-    cp "$SCRIPT_DIR/src/erb/llm/vertex_locations.json" "$ERB_HOME/vertex_locations.json" 2>/dev/null || true
+if [ "$IS_LOCAL_SOURCE" -eq 1 ] && [ -f "$SCRIPT_DIR/src/erboard/llm/vertex_locations.json" ] && [ ! -f "$ERB_HOME/vertex_locations.json" ]; then
+    cp "$SCRIPT_DIR/src/erboard/llm/vertex_locations.json" "$ERB_HOME/vertex_locations.json" 2>/dev/null || true
 elif check_cmd erboard && [ ! -f "$ERB_HOME/vertex_locations.json" ]; then
-    python3 -c "from erb.llm.settings import ensure_vertex_locations_file; ensure_vertex_locations_file()" 2>/dev/null || true
+    python3 -c "from erboard.llm.settings import ensure_vertex_locations_file; ensure_vertex_locations_file()" 2>/dev/null || true
 fi
 
 # ---- Refresh Existing Project Reports UI Assets & docs.json -----------------

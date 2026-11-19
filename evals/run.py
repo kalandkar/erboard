@@ -37,7 +37,7 @@ def run_eval(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     provider_flag = f"--{provider.lower()}"
-    base_cmd = ["uv", "run", "erb", provider_flag]
+    base_cmd = ["uv", "run", "erboard", provider_flag]
     if model:
         base_cmd.extend(["--model", model])
     base_cmd.extend(["--format", "json", "review", str(fixture_path)])
@@ -123,7 +123,7 @@ def run_eval(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run ERB evaluation suite against fixtures.",
+        description="Run ERBoard evaluation suite against fixtures.",
     )
     parser.add_argument(
         "--fixture",

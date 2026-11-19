@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from erb.core.agent import AgentResult
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
-from erb.evidence.models import EvidenceItem, EvidenceType
-from erb.llm.models import LLMUsage
-from erb.review.checkpoint import (
+from erboard.core.agent import AgentResult
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.evidence.models import EvidenceItem, EvidenceType
+from erboard.llm.models import LLMUsage
+from erboard.review.checkpoint import (
     ReviewCheckpoint,
     delete_checkpoint,
     get_checkpoint_path,
@@ -15,7 +15,7 @@ from erb.review.checkpoint import (
     record_agent_in_checkpoint,
     save_checkpoint,
 )
-from erb.review.state import ReviewState
+from erboard.review.state import ReviewState
 
 
 def _make_evidence_item(eid: str = "ev-1111222233334444") -> EvidenceItem:

@@ -4,13 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from erb.core.agent import AgentResult
-from erb.core.findings import Finding, FindingCategory, FindingSeverity
+from erboard.core.agent import AgentResult
+from erboard.core.findings import Finding, FindingCategory, FindingSeverity
 
 if not hasattr(FindingCategory, "API_DESIGN"):
     FindingCategory.API_DESIGN = FindingCategory.API  # type: ignore[attr-defined]
-from erb.llm.mock import MockLLMProvider
-from erb.synthesis import (
+from erboard.llm.mock import MockLLMProvider
+from erboard.synthesis import (
     ReviewSynthesis,
     ReviewSynthesisAgent,
     ReviewTheme,
@@ -422,9 +422,9 @@ def test_validator_rejects_invented_findings_not_matching_sources() -> None:
 def test_text_report_renders_synthesis() -> None:
     from datetime import UTC, datetime
 
-    from erb.report.models import ReviewReport
-    from erb.report.text import TextReportRenderer
-    from erb.review.execution import AgentExecutionStatus
+    from erboard.report.models import ReviewReport
+    from erboard.report.text import TextReportRenderer
+    from erboard.review.execution import AgentExecutionStatus
 
     now = datetime.now(UTC)
     synthesis = ReviewSynthesis(
@@ -488,9 +488,9 @@ def test_validator_rejects_category_mismatch() -> None:
 
 
 def test_runner_runs_synthesis_and_records_in_state(tmp_path) -> None:
-    from erb.agents.registry import AgentRegistry
-    from erb.agents.runner import AgentRunner
-    from erb.core.agent import Agent, AgentContext
+    from erboard.agents.registry import AgentRegistry
+    from erboard.agents.runner import AgentRunner
+    from erboard.core.agent import Agent, AgentContext
 
     class SampleSpecialist(Agent):
         name = "sample-specialist"
@@ -693,7 +693,7 @@ def test_agent_does_not_inflate_severity_beyond_sources() -> None:
 
 
 def test_synthesis_agent_is_provider_agnostic() -> None:
-    import erb.synthesis.agent as synthesis_module
+    import erboard.synthesis.agent as synthesis_module
 
     source = Path(synthesis_module.__file__).read_text(
         encoding="utf-8",
@@ -732,7 +732,7 @@ def test_validator_rejects_fabricated_evidence_id() -> None:
 
 
 def test_synthesis_prompt_not_duplicated() -> None:
-    from erb.synthesis.prompt import SYNTHESIS_PROMPT
+    from erboard.synthesis.prompt import SYNTHESIS_PROMPT
 
     source = _make_source_finding("arch:1")
     calls: list[dict] = []
@@ -754,7 +754,7 @@ def test_synthesis_prompt_not_duplicated() -> None:
 
 
 def test_synthesis_fallback_on_llm_provider_error() -> None:
-    from erb.llm.errors import LLMProviderError
+    from erboard.llm.errors import LLMProviderError
 
     source1 = _make_source_finding("arch:1", title="Memory Leak in Cache")
     source2 = _make_source_finding("sec:1", title="SQL Injection in Login")

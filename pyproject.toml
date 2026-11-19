@@ -20,7 +20,7 @@ Repository = "https://github.com/kalandkar/erboard"
 Issues = "https://github.com/kalandkar/erboard/issues"
 
 [project.scripts]
-erboard = "erb.cli:app"
+erboard = "erboard.cli:app"
 
 [dependency-groups]
 dev = [
@@ -46,8 +46,8 @@ include-package-data = true
 where = ["src"]
 
 [tool.setuptools.package-data]
-"erb.reporting.templates" = ["*.html", "*.js", "*.css", "*.json"]
-"erb.llm" = ["*.json"]
+"erboard.reporting.templates" = ["*.html", "*.js", "*.css", "*.json"]
+"erboard.llm" = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

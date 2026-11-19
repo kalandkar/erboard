@@ -1,12 +1,12 @@
 import pytest
 
-from erb.agents.registry import AgentRegistry
-from erb.core.agent import (
+from erboard.agents.registry import AgentRegistry
+from erboard.core.agent import (
     Agent,
     AgentContext,
     AgentResult,
 )
-from erb.core.agent_group import AgentGroup
+from erboard.core.agent_group import AgentGroup
 
 
 class FakeAgent(Agent):
