@@ -1484,11 +1484,6 @@ def review(
         "--refresh-ui",
         help="Force refresh of HTML dashboard UI assets (report.html, main.js, style.css).",
     ),
-    resume: bool | None = typer.Option(
-        None,
-        "--resume/--no-resume",
-        help="Resume review from previous checkpoint if available (enabled by default).",
-    ),
     fresh: bool = typer.Option(
         False,
         "--fresh",
@@ -1661,7 +1656,6 @@ def review(
                 provider_instance=provider_instance,
                 serve=serve,
                 fresh=fresh,
-                resume=resume,
                 analysis_duration=analysis_duration,
             )
             return
@@ -1693,9 +1687,9 @@ def review(
         )
 
         should_resume = True
-        if fresh or resume is False:
+        if fresh:
             should_resume = False
-        elif resume is None and "PYTEST_CURRENT_TEST" in os.environ:
+        elif "PYTEST_CURRENT_TEST" in os.environ:
             should_resume = False
 
         repo_name = Path(review_config.repository).resolve().name
@@ -2051,7 +2045,6 @@ def _run_hiring_signals_workflow(
     provider_instance: Any,
     serve: bool | None,
     fresh: bool = False,
-    resume: bool | None = None,
     analysis_duration: float = 0.42,
 ) -> None:
     from erboard.agents.hiring_signals.agent import HiringSignalAgent
@@ -2079,9 +2072,9 @@ def _run_hiring_signals_workflow(
     proj_name = sanitize_project_name(repo_name)
 
     should_resume = True
-    if fresh or resume is False:
+    if fresh:
         should_resume = False
-    elif resume is None and "PYTEST_CURRENT_TEST" in os.environ:
+    elif "PYTEST_CURRENT_TEST" in os.environ:
         should_resume = False
 
     if fresh:

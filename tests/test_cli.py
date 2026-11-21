@@ -1795,28 +1795,20 @@ def test_cli_dashboard_single_project_auto_selects(
         )
 
 
-def test_cli_review_resume_and_fresh_flags(tmp_path: Path) -> None:
+def test_cli_review_resume_and_fresh_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     mock_state = _mock_review_state_with_findings(tmp_path, [])
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
 
-    # 1. Explicit --resume
+    # 1. Default review runs with checkpoint resumption enabled (resume=True)
     with (
         patch("erboard.cli.create_llm_provider"),
         patch("erboard.cli.AgentRunner.run_review", return_value=mock_state) as mock_run_review,
     ):
-        result = runner.invoke(app, ["review", str(tmp_path), "--resume"])
+        result = runner.invoke(app, ["review", str(tmp_path)])
         assert result.exit_code == 0
         assert mock_run_review.call_args.kwargs["resume"] is True
 
-    # 2. Explicit --no-resume
-    with (
-        patch("erboard.cli.create_llm_provider"),
-        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state) as mock_run_review,
-    ):
-        result = runner.invoke(app, ["review", str(tmp_path), "--no-resume"])
-        assert result.exit_code == 0
-        assert mock_run_review.call_args.kwargs["resume"] is False
-
-    # 3. Explicit --fresh deletes checkpoint and sets resume=False
+    # 2. Explicit --fresh deletes checkpoint and sets resume=False
     with (
         patch("erboard.cli.create_llm_provider"),
         patch("erboard.review.checkpoint.delete_checkpoint") as mock_delete,
@@ -1826,6 +1818,13 @@ def test_cli_review_resume_and_fresh_flags(tmp_path: Path) -> None:
         assert result.exit_code == 0
         mock_delete.assert_called()
         assert mock_run_review.call_args.kwargs["resume"] is False
+
+    # 3. Passing removed --resume or --no-resume fails cleanly with exit code 2
+    res_resume = runner.invoke(app, ["review", str(tmp_path), "--resume"])
+    assert res_resume.exit_code == 2
+
+    res_no_resume = runner.invoke(app, ["review", str(tmp_path), "--no-resume"])
+    assert res_no_resume.exit_code == 2
 
 
 def test_cli_review_fail_fast_flag(tmp_path: Path) -> None:

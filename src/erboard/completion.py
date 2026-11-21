@@ -45,7 +45,6 @@ REVIEW_OPTION_SPECS: list[tuple[str, str]] = [
     ("--serve", "Serve HTML dashboard locally and open in browser"),
     ("--no-serve", "Do not launch the local HTTP server after review"),
     ("--refresh-ui", "Force regenerate HTML/CSS/JS dashboard assets"),
-    ("--resume", "Resume review from a previous checkpoint if available"),
     ("--fresh", "Discard existing checkpoint and start a fresh review"),
     ("--fail-fast", "Abort review immediately if any specialist agent fails"),
     ("--agent-config", "Path to a custom agent_config.json file"),
@@ -1773,10 +1772,7 @@ def install_completion(
             lines = [
                 line
                 for line in content.splitlines()
-                if not (
-                    AUTOCOMPLETE_HEADER in line
-                    or ".erboard/completions/erboard.bash" in line
-                )
+                if not (AUTOCOMPLETE_HEADER in line or ".erboard/completions/erboard.bash" in line)
             ]
             new_content = "\n".join(lines).rstrip() + f"\n\n{AUTOCOMPLETE_HEADER}\n{source_line}\n"
             bashrc.write_text(new_content, encoding="utf-8")
@@ -1797,10 +1793,7 @@ def install_completion(
             lines = [
                 line
                 for line in content.splitlines()
-                if not (
-                    AUTOCOMPLETE_HEADER in line
-                    or ".erboard/completions/erboard.zsh" in line
-                )
+                if not (AUTOCOMPLETE_HEADER in line or ".erboard/completions/erboard.zsh" in line)
             ]
             new_content = "\n".join(lines).rstrip() + f"\n\n{AUTOCOMPLETE_HEADER}\n{source_line}\n"
             zshrc.write_text(new_content, encoding="utf-8")
@@ -1857,10 +1850,7 @@ def uninstall_completion(home: Path | None = None) -> list[Path]:
                     if AUTOCOMPLETE_HEADER in line:
                         skip = True
                         continue
-                    if skip and (
-                        ".erboard/completions/erboard." in line
-                        or "source " in line
-                    ):
+                    if skip and (".erboard/completions/erboard." in line or "source " in line):
                         skip = False
                         continue
                     if ".erboard/completions/erboard." in line:

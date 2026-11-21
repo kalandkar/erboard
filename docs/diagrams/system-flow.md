@@ -1,7 +1,7 @@
-# ERB System Flow
+# ERBoard System Flow
 
 ## Overview
-This document illustrates the end-to-end execution flow of the **Engineering Review Board (ERB)**, from CLI invocation and repository intelligence extraction to multi-agent specialist execution, finding synthesis, quality gate evaluation, and multi-format reporting.
+This document illustrates the end-to-end execution flow of the **ERBoard (Engineering Review Board)**, from CLI invocation and repository intelligence extraction to multi-agent specialist execution, finding synthesis, quality gate evaluation, and multi-format reporting.
 
 ## Execution Flow Diagram
 
@@ -15,7 +15,7 @@ flowchart TD
     AnalyzeRepo --> SelectEvidence["EvidenceSelector: Build Structured Code & Manifest Slices"]
     SelectEvidence --> ResolveProfile["ProfileResolver: Map Profiles to Agents (auto, full, domain)"]
     ResolveProfile --> TopologicalOrder["AgentDependencyResolver: Compute Topological Order"]
-    TopologicalOrder --> CheckpointCheck{"Checkpoint Available<br/>and --resume?"}
+    TopologicalOrder --> CheckpointCheck{"Checkpoint Available<br/>and not --fresh?"}
     CheckpointCheck -->|Yes| LoadCheckpoint["Load Completed Agent States"]
     CheckpointCheck -->|No| InitRunner["Initialize Clean AgentRunner"]
     LoadCheckpoint --> ExecLoop
@@ -54,7 +54,7 @@ flowchart TD
 
 ### Phase 3: Specialist Execution & Fault Tolerance
 - Each specialist agent executes within its strict discipline boundary (rejecting disallowed finding categories).
-- Checkpoints are persisted to disk to allow seamless `--resume` on transient interruptions.
+- Checkpoints are persisted to disk to allow seamless automatic resumption on transient interruptions (or `--fresh` to start over).
 
 ### Phase 4: Synthesis & Objective Priority Derivation
 - `ReviewSynthesisAgent` eliminates duplicate observations across specialists, establishes cross-cutting themes, and maintains source provenance (`finding_ids`).
@@ -62,5 +62,5 @@ flowchart TD
 
 ### Phase 5: Quality Gate Enforcement & Reporting
 - `ReviewPolicyEvaluator` assesses consolidated findings against the `--fail-on` threshold.
-- Formatted reports are rendered to the terminal, exported to structured JSON, or served via the local HTML dashboard server (`erb dashboard`).
+- Formatted reports are rendered to the terminal, exported to structured JSON, or served via the local HTML dashboard server (`erboard dashboard`).
 

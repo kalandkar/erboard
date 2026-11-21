@@ -95,6 +95,9 @@ def test_review_options_relevance_ordering() -> None:
     assert opts[3] == "--fail-on"
     assert "--no-confirmation" in opts
     assert "-y" in opts
+    assert "--resume" not in opts
+    assert "--no-resume" not in opts
+    assert "--fresh" in opts
 
     for opt, desc in completions:
         assert opt.startswith("-")
@@ -567,6 +570,9 @@ def test_zdr_option_and_model_completion_filters_free_and_uses_zdr_catalog(
     # 1. --zdr present in REVIEW_OPTION_SPECS and review CLI completions
     review_opts = [opt for opt, _ in REVIEW_OPTION_SPECS]
     assert "--zdr" in review_opts
+    assert "--resume" not in review_opts
+    assert "--no-resume" not in review_opts
+    assert "--fresh" in review_opts
     flag_completions = resolve_cli_completions(["erboard", "review", ".", "--z"], 3, "--z")
     assert any(opt == "--zdr" for opt, _ in flag_completions)
 
