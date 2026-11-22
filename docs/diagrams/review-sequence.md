@@ -1,7 +1,7 @@
-# ERB Review Execution Sequence
+# ERBoard Review Execution Sequence
 
 ## Overview
-This sequence diagram shows the step-by-step interaction between core ERB subsystems during an automated review session.
+This sequence diagram shows the step-by-step interaction between core ERBoard subsystems during an automated review session.
 
 ## Sequence Diagram
 
@@ -9,7 +9,7 @@ This sequence diagram shows the step-by-step interaction between core ERB subsys
 sequenceDiagram
     autonumber
     actor User as Developer / CI
-    participant CLI as Typer CLI (erb.cli)
+    participant CLI as Typer CLI (erboard.cli)
     participant Config as ReviewConfig & Settings
     participant Analyzer as RepositoryAnalyzer
     participant Selector as EvidenceSelector
@@ -21,7 +21,7 @@ sequenceDiagram
     participant Policy as ReviewPolicyEvaluator
     participant Formatter as ReportFormatter & Server
 
-    User->>CLI: erb review . --profile quality --fail-on high
+    User->>CLI: erboard review . --profile quality --fail-on high
     CLI->>Config: resolve_review_config(repo, profile, fail_on)
     Config-->>CLI: ReviewConfig instance
 

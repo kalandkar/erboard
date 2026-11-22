@@ -1,4 +1,4 @@
-# Engineering Review Board (ERB) Test Architecture
+# ERBoard (Engineering Review Board) Test Architecture
 
 This document describes the three-tier automated test suite for Engineering Review Board (`erboard`), covering unit tests, black-box HTTP wire integration tests, review pipeline end-to-end integration tests, dashboard server API tests, and Playwright browser tests.
 
