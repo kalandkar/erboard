@@ -1,5 +1,5 @@
 /**
- * Portfolio & Hiring Signals Dashboard Client Logic
+ * ERBoard - Portfolio & Hiring Signals Dashboard Client Logic
  * Handles Individual Report and Consolidated (All Reports) multi-run views,
  * stakeholder perspective lenses, 18-dimension matrix filtering, search,
  * Markdown export, and theme switching.
@@ -1361,8 +1361,8 @@
         const item = document.createElement("div");
         item.className = "contributor-modal-item";
 
-        const pct = c.ownership_percentage !== undefined 
-          ? Number(c.ownership_percentage).toFixed(1).replace(/\.0$/, "") 
+        const pct = c.ownership_percentage !== undefined
+          ? Number(c.ownership_percentage).toFixed(1).replace(/\.0$/, "")
           : "100";
         const linesOwned = Number(c.lines_owned || 0);
         const commitCount = Number(c.commit_count || c.commits_count || 1);

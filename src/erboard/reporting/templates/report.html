@@ -4,6 +4,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='14 14 228 228'%3E%3Cdefs%3E%3ClinearGradient id='r' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2338BDF8'/%3E%3Cstop offset='100%25' stop-color='%2310B981'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M 117.6 26 Q 128 20 138.4 26 L 211.1 68 Q 221.5 74 221.5 86 L 221.5 170 Q 221.5 182 211.1 188 L 138.4 230 Q 128 236 117.6 230 L 44.9 188 Q 34.5 182 34.5 170 L 34.5 86 Q 34.5 74 44.9 68 Z' fill='%230B1120' stroke='url(%23r)' stroke-width='14'/%3E%3Cpath d='M 128 64 L 76 122 L 128 180 L 180 122 Z' fill='none' stroke='%23E2E8F0' stroke-width='11' stroke-linejoin='round'/%3E%3Cline x1='128' y1='64' x2='128' y2='180' stroke='%2394A3B8' stroke-width='8'/%3E%3Ccircle cx='128' cy='64' r='15' fill='%2338BDF8' stroke='%230B1120' stroke-width='4'/%3E%3Ccircle cx='76' cy='122' r='13' fill='%230B1120' stroke='%23F8FAFC' stroke-width='7'/%3E%3Ccircle cx='128' cy='122' r='13' fill='%230B1120' stroke='%23818CF8' stroke-width='7'/%3E%3Ccircle cx='180' cy='122' r='13' fill='%230B1120' stroke='%23F8FAFC' stroke-width='7'/%3E%3Ccircle cx='128' cy='180' r='25' fill='%2310B981' stroke='%230B1120' stroke-width='5'/%3E%3Cpath d='M 117 180 L 125 188 L 140 172' fill='none' stroke='%23FFFFFF' stroke-width='7.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <title>{{PROJECT_NAME}} - {{ARCHETYPE_TITLE}}</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -19,10 +21,32 @@
       <div class="header-tier-1">
         <div class="header-left flex items-center gap-2.5 min-w-0">
           <span class="brand-badge">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-              <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+            <svg class="brand-icon" xmlns="http://www.w3.org/2000/svg" viewBox="14 14 228 228" width="36" height="36"
+              aria-hidden="true">
+              <defs>
+                <linearGradient id="erb-brand-rim" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#38BDF8" />
+                  <stop offset="100%" stop-color="#10B981" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M 117.6 26 Q 128 20 138.4 26 L 211.1 68 Q 221.5 74 221.5 86 L 221.5 170 Q 221.5 182 211.1 188 L 138.4 230 Q 128 236 117.6 230 L 44.9 188 Q 34.5 182 34.5 170 L 34.5 86 Q 34.5 74 44.9 68 Z"
+                fill="#0B1120" stroke="url(#erb-brand-rim)" stroke-width="12" />
+              <path d="M 128 64 L 76 122 L 128 180 L 180 122 Z" fill="none" stroke="#E2E8F0" stroke-width="9"
+                stroke-linejoin="round" />
+              <line x1="128" y1="64" x2="128" y2="180" stroke="#94A3B8" stroke-width="7" />
+              <circle cx="128" cy="64" r="14" fill="#38BDF8" stroke="#0B1120" stroke-width="4" />
+              <circle cx="76" cy="122" r="12" fill="#0B1120" stroke="#F8FAFC" stroke-width="6" />
+              <circle cx="128" cy="122" r="12" fill="#0B1120" stroke="#818CF8" stroke-width="6" />
+              <circle cx="180" cy="122" r="12" fill="#0B1120" stroke="#F8FAFC" stroke-width="6" />
+              <circle cx="128" cy="180" r="24" fill="#10B981" stroke="#0B1120" stroke-width="5" />
+              <path d="M 117 180 L 125 188 L 140 172" fill="none" stroke="#FFFFFF" stroke-width="6.5"
+                stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-            Defect Review
+            <span class="brand-badge-text">
+              <span>Defect</span>
+              <span>Review</span>
+            </span>
           </span>
           <h1 id="project-name"
             class="project-title text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"

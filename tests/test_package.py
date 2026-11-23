@@ -228,8 +228,7 @@ def test_uninstall_script_purge_cleans_mock_installation(tmp_path: Path) -> None
     )
     assert res.returncode == 0, f"uninstall.sh failed: {res.stderr}\n{res.stdout}"
     assert (
-        "Purging all ERBoard configuration" in res.stdout
-        or "uninstallation complete" in res.stdout
+        "Purging all ERBoard configuration" in res.stdout or "uninstallation complete" in res.stdout
     )
 
     assert not mock_venv.exists()

@@ -1,4 +1,4 @@
-/* Engineering Review Board - Interactive Dashboard Engine (Offline, Zero CDN) */
+/* ERBoard - Interactive Dashboard Engine (Offline, Zero CDN) */
 (() => {
   let currentReportData = null;
   let currentReportFilename = "";
@@ -1012,9 +1012,9 @@
     if (!partialReviewBanner) return;
     const failedFromExecutions = Array.isArray(data?.agent_executions)
       ? data.agent_executions
-          .filter(ae => ae && ae.status === "failed")
-          .map(ae => ae.name)
-          .filter(Boolean)
+        .filter(ae => ae && ae.status === "failed")
+        .map(ae => ae.name)
+        .filter(Boolean)
       : [];
     const failedNames =
       Array.isArray(data?.failed_agent_names) && data.failed_agent_names.length > 0
@@ -1068,7 +1068,7 @@
               copyRecoveryCmdBtn.textContent = orig;
             }, 1500);
           }
-        } catch (_) {}
+        } catch (_) { }
       });
     }
     partialReviewBanner.classList.remove("hidden");
@@ -1992,8 +1992,8 @@
         const baseBadge = st === "clean"
           ? `<span class="status-pill status-clean">Clean</span>`
           : st === "findings"
-          ? `<span class="status-pill status-findings">Findings</span>`
-          : `<span class="status-pill status-skipped">Skipped</span>`;
+            ? `<span class="status-pill status-findings">Findings</span>`
+            : `<span class="status-pill status-skipped">Skipped</span>`;
         statusBadge = `
           <div class="status-cell-wrapper">
             ${baseBadge}
@@ -2251,7 +2251,7 @@
     const rec = finding.recommendation || "";
 
     const parts = [
-      `Fix the following ${sev} defect identified by the Engineering Review Board:`,
+      `Fix the following ${sev} defect identified by the ERBoard:`,
       "",
       `**Title:** ${title}`,
       `**Category:** ${cat} | **Severity:** ${sev} | **Priority:** ${prio}`,
@@ -2694,8 +2694,8 @@
     }
 
     // Active Contributor Banner Handling
-    const effectiveSelectedContribs = selectedContributors.size > 0 
-      ? Array.from(selectedContributors) 
+    const effectiveSelectedContribs = selectedContributors.size > 0
+      ? Array.from(selectedContributors)
       : (selectedContributor !== "all" ? [selectedContributor] : []);
 
     if (effectiveSelectedContribs.length > 0) {
@@ -3913,8 +3913,8 @@
       const eff = getEffectiveContributorsForFinding(finding, currentReportData);
       const primaryContrib = eff.length > 0 ? eff[0] : null;
       if (primaryContrib && primaryContrib.name) {
-        const pct = primaryContrib.ownership_percentage !== undefined 
-          ? Number(primaryContrib.ownership_percentage).toFixed(1).replace(/\.0$/, "") 
+        const pct = primaryContrib.ownership_percentage !== undefined
+          ? Number(primaryContrib.ownership_percentage).toFixed(1).replace(/\.0$/, "")
           : "100";
         const extraCount = eff.length - 1;
         contribCellHtml = `
@@ -4032,8 +4032,8 @@
         const item = document.createElement("div");
         item.className = "contributor-modal-item";
 
-        const pct = c.ownership_percentage !== undefined 
-          ? Number(c.ownership_percentage).toFixed(1).replace(/\.0$/, "") 
+        const pct = c.ownership_percentage !== undefined
+          ? Number(c.ownership_percentage).toFixed(1).replace(/\.0$/, "")
           : "100";
         const linesOwned = Number(c.lines_owned || 0);
         const commitCount = Number(c.commit_count || c.commits_count || 1);
