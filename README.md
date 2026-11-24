@@ -1,113 +1,79 @@
-# ERBoard - Engineering Review Board
+<div align="center">
 
-AI-powered multi-agent engineering review system for evaluating software repositories across production engineering disciplines.
+<img src="docs/assets/erboard-icon.svg" alt="ERBoard" width="128" height="128" />
+
+# ERBoard
+
+Evidence-grounded, multi-agent engineering reviews.<br/>
+Run repository audits and engineering craft reviews locally or in CI.
+
+[About](#about) · [Installation](#installation) · [Quick Start](#quick-start) · [Contributing](https://github.com/kalandkar/erboard/blob/main/CONTRIBUTING.md) · [Developing](https://github.com/kalandkar/erboard/blob/main/HACKING.md)
+
+</div>
+
+## About
+
+**ERBoard (Engineering Review Board)** is a multi-agent engineering review CLI tool built to evaluate software repositories across production engineering disciplines. Rather than acting as a simple code wrapper or generic prompt assistant, this tool orchestrates specialized review agents—each focused on a specific discipline—operating on static repository intelligence and structured code evidence.
+
+Specialist findings are consolidated and synthesized by a dedicated synthesis agent to eliminate duplicates, surface cross-cutting architectural themes, and derive actionable priorities. The resulting findings can then be evaluated against deterministic quality gates to enforce engineering standards in local development and continuous integration.
+
+For more details, see [ERBoard Documentation](https://github.com/kalandkar/erboard/blob/main/docs/README.md).
 
 ---
 
-## Overview
+## Who It’s For & How ERBoard Helps
 
-**ERBoard (Engineering Review Board)** is an automated engineering review framework. Rather than acting as a simple code wrapper or generic prompt assistant, ERB uses specialized review agents—each focused on a specific engineering discipline—operating on static repository intelligence and structured code evidence.
+- **Technical Recruiters & Hiring Managers:** Evaluate candidate repositories and take-home assignments in minutes—turning the entire codebase into a structured hiring dossier across **18 engineering craft dimensions**, **4 calibrated evidence states**, and **3 stakeholder lenses** (Executive, Recruiter/Hiring Manager, and Senior Architect), with explicit notes on what to verify in a live interview.
 
-Specialist findings are consolidated and synthesized by a dedicated synthesis agent to eliminate duplicates, identify cross-cutting architectural themes, and derive actionable priorities. The resulting findings can then be evaluated against deterministic quality gates (`--fail-on`) to enforce engineering standards in local development and continuous integration.
+- **Tech Leads & Staff Architects:** Uncover systemic bottlenecks, cross-module coupling, and silent architectural decay that shallow, diff-only bots miss by orchestrating up to **24 domain-specialized agents** across a dependency-aware DAG with **cross-agent deduplication and consensus provenance**.
 
-```mermaid
-flowchart TD
-    subgraph Input["Repository & Input"]
-        Repo["Target Repository"]
-        Config["Configuration & Signals\n(~/.erboard, .env, agent_config.json)"]
-    end
+- **Solo Founders & Startup Engineers:** Ship to production with confidence using an on-demand **24-discipline virtual engineering review board** in your terminal—flagging critical security, reliability, and production-readiness gaps before real users hit them, complete with remediation steps and copy-ready AI fix prompts.
 
-    subgraph StaticAnalysis["Static Repository Intelligence"]
-        Analyzer["RepositoryAnalyzer\n(Languages, Frameworks, Context)"]
-        Selector["EvidenceSelector\n(Targeted File & Manifest Slices)"]
-    end
+- **DevOps & Platform Engineers:** Enforce reproducible CI/CD quality gates backed by **verifiable repository evidence**, strict JSON schema validation, and deterministic exit codes.
 
-    subgraph Orchestration["Review Orchestration Engine"]
-        Profile["Profile Resolver\n(auto, full, quality, domain)"]
-        Scheduler["Dependency Resolver\n(Topological Agent Ordering)"]
-        Runner["AgentRunner & Checkpoint Manager"]
-    end
+- **Privacy-First & Regulated Teams:** Maintain full control over proprietary source code—run **100% offline with local Ollama models**, or use cloud providers with data-protection controls (**OpenRouter Zero Data Retention** or **Google Cloud Vertex AI**) and automatic secret exclusion.
 
-    subgraph Agents["Specialist Review Agents"]
-        Foundation["repository-analyst\n(Foundation Context)"]
-        DefectAgents["24 Defect Specialist Agents\n(Architecture, Security, Reliability, etc.)"]
-        LLM["LLM Provider Abstraction\n(Gemini, Vertex AI, OpenRouter, Ollama)"]
-    end
-
-    subgraph SynthesisLayer["Consolidation & Quality Gate"]
-        Synthesizer["ReviewSynthesisAgent\n(Deduplication & Cross-Cutting Themes)"]
-        Priority["Priority Derivation\n(P0 - P3 Urgency)"]
-        Policy["ReviewPolicyEvaluator\n(--fail-on Quality Gate)"]
-    end
-
-    subgraph Outputs["Reporting & Dashboards"]
-        TerminalUI["Rich Terminal Display"]
-        JsonReport["Machine-Readable JSON"]
-        Dashboard["Interactive HTML Dashboard\n(Offline, Delta Diff, Triage, PDF)"]
-    end
-
-    Repo --> Analyzer
-    Config --> Profile
-    Analyzer --> Selector
-    Analyzer --> Profile
-    Selector --> Foundation
-    Profile --> Scheduler
-    Scheduler --> Runner
-    Runner --> Foundation
-    Foundation --> DefectAgents
-    DefectAgents <--> LLM
-    DefectAgents --> Synthesizer
-    Synthesizer --> Priority
-    Priority --> Policy
-    Policy --> TerminalUI
-    Policy --> JsonReport
-    Policy --> Dashboard
-```
-
-> For comprehensive execution flows and sequence diagrams, see the [Documentation Index](docs/README.md):
-> - [Custom Multi-Agent Orchestration & Agentic Design](docs/agentic-architecture.md)
-> - [System Flow Diagram](docs/diagrams/system-flow.md)
-> - [Review Sequence Diagram](docs/diagrams/review-sequence.md)
+- **Software Engineers & Job Seekers:** Catch and fix engineering blind spots across security, reliability, and code quality before code reviews or technical interviews—and benchmark portfolio projects to surface **Demonstrated Strengths**, **Potential Signals**, and **Actionable Polish Gaps** with guidance on closing each one.
 
 ---
 
 ## Key Features
 
-- **25 Implemented Review Agents**: Dedicated agents across architecture, reliability, performance, security, data, DevOps, and code quality.
-- **Context-Aware Auto Profile**: Default `--profile auto` detects project type (service, CLI, worker, frontend, library, …) and selects only the relevant agents, eliminating noise and reducing token costs.
-- **Configurable Agent Selection**: `~/.erboard/agent_config.json` (auto-created on first run) defines which agents run per project type and under which signals (CI/infra, AI/LLM, database, event-messaging). Supports a 4-tier fallback hierarchy: CLI override → target-repo config → user global config → built-in defaults.
-- **Dependency-First Execution**: Automatic topological ordering of agents ensures foundation analysis precedes specialist evaluation.
-- **Profile-Aware Execution**: Target specific engineering concerns (`--profile security`, `--profile quality`) or run all 24 Engineering Defect Review agents (1 foundation `repository-analyst` + 23 defect specialists) via `--profile full`, while `--hiring-signals` runs the dedicated full-repository Hiring Signals workflow.
-- **Multi-Profile Support**: Combine multiple profiles with automatic agent deduplication and unified reporting.
-- **Agent Skip**: Exclude individual agents at runtime with `--skip <name>` without changing your profile.
-- **Evidence-Based Findings**: Findings are grounded in repository evidence keys, paths, and content slices.
-- **Finding Synthesis**: Deduplicates overlapping specialist findings across agents and preserves provenance (`finding_ids`) using the review synthesis agent.
-- **Objective Priority Derivation**: Deterministically calculates finding priorities (`P0` through `P3`) based on severity and evidence confidence.
-- **CI/CD Quality Gates**: Configurable failure thresholds (`--fail-on <severity>`) with deterministic exit codes.
-- **Multiple Providers**: Built-in support for Google Gemini, OpenRouter, and local/cloud Ollama inference.
-- **Live Progress & Clean Cancellation**: Real-time terminal progress indicators with graceful `Ctrl+C` cancellation and terminal restoration.
-- **Unified Reporting**: Dual-mode reporting with identical review models across Rich terminal output and structured JSON.
+### Multi-Agent Execution & Profiles
+- **Dual Review Intents:** Run targeted engineering defect reviews across specialized agents or full-repository craft assessments via `--hiring-signals` (see [Implemented Agents & Execution Intents](#implemented-agents--execution-intents)).
+- **Context-Aware Auto Profile:** Automatically adapts agent selection to repository context and supports multi-profile runs, agent skipping, and layered configuration overrides (see [Review Profiles](#review-profiles)).
+
+### Evidence Grounding & CI/CD Quality Gates
+- **Evidence-Grounded Synthesis:** Ties findings to repository evidence, deduplicates overlapping specialist output, and derives deterministic `P0`–`P3` priorities (see [Findings & Quality Gates](#findings--quality-gates)).
+- **Enforceable Quality Gates:** Fails builds deterministically via `--fail-on` and standardized exit codes for local checks and CI/CD pipelines (see [CI/CD Integration](#cicd-integration)).
+
+### Providers, Privacy & Offline Portability
+- **Flexible Cloud & Local Inference:** Supports Google Gemini, Google Cloud Vertex AI, OpenRouter (including `--zdr`), and local or cloud Ollama models (see [LLM Providers](#llm-providers)).
+- **Privacy Guardrails:** Excludes sensitive credentials automatically, prompts for confirmation before sending code interactively, and supports local execution for private repositories (see [Data Privacy & Security for Private Repositories](#data-privacy--security-for-private-repositories)).
+
+### Developer UX, Checkpoints & Reports
+- **Resumable Runs & Clean Cancellation:** Supports checkpoint recovery, live terminal progress, and clean `Ctrl+C` exits without partial JSON output (see [Progress and Cancellation](#progress-and-cancellation)).
+- **Autocomplete & Unified Reporting:** Includes `<Space>` / `<Tab>` shell completions (`bash`, `zsh`, `fish`), structured JSON output, and offline local HTML dashboards (see [Interactive HTML Dashboards & Reports](#interactive-html-dashboards--reports)).
 
 ---
 
-## Tech Stack
+## How ERBoard Fits Alongside Other Tools
 
-- **Runtime & Language**: Python `>= 3.13` (strict typing, modern standard library features)
-- **CLI & Formatting**: [Typer](https://typer.tiangolo.com/) with [Rich](https://github.com/Textualize/rich) terminal styling and live progress indicators
-- **Data Validation & Schemas**: [Pydantic v2](https://docs.pydantic.dev/latest/) for models, telemetry, and configuration contracts
-- **LLM Integration**: Google GenAI SDK (`google-genai`), OpenAI SDK (`openai`), and Ollama REST client
-- **Package & Dependency Management**: [uv](https://docs.astral.sh/uv/) and standard PEP 621 metadata
-- **Quality & Testing**: [pytest](https://docs.pytest.org/), [pytest-cov](https://pytest-cov.readthedocs.io/), and [Ruff](https://docs.astral.sh/ruff/) (linter & code formatter)
+| Tool Category | Best Used For | Where ERBoard Complements It |
+| :--- | :--- | :--- |
+| **Linters & SAST** *(Ruff, ESLint, Semgrep)* | Millisecond syntax, formatting, and deterministic AST rules on every save. | Catches cross-file architectural coupling, reliability gaps, and design issues that AST rules cannot express. |
+| **PR-Diff Review Bots** | Fast line-by-line feedback on small pull-request diffs inside GitHub/GitLab. | Audits the *entire* repository holistically across up to 24 engineering disciplines—locally, offline, or in CI without SaaS lock-in. |
+| **Ad-Hoc Frontier Chats** | Interactive exploration and quick one-off code questions. | Enforces scoped evidence grounding (`ev-...`), validated JSON schemas, deduplicated `P0–P3` priorities, resumable checkpoints, and deterministic CI exit codes. |
 
 ---
 
 ## Installation
 
-ERB can be installed globally as a standalone CLI tool or set up locally for development.
+ERBoard can be installed globally as a standalone CLI tool or run without installing.
 
 ### Prerequisites
 
-Before installing ERB, ensure your environment meets the following requirements:
+Before installing ERBoard, ensure your environment meets the following requirements:
 
 - **Operating System**: Linux (x86_64, aarch64), macOS (Intel, Apple Silicon), or native Windows (PowerShell 5.1+ / PowerShell 7+, or via WSL).
 - **Python**: Version `3.13` or newer (required by core dependencies and typing constructs).
@@ -117,13 +83,13 @@ Before installing ERB, ensure your environment meets the following requirements:
   - Local: [Ollama](https://ollama.ai/) running locally (`http://localhost:11434`) with supported models (e.g., `qwen3.5:9b`).
 
 > [!IMPORTANT]
-> ERB strictly requires **Python 3.13 or newer**. Standalone tool installations via `uv tool` or `pipx` must be configured with a Python 3.13+ runtime (e.g., `uv python install 3.13`).
+> ERBoard strictly requires **Python 3.13 or newer**. Standalone tool installations via `uv tool` or `pipx` must be configured with a Python 3.13+ runtime (e.g., `uv python install 3.13`).
 
 ### Option A: One-Line Installer (Recommended)
 
 #### Linux, macOS, or WSL
 
-Install ERB globally with a single command:
+Install ERBoard globally with a single command:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kalandkar/erboard/main/install.sh | bash
@@ -133,7 +99,7 @@ The installer automatically detects `uv`, `pipx`, or standard Python `>= 3.13`, 
 
 #### Native Windows (PowerShell 5.1+ / PowerShell 7+)
 
-Install ERB globally on native Windows from PowerShell:
+Install ERBoard globally on native Windows from PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/kalandkar/erboard/main/install.ps1 | iex
@@ -163,82 +129,69 @@ Supported installer parameters:
 - **Git Requirement**: Installing directly from GitHub via `uv tool` or `pipx` requires `git` on PATH. If Git is not installed, install [Git for Windows](https://git-scm.com/download/win) or run `winget install --id Git.Git -e --source winget`.
 - **Shell Autocompletion**: Native PowerShell Tab completion is not yet supported. If Git Bash is present, `install.ps1` configures autocomplete in `%USERPROFILE%\.bashrc`.
 
-### Option B: Global Install via `uv tool` or `pipx`
+### Option B: Global Install via `uv tool` or `pipx` (PyPI)
 
 ```bash
-# Using uv (fastest)
-uv tool install erboard
+# Using uv (fastest — installs from PyPI)
+uv tool install --python 3.13 erboard
 
-# Or directly from GitHub
-uv tool install git+https://github.com/kalandkar/erboard.git
-
-# Using pipx
+# Using pipx (from PyPI)
 pipx install erboard
+
+# Bleeding edge (directly from GitHub main branch; requires git)
+uv tool install --python 3.13 git+https://github.com/kalandkar/erboard.git
 ```
 
 ### Option C: Run Without Installing (`uvx`)
 
-Try ERBoard with nothing installed permanently. [`uv`](https://docs.astral.sh/uv/) downloads it into a temporary cached environment and runs it across **Linux**, **macOS**, and **Windows**.
+Try ERBoard with nothing installed permanently. [uv](https://docs.astral.sh/uv/) downloads the PyPI package into a temporary cached environment and runs it across Linux, macOS, and Windows.
 
 ```bash
-# Run the latest version directly from GitHub (Linux, macOS, and Windows)
-uvx --from git+https://github.com/kalandkar/erboard.git erboard review .
+# Run the latest release from PyPI (Linux, macOS, and Windows)
+uvx --python 3.13 erboard review .
 
-# Pin a specific branch, tag, or commit
-uvx --from git+https://github.com/kalandkar/erboard.git@v0.1.0 erboard review .
+# Pin a specific PyPI release version
+uvx --python 3.13 erboard==0.1.0 review .
+
+# Or run the unreleased main branch directly from GitHub
+uvx --python 3.13 --from git+https://github.com/kalandkar/erboard.git erboard review .
 ```
 
-`--from git+https://github.com/kalandkar/erboard.git` instructs `uvx` to fetch and run `erboard` directly from the GitHub repository without requiring a prior local clone or global install.
-
-Providing credentials: `erboard setup` saves your settings permanently to `~/.erboard/.env`, so for a one-time run you can pass your API key inline as an environment variable instead:
+Providing credentials: `erboard setup` saves your settings permanently to `~/.erboard/.env`, so for a one-time run you can pass your API key inline as an environment variable instead (or swap in `--vertex-ai`, `--openrouter`, or `--ollama`):
 
 #### Linux, macOS, or WSL (Bash / Zsh)
 
 ```bash
-ERB_GEMINI_API_KEY="your_key" \
-uvx --from git+https://github.com/kalandkar/erboard.git erboard review .
+ERB_GEMINI_API_KEY="your_key" uvx --python 3.13 erboard review .
 ```
 
 #### Native Windows (PowerShell)
 
 ```powershell
-$env:ERB_GEMINI_API_KEY="your_key"; uvx --from git+https://github.com/kalandkar/erboard.git erboard review .
+$env:ERB_GEMINI_API_KEY="your_key"; uvx --python 3.13 erboard review .
 ```
 
 You can also keep your keys in `~/.erboard/.env` (`%USERPROFILE%\.erboard\.env` on Windows) or in the target repo's `.erboard/.env` / `.env` (see [Configuration](#configuration--layered-environment-resolution)). They will be picked up automatically.
 
 #### Notes
 
-- Requires Python `>= 3.13`. `uv` will fetch a suitable Python automatically if you don't have one.
-- The first run is slower while dependencies download. Later runs reuse the cache.
+- Requires Python 3.13. `uv` will fetch Python 3.13 automatically if it is not installed locally.
+- The first run is slower while dependencies download. Later runs reuse the local cache.
 - Reports are written to the target repository (with `-o`) or `~/.erboard/reports/`, so they remain after the temporary environment is gone.
-- To keep `erboard` permanently, use [Option A](#option-a-one-line-installer-recommended) or [Option B](#option-b-global-install-via-uv-tool-or-pipx).
+- To keep `erboard` permanently, use [Option A](#option-a-one-line-installer-recommended) or [Option B](#option-b-global-install-via-uv-tool-or-pipx-pypi).
 
-### Option D: Local Repository Setup (Development)
-
-```bash
-git clone https://github.com/kalandkar/erboard.git
-cd erboard
-uv sync
-```
-
-To link your local development build globally to `~/.local/bin/erboard` in **editable mode** (so any changes you make in this repository take effect immediately everywhere in your shell):
+### Verify Installation
+Confirm the CLI is on your `PATH` and check the installed build:
 
 ```bash
-# Install / link locally in editable mode
-uv tool install --reinstall --editable .
+erboard version
 ```
 
-You can now run `erboard` globally anywhere on your system:
-
-```bash
-cd /path/to/any-repo
-erboard review .
-```
+---
 
 ### Uninstallation
 
-To cleanly remove ERB from your system:
+To cleanly remove ERBoard from your system:
 
 > [!CAUTION]
 > Running `./uninstall.sh --purge` or `uninstall.ps1 -Purge` permanently deletes `~/.erboard`, removing all saved LLM provider API credentials, custom `agent_config.json` files, and historical HTML/JSON review reports.
@@ -282,7 +235,7 @@ uv tool uninstall erboard
 
 ## Configuration & Layered Environment Resolution
 
-ERB resolves configuration with a 3-tier precedence hierarchy:
+ERBoard resolves configuration with a 3-tier precedence hierarchy:
 
 ```text
 1. Shell Process Environment (Highest priority: export ERB_GEMINI_API_KEY=...)
@@ -293,6 +246,10 @@ ERB resolves configuration with a 3-tier precedence hierarchy:
 ```
 
 ### Interactive Setup (`erboard setup`)
+
+> [!NOTE]
+> This step is optional if you already configured your provider and credentials during the installer (see [Option A: One-Line Installer (Recommended)](#option-a-one-line-installer-recommended)).
+
 
 Run the interactive setup wizard to configure your default LLM provider, API keys, and models. Settings are saved to `~/.erboard/.env`:
 
@@ -362,7 +319,7 @@ Once installed globally, you can run `erboard` from any directory without `uv ru
 
 ## CLI Usage
 
-The ERB CLI entry point is `erboard` (run with `uv run erboard` or installed directly).
+The ERBoard CLI entry point is `erboard` (run with `uv run erboard` or installed directly).
 
 ### Commands
 
@@ -377,13 +334,13 @@ The ERB CLI entry point is `erboard` (run with `uv run erboard` or installed dir
 | `erboard models` | `[--refresh] [--gemini] [--vertex-ai] [--openrouter] [--zdr] [--ollama]` | List recommended and cached LLM models or refresh provider catalogs (`~/.erboard/completions/`). |
 | `erboard completion` | `[install\|show\|uninstall]` | Install, display, or manage terminal autocomplete scripts (bash, zsh, fish). |
 | `erboard hello` | *None* | Verify CLI availability and configuration. |
-| `erboard version` | *None* | Display the installed ERB version. |
+| `erboard version` | *None* | Display the installed ERBoard version. |
 
 ---
 
 ### Terminal Autocomplete (<Space> & <Tab>)
 
-ERB includes a zero-latency terminal autocomplete experience for `bash`, `zsh`, and `fish` triggered on `<Space>` and `<Tab>`, featuring a highlight theme and commands ordered by practical relevance:
+ERBoard includes a zero-latency terminal autocomplete experience for `bash`, `zsh`, and `fish` triggered on `<Space>` and `<Tab>`, featuring a highlight theme and commands ordered by practical relevance:
 
 ```text
 $ erboard █
@@ -395,7 +352,7 @@ $ erboard █
 │   analyze     Perform static repository analysis and output JSON         │
 │   evidence    Extract and display structured repository evidence JSON    │
 │   completion  Install or manage terminal autocomplete scripts            │
-│   version     Display the installed ERB version                          │
+│   version     Display the installed ERBoard version                      │
 │   hello       Verify CLI availability and configuration                  │
 └──────────────────────────────────────────────────────────────────────────┘
 (Press <Tab> to insert 'review', or use ↑/↓ arrows to select)
@@ -446,8 +403,7 @@ uv run erboard review [OPTIONS] {repository}
 | **Model** | `--model` | String | *Provider default* | Override the default LLM model name. |
 | **Serve Dashboard** | `--serve`, `--open` / `--no-serve`, `--no-open` | *Flag* | *Interactive terminal* | Serve the HTML dashboard locally via HTTP and open in the default browser. |
 | **Refresh UI** | `--refresh-ui` | *Flag* | `False` | Run LLM review and overwrite dashboard UI templates (`report.html`, `style.css`, `main.js`, `docs.json`) with latest packaged versions. |
-| **Resume Checkpoint**| `--resume` / `--no-resume` | *Flag* | `True` | Resume review from a previous checkpoint if available. |
-| **Fresh Start** | `--fresh` | *Flag* | `False` | Discard existing checkpoint and start a completely fresh review. |
+| **Fresh Start** | `--fresh` | *Flag* | `False` | Discard existing checkpoint and start a fresh review from scratch (resumes automatically by default). |
 | **Fail Fast** | `--fail-fast` | *Flag* | `False` | Abort review immediately if any specialist agent fails. |
 | **Debug** | `--debug` | *Flag* | `False` | Emit diagnostics (provider timing, retry events, Ollama thinking trace) to stderr. |
 | **Skip Confirmation** | `-y`, `--yes`, `--no-confirmation` | *Flag* | `False` | Skip interactive data privacy confirmation prompt before sending code (also honors `ERB_NO_CONFIRMATION=1`). |
@@ -458,7 +414,7 @@ uv run erboard review [OPTIONS] {repository}
 
 ## LLM Providers
 
-ERB includes a configuration-driven provider layer supporting cloud and local inference:
+ERBoard includes a configuration-driven provider layer supporting cloud and local inference:
 
 | Provider | CLI Selection | Default Model | Required API Key | Optional Environment Variables |
 | :--- | :--- | :--- | :--- | :--- |
@@ -467,9 +423,41 @@ ERB includes a configuration-driven provider layer supporting cloud and local in
 | **OpenRouter** | `--openrouter` | `cohere/north-mini-code:free` | `ERB_OPENROUTER_API_KEY` | `ERB_OPENROUTER_MODEL`, `ERB_OPENROUTER_BASE_URL`, `ERB_OPENROUTER_ZDR` |
 | **Ollama** | `--ollama` | `qwen3.5:9b` (local), `gemma4:31b-cloud` (cloud) | *None (Local or signed-in `ollama signin`)* | `ERB_OLLAMA_MODEL`, `ERB_OLLAMA_BASE_URL` |
 
-### Ready-to-Use Provider Command Recipes & Cheatsheet
+### Choosing the Right Model for Reviews
 
-ERB supports direct inline execution one-liners, persistent shell environment configurations, and task-oriented workflow combinations.
+Because ERBoard orchestrates up to **24 specialist agents** that emit strict **structured JSON schemas** across **50k–175k token** repository slices, model architecture matters more than raw benchmark hype. Choose models using these four criteria:
+
+1. **Native Structured JSON Output (`json_schema`):** Prioritize models with native structured-output or schema-guided tool calling. While ERBoard includes `<think>`-tag stripping, JSON auto-repair, and self-healing format retries, models with native schema adherence complete reviews faster with zero retry overhead.
+2. **Reasoning Models & Thinking Budgets:** Reasoning models excel at tracing cross-file security flaws, race conditions, and architectural coupling—provided they leave enough completion budget and time to emit the final JSON payload.
+   - **Moderate / Configurable Reasoning (Best):** Models like `gemini-3.5-flash-lite`, `qwen3.5:9b`, and `gemma4:31b-cloud` deliver strong multi-step code reasoning without stalling.
+   - **Heavy Reasoning Models (Tune Timeout/Effort):** Deep reasoning models (e.g., `deepseek/deepseek-r1`, or `70B+` thinking models) can spend >60s generating reasoning traces on large prompts. Increase `ERB_LLM_TIMEOUT_SECONDS=180` (default is `60s` for cloud APIs) or tune `ERB_OLLAMA_REASONING_EFFORT=low` (or `none` for fast local runs).
+3. **Parameter Scale (`XB`) & Mixture-of-Experts (MoE) Sweet Spots:**
+   - **`1.5B–3B` (Lightweight Local / Smoke Testing):** Fits in `<= 2 GB` VRAM (e.g., `qwen2.5-coder:1.5b` or `3b`). Best for fast CLI smoke tests and small fixtures; may miss subtle cross-module architectural bugs on large repositories.
+   - **`8B–14B` (Recommended Local Daily Driver):** Models like `qwen3.5:9b` (`~6–8 GB` VRAM) provide the best local balance of code comprehension, valid JSON structure, and speed.
+   - **`24B–35B` Dense or `3B–4B` Active MoE (Recommended Sweet Spot):** Models like `gemma4:31b-cloud`, `cohere/north-mini-code:free`, and `recursive/flint:free` combine deep codebase reasoning with fast token throughput.
+   - **`70B+` & Frontier Models (Deepest Audits):** Models like `llama3.3:70b`, `anthropic/claude-3.5-sonnet`, and `gemini-2.5-pro` yield the highest precision for pre-release security audits, complex distributed systems, and `--hiring-signals` evaluations.
+
+4. **Large Context Window (`>= 128k`) & High TPM Quota:** `repository-analyst` routinely sends **50k–80k input tokens** on the first step, and `--hiring-signals` processes up to **175k tokens per chunk**. Choose models with at least a **128k–256k context window** and sufficient Tokens-Per-Minute (TPM) limits.
+
+#### Recommended Models by Use Case
+
+> [!NOTE]
+> Treat these as verified starting points—newer or higher-tier models with native structured JSON output work equally well or better. Models smaller than 8B (local) or with < 128k context may miss cross-file issues.
+
+| Use Case | Recommended Models | Why They Work Well |
+| :--- | :--- | :--- |
+| **Fast Default & CI/CD Gates** | `gemini-3.5-flash-lite` *(Gemini / Vertex)*<br>`gemini-2.5-flash` *(Gemini / Vertex / OpenRouter)* | Native JSON schema support, 1M context window, low latency, and reliable precision for automated `--fail-on` PR gates. |
+| **Deep Architecture & Security Audits** | `gemini-2.5-pro` *(Gemini / Vertex)*<br>`anthropic/claude-3.5-sonnet` *(OpenRouter / ZDR)*<br>`deepseek/deepseek-r1` *(OpenRouter, set timeout `180s`)* | Strong multi-file reasoning for systemic architecture, concurrency, and subtle security vulnerabilities. |
+| **Free Cloud Tier (Public Repos)** | `cohere/north-mini-code:free` *(OpenRouter)*<br>`recursive/flint:free` *(OpenRouter)*<br>`gemini-3.5-flash-lite` *(Google AI Studio Free Tier)* | Built for codebase investigation with `256k` context and native structured outputs; avoid low-TPM free endpoints (`<= 15k TPM`) on large repos. |
+| **100% Offline Local (`--ollama`)** | `qwen3.5:9b` *(8 GB+ VRAM — recommended)*<br>`qwen2.5-coder:1.5b` *(2 GB VRAM — lightweight)* | Zero data leaves your machine; local Ollama enforces grammar-constrained JSON output. |
+| **Large Cloud Model via Ollama** | `gemma4:31b-cloud` *(Ollama Cloud)*<br>`qwen3-coder:480b-cloud` *(Ollama Cloud)* | Runs frontier-scale parameter counts via `ollama signin` without needing dedicated local GPU VRAM. |
+
+> [!TIP]
+> Run `erboard models` to inspect recommended and available models for your configured provider, or press `<Space>` / `<Tab>` after `--model` in your terminal to browse `[RECOMMENDED]` tags directly in shell autocomplete.
+
+### Ready-to-Use Provider Command Recipes
+
+ERBoard supports direct inline execution one-liners, persistent shell environment configurations, and task-oriented workflow combinations.
 
 #### 1. Google Gemini (Google AI Studio)
 - **Default Model**: `gemini-3.5-flash-lite`
@@ -477,7 +465,7 @@ ERB supports direct inline execution one-liners, persistent shell environment co
 
 ```bash
 # Self-contained one-liner with model override:
-ERB_GEMINI_API_KEY="AIza..." erboard review . --model gemini-2.5-pro
+ERB_GEMINI_API_KEY="AIza..." erboard review . --model gemini-3.5-flash-lite
 
 # Shell environment workflow:
 export ERB_GEMINI_API_KEY="your-api-key"
@@ -508,37 +496,13 @@ erboard review . --gemini --vertex-ai --vertex-project "your-gcp-project-id"
 
 > [!IMPORTANT]
 > **Vertex AI Dual Auth Modes are Mutually Exclusive:**
-> - **Mode A (Enterprise ADC / IAM)**: Activated when a GCP project ID is supplied (`--vertex-project`, `ERB_VERTEX_PROJECT`, or `GOOGLE_CLOUD_PROJECT`). In this mode, ERB uses `gcloud auth application-default login` or service account credentials and strictly sets `api_key=None`.
+> - **Mode A (Enterprise ADC / IAM)**: Activated when a GCP project ID is supplied (`--vertex-project`, `ERB_VERTEX_PROJECT`, or `GOOGLE_CLOUD_PROJECT`). In this mode, ERBoard uses `gcloud auth application-default login` or service account credentials and strictly sets `api_key=None`.
 > - **Mode B (Express API Key Mode)**: Activated when `ERB_VERTEX_API_KEY` is provided without a GCP project ID.
 > Supplying both an API key and a project ID simultaneously will raise an SDK configuration conflict.
 
 > [!TIP]
 > - **Terminal Autocomplete**: Press `<Tab>` or `<Space>` on `--vertex-location` to dynamically search and select from all 23 global regions loaded from `~/.erboard/vertex_locations.json`.
 
-##### Configuring Zero Data Retention (ZDR) on Vertex AI
-
-> [!NOTE]
-> Google Cloud rebranded **Vertex AI** to **Gemini Enterprise Agent Platform** (keeping underlying endpoints such as `aiplatform.googleapis.com` and ERB's `--vertex-ai` flag compatible). Terms and product features change over time; the official Google Cloud documentation on [Gemini Enterprise Agent Platform and Zero Data Retention](https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/zero-data-retention) is authoritative. ERB cannot verify or configure these settings on your behalf.
-
-By default, Google Cloud does not use customer data to train foundation models under Google Cloud Customer Data Protection terms. However, achieving complete **Zero Data Retention (ZDR)** is a **project-level configuration** that you must perform in Google Cloud:
-
-1. **Use Mode A (project + ADC), a billed project, and an explicit region**: Express keys (`AQ.`) and free tiers make no ZDR claim. Data residency guarantees apply only when you select an explicit regional location (e.g., `us`, `europe-west1`), rather than `global`.
-2. **Disable in-memory caching**: Gemini caches inputs and outputs in memory for up to ~24 hours by default. Disable this project-wide using Google Cloud's `cacheConfig` API:
-```bash
-PROJECT_ID="your-gcp-project-id"
-curl -X PATCH \
-  -H "Authorization: Bearer $(gcloud auth print-access-token)" \
-  -H "Content-Type: application/json" \
-  "https://us-central1-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/cacheConfig" \
-  -d "{\"name\": \"projects/${PROJECT_ID}/cacheConfig\", \"disableCache\": true}"
-
-# verify
-curl -H "Authorization: Bearer $(gcloud auth print-access-token)" \
-  "https://us-central1-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/cacheConfig"
-```
-3. **Request the abuse-monitoring (prompt logging) exemption**: Google retains prompts temporarily for abuse monitoring by default. Contact your Google Cloud account team or submit an abuse monitoring exemption request. This generally requires an eligible invoiced billing account. Until granted, prompts may be retained for abuse monitoring.
-4. **Avoid features that store data**: Do not enable grounding with Google Search, explicit context caching, Live API session resumption, model tuning/datasets, or Cloud Logging request-response payload logging on your Vertex endpoints. ERB does not enable these features; ensure they remain disabled project-wide.
-5. **Verify and document**: Check and document your project settings (`cacheConfig` output, logging exclusions, explicit region) for compliance auditing. ERB cannot inspect or enforce project-level GCP policies.
 
 #### 3. OpenRouter (`--openrouter`)
 - **Default Model**: `cohere/north-mini-code:free`
@@ -585,12 +549,12 @@ ERB_OLLAMA_BASE_URL="http://192.168.1.100:11434" erboard review . --ollama --mod
 
 #### 5. Production Task & Workflow Recipes
 
-Pair any provider with ERB workflow options for automated CI/CD enforcement, web reporting, or evaluations:
+Pair any provider with ERBoard workflow options for automated CI/CD enforcement, web reporting, or evaluations:
 
 ```bash
 # CI/CD Quality Gate (Fail pipeline with exit code 1 if HIGH or CRITICAL issues exist):
 erboard review . --vertex-ai --vertex-project "$GOOGLE_CLOUD_PROJECT" \
-  --fail-on high --format json -o erb-report.json --no-confirmation
+  --fail-on high --format json -o erboard-report.json --no-confirmation
 
 # Interactive HTML Report Dashboard (Serve locally and automatically open default browser):
 erboard review . --gemini --serve
@@ -608,11 +572,11 @@ erboard review ./candidate-submission --ollama --model "qwen3.5:9b" \
 
 ## Data Privacy & Security for Private Repositories
 
-### How ERB Handles Your Code
+### How ERBoard Handles Your Code
 
-- **Targeted Code Transmission**: During `erboard review`, ERB sends selected file excerpts or chunked repository text (`--hiring-signals`) to your chosen LLM provider.
+- **Targeted Code Transmission**: During `erboard review`, ERBoard sends selected file excerpts or chunked repository text (`--hiring-signals`) to your chosen LLM provider.
 - **Interactive Data Privacy Notice & Confirmation**: When running interactively in a terminal, `erboard review` displays a provider-specific **Data Privacy & Processing Notice** detailing where code will be sent, the provider's retention/training policy (distinguishing local Ollama vs `:cloud` / remote Ollama, Vertex AI / Gemini Enterprise Agent Platform GCP project ADC vs Express keys, Gemini AI Studio tiers, and OpenRouter `:free` vs ZDR routes), and asks for explicit confirmation (`Proceed with sending repository context for review? (yes/no) [n]:`) before making any LLM calls. Pass `-y` / `--yes` / `--no-confirmation` (or set `ERB_NO_CONFIRMATION=1`) to skip this prompt in CI/CD or scripted workflows.
-- **Automatic Secret & Key Exclusion**: Sensitive secret and credential files (`.env`, `.env.*` except safe templates like `.env.example`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`, `*.tfvars`, `.npmrc`, `.pypirc`, `.netrc`, `credentials.json`, `.aws/`, and `.ssh/`) are automatically excluded from scanning and context dumps.
+- **Automatic Secret & Key Exclusion + Local Redaction**: ERBoard respects `.gitignore` and `.erboardignore`, excludes sensitive secret and credential files (`.env`, `.env.*` except safe templates like `.env.example`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.ppk`, `*.kdbx`, `*.tfvars`, `*.tfvars.json`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `id_dsa*`, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.htpasswd`, `.dockercfg`, `auth.json`, `credentials*.json`, `keys*.json`, `secrets.*`, `service-account*.json`, `client_secret*.json`, `firebase-adminsdk*.json`, `.aws/`, `.ssh/`, `.gnupg/`, `secrets/`), and deterministically redacts inline secret literals locally (`<REDACTED_SECRET:...>`) before sending repository context to any LLM provider, writing `context.md`, or serving files via the dashboard API.
 - **Provider-Level Data Retention**: Prompts cannot instruct a cloud LLM provider to delete server-side logs after processing; data retention and training policies are governed strictly by the provider and tier you select.
 
 ### Provider Privacy Comparison & Recommendations for Private Code
@@ -620,7 +584,7 @@ erboard review ./candidate-submission --ollama --model "qwen3.5:9b" \
 | Rank | Provider & Mode | Data Retention & Training Policy | Recommendation for Private Repos |
 | :--- | :--- | :--- | :--- |
 | **1 (Strictest Local)** | **Local Ollama** (`--ollama`, e.g., `qwen3.5:9b`) | **100% Local / Offline.** Zero code or metadata ever leaves your machine. | **Best for strict private, proprietary, or air-gapped repos.** |
-| **1 (Premier Enterprise Cloud)** | **Google Cloud Vertex AI** (`--vertex-ai`) | **Enterprise Customer Data Protection & Optional ZDR.** Under Google Cloud terms, customer prompts and outputs are not used for model training. Zero Data Retention (ZDR) requires explicit project-level configuration (disable caching, abuse monitoring exemption, no payload logging; see [Configuring Zero Data Retention on Vertex AI](#configuring-zero-data-retention-zdr-on-vertex-ai)). Data residency boundaries apply to explicit regional locations (`us`, `europe-west1`, etc.), not `global`. Express keys (`AQ.`) make no ZDR claim. | **Premier choice for enterprise and private repos when configured for ZDR.** |
+| **1 (Premier Enterprise Cloud)** | **Google Cloud Vertex AI** (`--vertex-ai`) | **Enterprise Customer Data Protection & Optional ZDR.** Under Google Cloud terms, customer prompts and outputs are not used for model training. Zero Data Retention (ZDR) requires explicit project-level configuration (disable caching, abuse monitoring exemption, no payload logging; see [Configuring Zero Data Retention on Vertex AI](docs/vertex-ai-zdr.md). Data residency boundaries apply to explicit regional locations (`us`, `europe-west1`, etc.), not `global`. Express keys (`AQ.`) make no ZDR claim. | **Premier choice for enterprise and private repos when configured for ZDR.** |
 | **2** | **Ollama Cloud** (`--ollama --model gemma4:31b-cloud`) | Proxied via local Ollama to Ollama Cloud; per Ollama's policy, code is not stored, logged, or used for model training. | **Recommended** when you want large cloud model capability without training/retention. |
 | **3** | **Google Gemini (Paid / Billing-Enabled Tier)** (`--gemini`) | Prompts/code are **not** used to train Google models under Paid API terms; abuse-monitoring logs are retained temporarily (configurable in Google Cloud/AI Studio). | **Safe for private repos** when using a billing-enabled project API key. |
 | **4** | **OpenRouter (Paid Models with ZDR Enabled)** (`--openrouter --zdr`) | Depends on upstream provider; pass `--zdr` (or set `ERB_OPENROUTER_ZDR=1`) to enforce per-request Zero Data Retention (`provider.zdr: true`) and/or enable ZDR globally in `openrouter.ai/settings/privacy`. `--zdr` automatically rejects `:free` models because free endpoints do not participate in OpenRouter's ZDR catalog. | **Safe for private repos with Paid ZDR endpoints (`--zdr` + paid model).** |
@@ -671,7 +635,7 @@ erboard dashboard . --host 127.0.0.1
 
 ### Multiple Profiles
 
-You can specify `--profile` multiple times to run targeted multi-discipline reviews. ERB computes the deterministic union of the requested agents, ensures prerequisites run first, and executes each agent exactly once:
+You can specify `--profile` multiple times to run targeted multi-discipline reviews. ERBoard computes the deterministic union of the requested agents, ensures prerequisites run first, and executes each agent exactly once:
 
 ```bash
 uv run erboard review . --profile architecture --profile security --profile caching
@@ -692,7 +656,7 @@ uv run erboard review . --skip devops --skip caching
 
 ### Agent Configuration (`agent_config.json`)
 
-The `auto` profile is driven by a configurable JSON file. ERB resolves it using a **4-tier fallback hierarchy**:
+The `auto` profile is driven by a configurable JSON file. ERBoard resolves it using a **4-tier fallback hierarchy**:
 
 1. `--agent-config <path>` — explicit CLI override
 2. `<target-repo>/.erboard/agent_config.json` — per-repository config (commit alongside your code)
@@ -744,7 +708,7 @@ The configuration file structure:
 
 ## Implemented Agents & Execution Intents
 
-ERB is architected around two fundamentally distinct execution intents. Because their goals differ, their underlying repository ingestion, token budgeting, and multi-agent coordination strategies are deliberately designed differently:
+ERBoard is architected around two fundamentally distinct execution intents. Because their goals differ, their underlying repository ingestion, token budgeting, and multi-agent coordination strategies are deliberately designed differently:
 
 ### Why Two Architectures? (Breadth via Narrow Slices vs. Depth via Full-Repo Chunking)
 
@@ -756,7 +720,7 @@ ERB is architected around two fundamentally distinct execution intents. Because 
 2. **Intent 2 — Hiring Signals Assessment (`hiring-signals` = Depth via 100% Full-Repo Chunking across 18 Dimensions)**:
    - **Goal**: Evaluate engineering craft, architectural maturity, documentation credibility, and work-sample completeness across the *entire* codebase.
    - **Strategy**: Evaluating hiring maturity from a 24-file sample produces misleading results—an author might have excellent testing in un-sampled directories or critical edge-case handling in omitted files. Therefore, `hiring-signals` requires **100% full-repository coverage**.
-   - **Why a Consolidated Single Engine?**: If ERB launched 18 separate agents to inspect the full repository dump, the entire codebase would be transmitted **18 separate times**—generating an `18x` token expenditure and severe API rate-limit delays. Instead, `HiringSignalAgent` consolidates all 18 evaluation dimensions, 4 evidence states, and 3 stakeholder lenses into a single, unified execution engine. It walks the entire codebase (`context.md`), partitions it into sequential `<= 175k`-token chunks along file boundaries, and analyzes 100% of the repository at **1x token cost**.
+   - **Why a Consolidated Single Engine?**: If ERBoard launched 18 separate agents to inspect the full repository dump, the entire codebase would be transmitted **18 separate times**—generating an `18x` token expenditure and severe API rate-limit delays. Instead, `HiringSignalAgent` consolidates all 18 evaluation dimensions, 4 evidence states, and 3 stakeholder lenses into a single, unified execution engine. It walks the entire codebase (`context.md`), partitions it into sequential `<= 175k`-token chunks along file boundaries, and analyzes 100% of the repository at **1x token cost**.
 
 ### Execution Intent Comparison
 
@@ -874,12 +838,17 @@ The review policy evaluator evaluates final synthesized findings against the con
 
 ## Progress and Cancellation
 
-During execution, ERB displays live stage-by-stage progress via Rich terminal indicators:
+During execution, ERBoard displays live stage-by-stage progress via Rich terminal indicators:
 - Plan resolution and agent discovery
 - Current agent execution and elapsed timing
 - Specialist review completion
 - Deduplication and synthesis
 - Quality gate policy evaluation
+
+### Checkpoints & Resuming
+
+- **Resume by Default:** If a review is cancelled or interrupted before completion, ERBoard saves checkpoint progress and automatically resumes from where it left off on the next run.
+- **Starting Fresh:** Pass flag `--fresh` to discard any saved checkpoint and run a completely new review from scratch.
 
 ### Graceful Cancellation
 
@@ -893,7 +862,7 @@ If interrupted via `Ctrl+C` (`SIGINT`):
 
 ## JSON Output Schema
 
-When running with `--format json`, ERB outputs machine-readable JSON suitable for CI/CD integration:
+When running with `--format json`, ERBoard outputs machine-readable JSON suitable for CI/CD integration:
 
 ```bash
 uv run erboard review . --format json
@@ -929,7 +898,7 @@ uv run erboard review . --format json
     }
   ],
   "statistics": {
-    "agents_executed": 25,
+    "agents_executed": 24,
     "raw_findings": 42,
     "consolidated_findings": 14,
     "themes": 3,
@@ -950,7 +919,7 @@ uv run erboard review . --format json
 
 ## Interactive HTML Dashboards & Reports
 
-ERB generates rich, self-contained, offline HTML dashboards stored in `~/.erboard/reports/<project-name>/`:
+ERBoard generates rich, self-contained, offline HTML dashboards stored in `~/.erboard/reports/<project-name>/`:
 
 - **Defect Review Dashboard (`report.html`, `style.css`, `main.js`)**: Focuses on triage, root-cause themes, severity prioritization, file grouping, consensus provenance, and delta diff comparison between historical evaluation runs.
 - **Report Manifest (`manifest.json`)**: Automatically indexes all `<project>_report_<ddmmyyyy_hhmmss>.json` files newest-first.
@@ -978,7 +947,7 @@ erboard dashboard --all --refresh-ui
 Running `erboard dashboard . --refresh-ui` (or across all projects with `--all`) rebuilds UI assets directly from packaged templates:
 
 - **Zero Token Cost (< 1s)**: Overwrites `report.html`, `style.css`, `main.js`, and `docs.json` in `< 1` second without invoking any LLM providers or spending tokens.
-- **Post-Upgrade Feature Sync**: Run after upgrading ERB to instantly upgrade existing review and hiring signals reports with the latest dashboard features, triage filters, and styling enhancements.
+- **Post-Upgrade Feature Sync**: Run after upgrading ERBoard to instantly upgrade existing review and hiring signals reports with the latest dashboard features, triage filters, and styling enhancements.
 - **Report Manifest Refresh**: Automatically re-indexes `~/.erboard/reports/<project>/` whenever you manually add, move, or clean up historical report JSON files, updating the dashboard dropdown immediately.
 
 ---
@@ -1015,18 +984,18 @@ erboard review /path/to/my-repo --hiring-signals
    - Deterministically registers `ev-...` evidence IDs for every included file so all code citations resolve cleanly.
 2. **Step 2 — Token Estimation & Safe Chunking**:
    - Estimates token count ($\approx 4\text{ chars/token}$ BPE ratio).
-   - Partitions the repository into chunks of at most **175,000 tokens** along file boundaries, safely under Gemini's 250,000 TPM limit.
+   - Partitions the repository into chunks of at most **175,000 tokens** along file boundaries to stay comfortably within common provider context windows and per-minute token (TPM) quotas (such as 250k TPM free-tier limits).
 3. **Step 3 — Sequential Analysis with Adaptive Rate Pacing (`AdaptiveRatePacer`)**:
    - The single `HiringSignalAgent` (`hiring-signals`) analyzes each chunk sequentially.
    - **Zero-Config Dynamic Pacing**:
-     - **Paid API Keys**: Starts optimistically with **0s artificial delay** back-to-back across all chunks.
-     - **Free Tier Keys**: If rate limits occur or are discovered, dynamically paces requests based on a rolling 60s sliding window and discovered quota limits from Gemini API metadata.
+     - **Paid Tiers & Local Inference**: Starts optimistically with **0s artificial delay**, streaming chunks back-to-back at full speed.
+     - **Free / Rate-Limited Tiers**: If HTTP 429 rate limits occur, dynamically paces requests across a rolling 60s sliding window using provider quota and retry-delay metadata where returned (falling back to a default cooldown window otherwise).
    - Passes previously identified signal summaries forward to subsequent chunks to avoid duplicate findings.
    - Merges findings and summaries across all chunks into a unified dossier.
 
 ### Dedicated Report Artifacts (`~/.erboard/reports/<project-name>/`)
 
-When running `--hiring-signals`, ERB writes dedicated files separate from the defect review files:
+When running `--hiring-signals`, ERBoard writes dedicated files separate from the defect review files:
 
 | Artifact | File Name | Description |
 | :--- | :--- | :--- |
@@ -1086,7 +1055,7 @@ uv run erboard reports <repository-or-project-name> --hiring-signals --refresh-u
 
 ## CI/CD Integration
 
-Use ERB in continuous integration workflows as an automated quality gate:
+Use ERBoard in continuous integration workflows as an automated quality gate:
 
 ### GitHub Actions Example
 
@@ -1109,36 +1078,31 @@ jobs:
         with:
           version: "latest"
 
-      - name: Set up Python
-        run: uv python install 3.13
-
-      - name: Install dependencies
-        run: uv sync
-
       - name: Run Engineering Review Gate
+        # Swap in --vertex-ai, --openrouter --zdr, or a self-hosted --ollama runner as needed
         env:
           ERB_GEMINI_API_KEY: ${{ secrets.ERB_GEMINI_API_KEY }}
         run: |
-          uv run erboard review . \
+          uvx --python 3.13 erboard==0.1.0 review . \
             --profile quality \
             --fail-on high \
             --format json \
             --no-confirmation \
-            -o erb-report.json
+            -o erboard-report.json
 
       - name: Upload Review Artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: engineering-review-report
-          path: erb-report.json
+          path: erboard-report.json
 ```
 
 ---
 
 ## Configuration & Environment Variables
 
-ERB is configured via CLI arguments and environment variables (loaded automatically from `.env` via `python-dotenv`):
+ERBoard is configured via CLI arguments and environment variables (loaded automatically from `.env` via `python-dotenv`):
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |
@@ -1151,8 +1115,12 @@ ERB is configured via CLI arguments and environment variables (loaded automatica
 | `ERB_LLM_TIMEOUT_SECONDS` | Maximum timeout in seconds per provider request. | `60.0` (Gemini, OpenRouter), `300.0` (Ollama) |
 | `ERB_LLM_MAX_RETRIES` | Maximum retry attempts for failed provider requests. | `2` |
 | `ERB_OPENROUTER_API_KEY` | API key for OpenRouter inference. | *None* |
-| `ERB_OPENROUTER_MODEL` | Model override for OpenRouter. | `google/gemini-2.5-flash` |
+| `ERB_OPENROUTER_MODEL` | Model override for OpenRouter. | `cohere/north-mini-code:free` |
 | `ERB_OPENROUTER_BASE_URL` | Base API URL for OpenRouter. | `https://openrouter.ai/api/v1` |
+| `ERB_OPENROUTER_ZDR` | Enforce OpenRouter Zero Data Retention (`provider.zdr: true`) per request (`1`, `true`, `yes`). Rejects `:free` endpoints. | `false` |
+| `ERB_NO_CONFIRMATION` | Skip interactive data privacy confirmation prompt before sending code (`1`, `true`, `yes`). Equivalent to `--no-confirmation`. | `false` |
+| `ERB_HOME` | Base user directory override for configuration and report persistence (resolves to `$ERB_HOME/.erboard`). | `~` (`~/.erboard`) |
+| `ERB_CHROME_BINARY` | Path or executable name of Chromium/Chrome/Edge binary for headless HTML-to-PDF export. | *Auto-detected* |
 | `ERB_OLLAMA_MODEL` | Model override for local Ollama. | `qwen3.5:9b` |
 | `ERB_OLLAMA_BASE_URL` | Base API URL for local Ollama service. | `http://localhost:11434` |
 | `ERB_OLLAMA_REASONING_EFFORT` | Optional reasoning effort for Ollama (e.g., `none`, `low`, `medium`, `high`). | *None* |
@@ -1161,90 +1129,26 @@ Regional Vertex AI endpoints and recommendation metadata are packaged and instal
 
 ---
 
-## Repository Architecture & Application Context
+## Contributing and Developing
 
-### Application context
+To report a bug, propose an idea, or contribute a pull request, read [Contributing to ERBoard](https://github.com/kalandkar/erboard/blob/main/CONTRIBUTING.md) first. For local setup, test suites, and technical internals, see [Developing ERBoard](https://github.com/kalandkar/erboard/blob/main/HACKING.md).
 
-Application context is derived from repository evidence and describes the types of software present in the repository.
-
-A repository may have multiple application types.
-
-The detector is deterministic and does not use an LLM.
-
-#### Supported Application Types:
-- `cli`: Command-line tools and utilities (e.g. entrypoints in `pyproject.toml` `[project.scripts]`, `package.json` `bin`, or CLI interfaces).
-- `service`: Long-running HTTP/network services and APIs (e.g. FastAPI, Express, Spring Boot, HTTP routing and server listen handlers).
-- `worker`: Background task runners and event/queue consumers (e.g. Celery, Kafka consumers, queue loops).
-- `library`: Reusable packages intended for import without application startup (e.g. package manifests without application entrypoints).
-- `frontend`: Browser and client applications (e.g. React, Vue, Svelte, UI components, frontend build scripts).
-- `tooling`: Developer tooling, code generators, linters, analyzers, and evaluation harnesses.
-- `unknown`: Insufficient positive evidence to determine application type.
-
-> `unknown` means insufficient positive evidence, not an inferred application type.
+For deeper design rationale and common questions, see the [FAQs](https://github.com/kalandkar/erboard/blob/main/docs/faqs.md).
 
 ---
 
-## Project Structure
+## Philosophy & Feedback
 
+**Evidence first, humans in the loop.** ERBoard is designed to give you a sharp, structured head start—whether you are auditing a codebase, gating a CI pipeline, or preparing for a candidate interview—while leaving final architectural judgment and triage where it belongs: with you.
 
-```text
-erboard/
-├── src/erb/
-│   ├── agents/               # 25 review agents, registry, runner
-│   │   ├── repository_analyst/
-│   │   ├── architecture/
-│   │   ├── security/
-│   │   ├── code_quality/
-│   │   └── ...
-│   ├── cli.py                # Typer CLI entrypoint and commands
-│   ├── completion.py         # Zero-latency terminal autocomplete (bash, zsh, fish)
-│   ├── context/              # Context assembly for agent execution
-│   ├── core/                 # Findings, priorities, severities, agent contracts
-│   ├── evidence/             # Evidence selector and models
-│   ├── llm/                  # Providers (Gemini, OpenRouter, Ollama) and factories
-│   ├── policy/               # Quality gates, thresholds, and policy evaluation
-│   ├── progress/             # Rich live terminal progress reporting
-│   ├── report/               # Report models, renderers, text and JSON builders
-│   ├── reporting/            # HTML dashboard server, templates, and formatting
-│   ├── repository/           # Static repository analysis and intelligence
-│   ├── review/               # ReviewConfig, ReviewRunner, profiles, AgentConfig, auto-selection
-│   └── synthesis/            # Multi-agent synthesis, deduplication, and themes
-├── tests/                    # automated unit, integration, and E2E tests
-├── docs/                     # Technical documentation and architecture diagrams
-├── pyproject.toml            # Project specification, dependencies, tool configurations
-└── README.md                 # Primary documentation
-```
+Have a thought, a self-audit benchmark, or a workflow idea? Drop by [GitHub Discussions](https://github.com/kalandkar/erboard/discussions).
 
 ---
 
-## Development & Testing
+## License
 
-### Running Tests
+ERBoard is [MIT licensed](https://github.com/kalandkar/erboard/blob/main/LICENSE.txt).
 
-Execute the automated test suite with `pytest`:
-
-```bash
-uv run pytest -q
-```
-
-Run tests with test coverage:
-
-```bash
-uv run pytest --cov=erb
-```
-
-### Code Formatting & Linting
-
-ERB enforces strict code formatting and linting via `ruff`:
-
-```bash
-uv run ruff check .
-uv run ruff format --check .
-```
-
-To automatically format and fix lint issues:
-
-```bash
-uv run ruff format .
-uv run ruff check --fix .
-```
+<p align="center">
+  <em>Happy reviewing!</em>
+</p>

@@ -1,0 +1,183 @@
+# Developing ERBoard
+
+This document describes the technical details behind ERBoard's development. If you'd like to open any pull requests or would like to implement new features into ERBoard, please make sure to read our ["Contributing to ERBoard"](CONTRIBUTING.md) document first.
+
+## Local Development Setup
+
+To start development on ERBoard, clone the Git repository and set up an isolated Python `3.13+` environment using [`uv`](https://docs.astral.sh/uv/):
+
+```shell
+git clone https://github.com/kalandkar/erboard.git
+cd erboard
+uv sync --group dev
+```
+
+> [!NOTE]
+> ERBoard strictly requires **Python 3.13 or newer** (`.python-version` is pinned to `3.13`). If Python 3.13 is not installed on your system, run `uv python install 3.13` before `uv sync --group dev`.
+
+You can run commands inside the project environment via `uv run`, or link your local checkout globally in **editable mode** so changes in `src/erboard/` take effect immediately across your shell:
+
+```shell
+uv tool install --reinstall --editable .
+```
+
+Common development commands:
+
+| Command | Description |
+| :--- | :--- |
+| `uv run erboard version` | Verifies CLI installation and package version consistency |
+| `uv run erboard hello` | Verifies environment and credential configuration status |
+| `uv run erboard review . --debug` | Runs a review with full diagnostic telemetry emitted to `stderr` |
+| `uv run erboard dashboard . --refresh-ui` | Rebuilds dashboard HTML/CSS/JS/JSON assets from templates at zero token cost |
+| `uv run ruff check .` | Runs Ruff static lint checks across `src/` and `tests/` |
+| `uv run ruff format --check .` | Verifies code formatting compliance |
+| `uv run pytest -q -p no:randomly --ignore=tests/integration --ignore=tests/e2e` | Runs the fast deterministic unit and contract test suite |
+
+## Extra Dependencies
+
+### Browser E2E & PDF Export Testing (All Platforms)
+
+Running browser-based dashboard E2E tests and Playwright PDF rendering requires headless Chromium:
+
+```shell
+uv run playwright install --with-deps chromium
+```
+
+### Linux & macOS
+
+- **Git**: Required on `PATH` for repository scanning and `git blame -w` contributor attribution tests.
+- **Shell Autocomplete Testing**: Testing `bash`, `zsh`, or `fish` completion installation in `tests/e2e/test_install_and_completion.py` uses isolated `tmp_path` home directories and requires no global shell modifications.
+
+### Windows
+
+- **PowerShell**: PowerShell 5.1+ or PowerShell 7+ (`pwsh`) is required for `install.ps1` and `uninstall.ps1`.
+- **PSScriptAnalyzer (Optional)**: If installed, `tests/e2e/test_install_ps1.py` runs static analysis on PowerShell installer scripts.
+
+### Local Inference (Optional)
+
+- **[Ollama](https://ollama.ai/)**: Running `http://localhost:11434` (e.g., `ollama pull qwen3.5:9b`) enables manual offline testing without cloud API keys. Automated unit, integration, and E2E tests use `MockLLMProvider` and loopback HTTP servers and do not require Ollama or cloud keys.
+
+## Logging & Debugging
+
+ERBoard separates machine-readable output from diagnostic logs:
+
+- **`stdout` Purity**: Structured outputs (`--format json`, `erboard analyze`, `erboard evidence`) are written exclusively to `stdout`. Never print debug messages or progress banners to `stdout`.
+- **`stderr` Diagnostics (`--debug`)**: Passing `--debug` (e.g., `uv run erboard review . --debug`) emits provider latency, HTTP retry/rate-pacer events (`AdaptiveRatePacer`), checkpoint hydration logs, and Ollama `<think>` reasoning traces to `stderr`.
+- **Checkpoints & State**: Incremental review state is persisted under `~/.erboard/checkpoints/` (or `$ERB_HOME/checkpoints/`). Reviews resume automatically from existing checkpoints by default; pass `--fresh` to discard an existing checkpoint and start over.
+
+## Linting & Formatting
+
+ERBoard enforces formatting and lint rules with [Ruff](https://docs.astral.sh/ruff/) in CI (`.github/workflows/tests.yml`). Run both checks before committing:
+
+```shell
+uv run ruff check .
+uv run ruff format --check .
+```
+
+To auto-format and apply safe lint fixes:
+
+```shell
+uv run ruff format .
+uv run ruff check --fix .
+```
+
+If you modify `install.sh` or `uninstall.sh`, verify POSIX/Bash syntax locally:
+
+```shell
+bash -n install.sh uninstall.sh
+```
+
+## Testing & Verification Tiers
+
+ERBoard uses a **4-layer test architecture** (`tests/`). Standard PRs never require paid LLM API keys—all unit, integration, and browser E2E tests run deterministically offline.
+
+### 1. Unit & Contract Tests (Fast — Seconds)
+
+Tests pure domain logic, Pydantic v2 schemas, static analyzers, agent category contracts, and CLI flags using `MockLLMProvider`:
+
+```shell
+uv run pytest -q -p no:randomly --ignore=tests/integration --ignore=tests/e2e
+```
+
+### 2. Integration & Browser E2E Tests
+
+Exercises real loopback HTTP servers (`127.0.0.1:0`), real `git blame -w` repositories, OS subprocesses (`SIGINT` cancellation and `stdout` purity), installer scripts, and headless Chromium via Playwright:
+
+```shell
+uv run pytest -m "(integration or e2e) and not live_llm" -n auto
+```
+
+> [!IMPORTANT]
+> **Test Isolation Rule:** Integration and E2E tests must never read or mutate a developer's real `~/.erboard` directory. Always sandbox `HOME` and `ERB_HOME` using pytest's `tmp_path` fixture and bind test HTTP servers to ephemeral port `0` (`127.0.0.1:0`).
+
+### 3. Live LLM Contract Evaluation (Maintainer CI)
+
+Validates planted-defect recall and schema compliance against live model endpoints:
+
+```shell
+uv run pytest tests/e2e/test_live_eval.py -m live_llm --verbose
+```
+
+## Component-Specific Development Guides
+
+### Modifying Specialist Agents (`src/erboard/agents/`)
+
+ERBoard's ecosystem—including `--profile auto` archetype mapping (`agent_config.json`), topological scheduling, cross-agent synthesis, and dashboard discipline scorecards—is built around a **curated, fixed set of 25 agents**.
+
+- **New Agents (Maintainer-Only):** External Pull Requests adding new specialist agents are **not accepted**. Propose new discipline ideas in **GitHub Discussions (`Feature Requests, Ideas`)**.
+- **Improving Existing Agents:** Each specialist lives in `src/erboard/agents/<agent_name>/` with `agent.py`, `prompt.py`, and `__init__.py`.
+  - Prompts must remain **technology-neutral** (do not hardcode Python-only or AWS-only assumptions into general engineering disciplines), require concrete `ev-...` line citations, and respect boundaries with adjacent agents.
+  - Changes must pass all contract tests in `tests/agents/` verifying `AgentRegistry` registration, `EvidencePolicy` limits (`max_files`, `source_roles`), `FindingValidator` category isolation, and provider independence (no direct SDK imports inside agent modules).
+
+### Static Repository Intelligence (`src/erboard/repository/`)
+
+- Application context detection (`application_context.py`) is **100% deterministic** (no LLM calls).
+- New framework, language, or lockfile detectors must require positive structural evidence (e.g., actual worker/frontend structure rather than an unused dependency in a manifest) and include both positive and negative fixture tests in `tests/repository/`.
+
+### HTML Dashboards & `docs.json` (`src/erboard/reporting/`)
+
+- Dashboard templates (`report.html`, `hiring-signals-report.html`, `style.css`, `portfolio.css`, `main.js`, `portfolio.js`) must remain **100% offline** with zero external CDN links or remote scripts.
+- If you add or rename any `data-doc-key="..."` info modal trigger (`ⓘ`) in `report.html` or `hiring-signals-report.html`, you **must** add the matching entry in `src/erboard/reporting/templates/docs.json` (`test_all_doc_keys_in_html_dashboards_match_docs_json` enforces this).
+- Verify UI changes in **Dark Mode**, **Light Mode**, and **Print / Export as PDF (`@media print`)**.
+- Preview template changes on an existing project report without running an LLM review (`0` tokens):
+  ```shell
+  uv run erboard dashboard . --refresh-ui
+  ```
+
+### Installer & Shell Autocomplete Scripts
+
+- Changes to `install.sh`, `uninstall.sh`, or `src/erboard/completion.py` (`bash`, `zsh`, `fish`) must pass `tests/e2e/test_install_and_completion.py`.
+- Changes to `install.ps1` or `uninstall.ps1` must pass `tests/e2e/test_install_ps1.py`.
+
+
+## Project Structure
+
+
+```text
+erboard/
+├── src/erboard/
+│   ├── agents/               # 25 review agents, registry, runner
+│   │   ├── repository_analyst/
+│   │   ├── architecture/
+│   │   ├── security/
+│   │   ├── code_quality/
+│   │   └── ...
+│   ├── cli.py                # Typer CLI entrypoint and commands
+│   ├── completion.py         # Zero-latency terminal autocomplete (bash, zsh, fish)
+│   ├── context/              # Context assembly for agent execution
+│   ├── core/                 # Findings, priorities, severities, agent contracts
+│   ├── evidence/             # Evidence selector and models
+│   ├── llm/                  # Providers (Gemini, OpenRouter, Ollama) and factories
+│   ├── policy/               # Quality gates, thresholds, and policy evaluation
+│   ├── progress/             # Rich live terminal progress reporting
+│   ├── report/               # Report models, renderers, text and JSON builders
+│   ├── reporting/            # HTML dashboard server, templates, and formatting
+│   ├── repository/           # Static repository analysis and intelligence
+│   ├── review/               # ReviewConfig, ReviewRunner, profiles, AgentConfig, auto-selection
+│   └── synthesis/            # Multi-agent synthesis, deduplication, and themes
+├── tests/                    # automated unit, integration, and E2E tests
+├── docs/                     # Technical documentation and architecture diagrams
+├── pyproject.toml            # Project specification, dependencies, tool configurations
+└── README.md                 # Primary documentation
+```
+
