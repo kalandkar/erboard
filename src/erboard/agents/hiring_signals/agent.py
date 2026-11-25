@@ -444,8 +444,18 @@ class HiringSignalAgent(Agent):
                     total_files=dump.total_files,
                     total_tokens=dump.total_tokens,
                     total_chunks=len(dump.chunks),
+                    total_redactions=dump.total_redactions,
+                    redacted_files_count=dump.redacted_files_count,
                 )
             )
+        elif dump.total_redactions > 0:
+            sys.stderr.write(
+                f"Secret scrubber redacted {dump.total_redactions} inline secret(s) "
+                f"across {dump.redacted_files_count} file(s) before transmission\n"
+            )
+            sys.stderr.flush()
+
+        if progress is not None:
             progress.on_event(
                 ReviewPlanResolved(
                     total_agents=1,

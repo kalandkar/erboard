@@ -452,11 +452,28 @@ def test_secret_exclusion_canary_strings_never_leak(
         "credentials.json": "CANARY_GOOGLE_CREDENTIALS_004",
         "cert.pem": "CANARY_CERT_PEM_005",
         ".aws/credentials": "CANARY_AWS_CREDENTIALS_006",
+        "keys.json": "CANARY_KEYS_JSON_007",
+        "secrets.yml": "CANARY_SECRETS_YML_008",
     }
     for rel_path, canary in canaries.items():
         file_path = repo / rel_path
         file_path.parent.mkdir(parents=True, exist_ok=True)
         file_path.write_text(f"SECRET={canary}\n")
+
+    # Inline secret canaries inside tracked source/config files (must be redacted)
+    inline_canaries = [
+        "AIzaSyCanaryInlineSecretKeyForTest1234567890",
+        "AQ.Ab8RN6CanaryVertexInlineSecret9876543210",
+    ]
+    (repo / "src" / "leaked_client.py").write_text(
+        f'def get_key():\n    return "{inline_canaries[0]}"\n',
+        encoding="utf-8",
+    )
+    (repo / "config.json").write_text(
+        f'{{"ERB_GEMINI_API_KEY": "{inline_canaries[1]}"}}\n',
+        encoding="utf-8",
+    )
+    all_canaries = list(canaries.values()) + inline_canaries
 
     # Safe template should be scanned
     (repo / ".env.example").write_text("API_KEY=public_sample_key\n")
@@ -476,13 +493,16 @@ def test_secret_exclusion_canary_strings_never_leak(
     assert res.exit_code == 0
 
     # 1. Assert no secret canary appears in any wire request
+    all_req_text = ""
     for req in fake_llm.recorded_requests:
         req_text = json.dumps(req.json_body) + req.user_prompt
-        for canary in canaries.values():
+        all_req_text += req_text
+        for canary in all_canaries:
             assert canary not in req_text
+    assert "<REDACTED_SECRET:google_api_key>" in all_req_text
 
     # 2. Assert no secret canary in stdout/stderr
-    for canary in canaries.values():
+    for canary in all_canaries:
         assert canary not in res.stdout
         assert canary not in res.stderr
 
@@ -490,8 +510,27 @@ def test_secret_exclusion_canary_strings_never_leak(
     for report_file in erb_home.rglob("*"):
         if report_file.is_file():
             content = report_file.read_text(encoding="utf-8", errors="ignore")
-            for canary in canaries.values():
+            for canary in all_canaries:
                 assert canary not in content
+
+    # 4. Also verify --hiring-signals redacts inline secrets from context.md and wire requests
+    fake_llm.recorded_requests.clear()
+    hs_res = cli_runner.invoke(
+        app,
+        ["--ollama", "review", str(repo), "--hiring-signals", "-y", "--no-serve"],
+    )
+    assert hs_res.exit_code == 0
+    hs_req_text = "".join(
+        json.dumps(req.json_body) + req.user_prompt for req in fake_llm.recorded_requests
+    )
+    for canary in all_canaries:
+        assert canary not in hs_req_text
+    assert "<REDACTED_SECRET:google_api_key>" in hs_req_text
+    assert "<REDACTED_SECRET:google_vertex_key>" in hs_req_text
+    context_md = (repo / "context.md").read_text(encoding="utf-8")
+    for canary in all_canaries:
+        assert canary not in context_md
+    assert "<REDACTED_SECRET:google_vertex_key>" in context_md
 
 
 # ---------------------------------------------------------------------------

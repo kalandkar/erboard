@@ -47,6 +47,8 @@ class ContextDumpGenerated:
     total_files: int
     total_tokens: int
     total_chunks: int
+    total_redactions: int = 0
+    redacted_files_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -298,6 +300,11 @@ class CLIProgressReporter:
                 f"[dim]({event.total_files} files, {token_str} est. tokens, "
                 f"{event.total_chunks} chunks)[/dim]"
             )
+            if event.total_redactions > 0:
+                self.console.print(
+                    f"  [dim]Secret scrubber redacted {event.total_redactions} inline secret(s) "
+                    f"across {event.redacted_files_count} file(s) before transmission[/dim]"
+                )
 
         elif isinstance(event, ReviewPlanResolved):
             self.console.print()

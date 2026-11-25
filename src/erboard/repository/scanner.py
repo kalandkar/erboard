@@ -1,5 +1,15 @@
 import fnmatch
+import re
 from pathlib import Path
+
+from erboard.repository.ignore import IgnoreMatcher
+
+SECRET_DIRECTORIES = {
+    ".aws",
+    ".ssh",
+    ".gnupg",
+    "secrets",
+}
 
 DEFAULT_IGNORED_DIRECTORIES = {
     ".git",
@@ -17,6 +27,8 @@ DEFAULT_IGNORED_DIRECTORIES = {
     ".vscode",
     ".aws",
     ".ssh",
+    ".gnupg",
+    "secrets",
 }
 
 DEFAULT_IGNORED_PATH_PATTERNS = {
@@ -28,7 +40,12 @@ SAFE_ENV_TEMPLATES = {
     ".env.example",
     ".env.sample",
     ".env.template",
+    ".env.dist",
 }
+
+_SAFE_TEMPLATE_SUFFIX_RE = re.compile(
+    r"\.(?:example|sample|template)\.(?:json|ya?ml|toml|ini|env)$"
+)
 
 SECRET_EXTENSIONS = {
     ".pem",
@@ -38,6 +55,9 @@ SECRET_EXTENSIONS = {
     ".jks",
     ".keystore",
     ".tfvars",
+    ".tfvars.json",
+    ".ppk",
+    ".kdbx",
 }
 
 SECRET_FILE_PATTERNS = (
@@ -47,10 +67,33 @@ SECRET_FILE_PATTERNS = (
     "id_rsa.*",
     "id_ed25519",
     "id_ed25519.*",
+    "id_ecdsa",
+    "id_ecdsa.*",
+    "id_dsa",
+    "id_dsa.*",
     ".npmrc",
     ".pypirc",
     ".netrc",
+    ".pgpass",
+    ".htpasswd",
+    ".dockercfg",
+    "auth.json",
     "credentials.json",
+    "credentials.*.json",
+    "*credentials*.json",
+    "keys.json",
+    "keys *.json",
+    "keys_*.json",
+    "keys-*.json",
+    "secrets.json",
+    "secrets.yaml",
+    "secrets.yml",
+    "secrets.toml",
+    "secrets.ini",
+    "service-account*.json",
+    "service_account*.json",
+    "client_secret*.json",
+    "firebase-adminsdk*.json",
 )
 
 
@@ -58,6 +101,8 @@ def is_secret_or_credential_file(name: str) -> bool:
     """Determine whether a file is a sensitive secret, credential, or key file."""
     name_lower = name.lower()
     if name_lower in SAFE_ENV_TEMPLATES:
+        return False
+    if _SAFE_TEMPLATE_SUFFIX_RE.search(name_lower):
         return False
     if name_lower == ".env" or name_lower.startswith(".env."):
         return True
@@ -74,6 +119,7 @@ class RepositoryScanner:
         ignored_directories: set[str] | None = None,
         ignored_path_patterns: set[str] | None = None,
         exclude_secrets: bool = True,
+        respect_gitignore: bool = True,
     ) -> None:
         self.repository_path = repository_path.resolve()
         if ignored_directories is None:
@@ -87,6 +133,7 @@ class RepositoryScanner:
             self.ignored_path_patterns = ignored_path_patterns
 
         self.exclude_secrets = exclude_secrets
+        self.respect_gitignore = respect_gitignore
 
     @staticmethod
     def _matches_path_pattern(path_posix: str, pattern: str) -> bool:
@@ -103,7 +150,7 @@ class RepositoryScanner:
         if not self.repository_path.is_dir():
             raise NotADirectoryError(self.repository_path)
 
-        files: list[Path] = []
+        candidates: list[tuple[Path, str]] = []
 
         for path in self.repository_path.rglob("*"):
             if not path.is_file():
@@ -121,11 +168,24 @@ class RepositoryScanner:
             ):
                 continue
 
-            if self.exclude_secrets and is_secret_or_credential_file(path.name):
+            if self.exclude_secrets and (
+                is_secret_or_credential_file(path.name)
+                or any(part.lower() in SECRET_DIRECTORIES for part in relative_path.parts[:-1])
+            ):
                 continue
 
-            files.append(path)
+            candidates.append((path, relative_posix))
 
+        if not candidates:
+            return []
+
+        matcher = IgnoreMatcher(
+            self.repository_path,
+            respect_gitignore=self.respect_gitignore,
+        )
+        ignored_rel_paths = matcher.filter_ignored([rel for _, rel in candidates])
+
+        files = [path for path, rel in candidates if rel not in ignored_rel_paths]
         return sorted(files)
 
     def relative_files(self) -> list[str]:

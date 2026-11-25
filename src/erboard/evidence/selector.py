@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from erboard.evidence.excerpts import (
-    extract_relevant_excerpt,
+    extract_relevant_excerpt_with_redaction,
 )
 from erboard.evidence.models import (
     EvidenceContext,
@@ -15,6 +15,7 @@ from erboard.evidence.source_roles import (
     classify_source_file,
 )
 from erboard.repository.intelligence import RepositoryIntelligence
+from erboard.repository.secret_redactor import redact_secrets
 
 
 class EvidenceSelector:
@@ -39,6 +40,7 @@ class EvidenceSelector:
         max_file_size: int | None = None,
     ) -> None:
         self.repository_path = repository_path.resolve()
+        self.redacted_files: dict[str, int] = {}
 
         self.policy = policy or EvidencePolicy()
 
@@ -63,6 +65,7 @@ class EvidenceSelector:
         items: list[EvidenceItem] = []
         warnings: list[str] = []
         selected_paths: set[str] = set()
+        self.redacted_files = {}
 
         prioritized_files = self._prioritize_files(
             intelligence,
@@ -255,19 +258,25 @@ class EvidenceSelector:
                     line_start,
                     line_end,
                     is_excerpt,
-                ) = extract_relevant_excerpt(
+                    redaction,
+                ) = extract_relevant_excerpt_with_redaction(
                     path,
                     max_lines=self.policy.max_source_lines,
                     context_lines=self.policy.source_context_lines,
                 )
             else:
-                content = path.read_text(
+                raw_content = path.read_text(
                     encoding="utf-8",
                 )
+                redaction = redact_secrets(raw_content)
+                content = redaction.text
 
                 line_start = 1
                 line_end = len(content.splitlines())
                 is_excerpt = False
+
+            if redaction.redaction_count > 0:
+                self.redacted_files[filename] = redaction.redaction_count
 
         except (OSError, UnicodeDecodeError):
             return None

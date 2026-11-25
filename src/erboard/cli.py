@@ -363,9 +363,11 @@ def _build_privacy_notice(
 
     scope_text = _format_privacy_scope(review_scope_label)
     secret_line = (
-        "[bold]Secret Exclusion:[/bold] Sensitive credential files (.env, .env.* except "
-        ".env.example, *.pem, *.key, *.p12, id_rsa*, credentials.json, .aws/, .ssh/) "
-        "are automatically excluded locally."
+        "[bold]Secret Exclusion:[/bold] Respects .gitignore/.erboardignore, excludes "
+        "sensitive credential files (.env, .env.* except templates, *.pem, *.key, "
+        "*.p12, *.ppk, *.kdbx, id_rsa*, id_ed25519*, credentials*.json, keys*.json, "
+        "secrets.*, service-account*.json, .aws/, .ssh/, .gnupg/), and locally redacts "
+        "inline secret literals (<REDACTED_SECRET:...>) before LLM transmission."
     )
     tip_line = (
         "[dim]Tip: Pass -y / --yes / --no-confirmation (or ERB_NO_CONFIRMATION=1) "
@@ -1357,11 +1359,20 @@ def evidence(
         repository,
     ).analyze()
 
-    context = EvidenceSelector(
+    selector = EvidenceSelector(
         repository,
-    ).select(
+    )
+    context = selector.select(
         intelligence,
     )
+
+    if selector.redacted_files:
+        total_redactions = sum(selector.redacted_files.values())
+        sys.stderr.write(
+            f"Secret scrubber redacted {total_redactions} inline secret(s) "
+            f"across {len(selector.redacted_files)} file(s) before transmission\n"
+        )
+        sys.stderr.flush()
 
     json_str = context.model_dump_json(
         indent=2,

@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field
 
 from erboard.evidence.models import EvidenceItem, EvidenceType
 from erboard.evidence.provenance import build_evidence_id
+from erboard.repository.ignore import IgnoreMatcher
 from erboard.repository.scanner import is_secret_or_credential_file
+from erboard.repository.secret_redactor import redact_secrets
 
 SKIP_DIRS = {
     ".git",
@@ -56,6 +58,7 @@ SKIP_DIRS = {
     ".gemini",
     ".aws",
     ".ssh",
+    ".gnupg",
 }
 
 SKIP_FILES = {
@@ -218,6 +221,8 @@ class RepoContextDump(BaseModel):
     total_files: int = 0
     total_tokens: int = 0
     total_lines: int = 0
+    redacted_files_count: int = 0
+    total_redactions: int = 0
     full_text: str = ""
     evidence_items: list[EvidenceItem] = Field(default_factory=list)
     evidence_map: dict[str, str] = Field(default_factory=dict)
@@ -353,7 +358,10 @@ def generate_repo_context_dump(
     all_paths = sorted(root.rglob("*"))
     full_text_parts: list[str] = []
     total_lines = 0
+    redacted_files_count = 0
+    total_redactions = 0
 
+    candidates: list[tuple[Path, Path, str, int]] = []
     for path in all_paths:
         if not path.is_file():
             continue
@@ -385,8 +393,23 @@ def generate_repo_context_dump(
         if not is_probably_text_file(path):
             continue
 
+        candidates.append((path, rel_path, rel_str, byte_size))
+
+    matcher = IgnoreMatcher(root, respect_gitignore=True)
+    ignored_rel_paths = matcher.filter_ignored([rel_str for _, _, rel_str, _ in candidates])
+
+    for path, rel_path, rel_str, byte_size in candidates:
+        if rel_str in ignored_rel_paths:
+            continue
+
         try:
-            content = path.read_text(encoding="utf-8", errors="ignore")
+            raw_content = path.read_text(encoding="utf-8", errors="ignore")
+            redaction = redact_secrets(raw_content)
+            content = redaction.text
+            if redaction.redaction_count > 0:
+                redacted_files_count += 1
+                total_redactions += redaction.redaction_count
+
             lines = content.splitlines(keepends=True)
             line_count = len(lines)
             total_lines += line_count
@@ -532,6 +555,8 @@ def generate_repo_context_dump(
         total_files=len(file_blocks),
         total_tokens=total_tokens,
         total_lines=total_lines,
+        redacted_files_count=redacted_files_count,
+        total_redactions=total_redactions,
         full_text=full_text,
         evidence_items=evidence_items,
         evidence_map=evidence_map,

@@ -222,3 +222,43 @@ def test_scanner_excludes_secrets_and_preserves_templates(tmp_path: Path) -> Non
     assert "terraform.tfvars" not in files
     assert not any(f.startswith(".aws/") for f in files)
     assert not any(f.startswith(".ssh/") for f in files)
+
+
+def test_scanner_excludes_expanded_secret_files_and_gitignore(tmp_path: Path) -> None:
+    (tmp_path / ".gitignore").write_text("config.json\n", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.py").write_text("print('ok')\n", encoding="utf-8")
+
+    # Templates must stay included
+    (tmp_path / "keys.example.json").write_text('{"api_key": "REPLACE_WITH_KEY"}\n')
+    (tmp_path / "secrets.sample.yaml").write_text("password: example_value\n")
+
+    # Expanded secret files + gitignored config.json must be excluded
+    for blocked in (
+        "keys.json",
+        "keys (Copy).json",
+        "secrets.yml",
+        "service-account-prod.json",
+        "auth.json",
+        ".pgpass",
+        "vault.kdbx",
+        "config.json",
+    ):
+        (tmp_path / blocked).write_text('{"secret": "sensitive"}\n', encoding="utf-8")
+
+    files = RepositoryScanner(tmp_path).relative_files()
+
+    assert "src/main.py" in files
+    assert "keys.example.json" in files
+    assert "secrets.sample.yaml" in files
+    for blocked in (
+        "keys.json",
+        "keys (Copy).json",
+        "secrets.yml",
+        "service-account-prod.json",
+        "auth.json",
+        ".pgpass",
+        "vault.kdbx",
+        "config.json",
+    ):
+        assert blocked not in files

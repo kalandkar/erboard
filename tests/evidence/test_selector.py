@@ -264,3 +264,34 @@ def test_selector_assigns_stable_evidence_ids(tmp_path: Path) -> None:
 
     assert first.items[0].evidence_id == second.items[0].evidence_id
     assert first.items[0].evidence_id.startswith("ev-")
+
+
+def test_evidence_selector_redacts_inline_secrets_and_preserves_lines(tmp_path: Path) -> None:
+    (tmp_path / "src").mkdir()
+    lines = [
+        "def connect():",
+        '    api_key = "AIzaSyD-9xYzAbCdEfGhIjKlMnOpQrStUvWxYz12345"',
+        '    db_url = "postgres://user:RealP@ss123@host/db"',
+        "    return api_key, db_url",
+    ]
+    (tmp_path / "src" / "app.py").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (tmp_path / "settings.yml").write_text('db_password: "ProdPassword!99"\n', encoding="utf-8")
+
+    intelligence = RepositoryAnalyzer(tmp_path).analyze()
+    selector = EvidenceSelector(tmp_path)
+    context = selector.select(intelligence)
+
+    py_item = next(item for item in context.items if item.path == "src/app.py")
+    yml_item = next(item for item in context.items if item.path == "settings.yml")
+
+    assert "AIzaSyD" not in (py_item.content or "")
+    assert "RealP@ss123" not in (py_item.content or "")
+    assert "<REDACTED_SECRET:google_api_key>" in (py_item.content or "")
+    assert "<REDACTED_SECRET:uri_password>" in (py_item.content or "")
+    assert py_item.line_start == 1
+    assert py_item.line_end == 4
+
+    assert "ProdPassword!99" not in (yml_item.content or "")
+    assert "<REDACTED_SECRET:password>" in (yml_item.content or "")
+    assert selector.redacted_files["src/app.py"] == 2
+    assert selector.redacted_files["settings.yml"] == 1

@@ -351,3 +351,43 @@ def test_api_export_pdf_success_and_fallback(
         {"filename": "missing_html.pdf"},
     )
     assert status_missing == 400
+
+
+def test_api_file_content_blocks_secret_and_ignored_files_and_redacts_inline(
+    tmp_path: Path,
+) -> None:
+    """Verify /api/file-content blocks expanded secret/ignored files and redacts inline secrets."""
+    from erboard.reporting.server import run_dashboard_server
+
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+
+    (repo_dir / ".gitignore").write_text("ignored_local.txt\n", encoding="utf-8")
+    (repo_dir / "ignored_local.txt").write_text("secret_ignored\n", encoding="utf-8")
+    (repo_dir / "keys.json").write_text('{"api_key": "secret"}\n', encoding="utf-8")
+    (repo_dir / "secrets.yml").write_text("token: secret\n", encoding="utf-8")
+    (repo_dir / "config.json").write_text(
+        '{"ERB_GEMINI_API_KEY": "AQ.Ab8RN6Lxa2FNlalC1gl07rPYp8uce7BXj3nE243_OIibtLZ-6g"}\n',
+        encoding="utf-8",
+    )
+
+    server, port = run_dashboard_server(
+        project_dir, port=0, open_browser=False, block=False, repo_path=repo_dir
+    )
+    base_url = f"http://127.0.0.1:{port}"
+
+    try:
+        for blocked in ("keys.json", "secrets.yml", "ignored_local.txt"):
+            status, _, _ = _http_get(f"{base_url}/api/file-content?path={blocked}")
+            assert status == 403, f"Expected 403 for {blocked}, got {status}"
+
+        status, _, body = _http_get(f"{base_url}/api/file-content?path=config.json")
+        assert status == 200
+        data = json.loads(body.decode("utf-8"))
+        assert "AQ.Ab8RN6" not in data["content"]
+        assert "<REDACTED_SECRET:google_vertex_key>" in data["content"]
+    finally:
+        server.shutdown()
+        server.server_close()

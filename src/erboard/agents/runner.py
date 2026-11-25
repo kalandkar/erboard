@@ -841,6 +841,20 @@ class AgentRunner:
             if self.progress is not None:
                 self.progress.on_event(SpecialistReviewCompleted(duration=specialist_duration))
 
+            raw_redacted = state.metadata.get("_redacted_files")
+            if isinstance(raw_redacted, dict) and raw_redacted:
+                total_redactions = sum(int(v) for v in raw_redacted.values())
+                if total_redactions > 0:
+                    redacted_msg = (
+                        f"Secret scrubber redacted {total_redactions} inline secret(s) "
+                        f"across {len(raw_redacted)} file(s) before transmission"
+                    )
+                    if self.progress is not None and hasattr(self.progress, "console"):
+                        self.progress.console.print(f"[dim]{redacted_msg}[/dim]")
+                    else:
+                        sys.stderr.write(f"{redacted_msg}\n")
+                        sys.stderr.flush()
+
             if active_checkpoint is not None:
                 save_checkpoint(active_checkpoint, base_dir=checkpoint_dir)
 

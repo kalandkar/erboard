@@ -97,6 +97,11 @@ For every finding, provide:
 Only report actionable findings supported by repository evidence.
 
 Prefer fewer high-confidence findings over many speculative findings.
+
+SECRET REDACTION NOTE: ERBoard automatically replaces detected hardcoded secret literals locally
+with <REDACTED_SECRET:<type>> before sending code to the LLM. Treat <REDACTED_SECRET:...> in
+production source or config files (outside obvious unit tests/examples) as confirmed evidence of
+a hardcoded credential vulnerability — do NOT dismiss it as a safe placeholder.
 """.strip()
 
 SYSTEM_PROMPT = SECURITY_REVIEW_PROMPT

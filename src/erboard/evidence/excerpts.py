@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from erboard.repository.secret_redactor import RedactionResult, redact_secrets
+
 DEFAULT_MAX_LINES = 120
 DEFAULT_CONTEXT_LINES = 8
 
@@ -10,29 +12,44 @@ def extract_relevant_excerpt(
     max_lines: int = DEFAULT_MAX_LINES,
     context_lines: int = DEFAULT_CONTEXT_LINES,
 ) -> tuple[str, int, int, bool]:
-    """Extract a deterministic representative excerpt from a text file."""
+    """Extract a deterministic representative excerpt from a text file (with secret redaction)."""
+    excerpt, start, end, is_excerpt, _ = extract_relevant_excerpt_with_redaction(
+        path,
+        max_lines=max_lines,
+        context_lines=context_lines,
+    )
+    return excerpt, start, end, is_excerpt
 
-    content = path.read_text(
+
+def extract_relevant_excerpt_with_redaction(
+    path: Path,
+    *,
+    max_lines: int = DEFAULT_MAX_LINES,
+    context_lines: int = DEFAULT_CONTEXT_LINES,
+) -> tuple[str, int, int, bool, RedactionResult]:
+    """Extract a deterministic representative excerpt after redacting inline secrets."""
+    raw_content = path.read_text(
         encoding="utf-8",
     )
-
-    lines = content.splitlines()
+    redaction = redact_secrets(raw_content)
+    lines = redaction.text.splitlines()
 
     if not lines:
-        return "", 1, 1, False
+        return "", 1, 1, False, redaction
 
     if len(lines) <= max_lines:
-        return "\n".join(lines), 1, len(lines), False
+        return "\n".join(lines), 1, len(lines), False, redaction
 
     relevant_lines = _find_relevant_lines(
         lines,
     )
 
     if not relevant_lines:
-        return _head_excerpt(
+        excerpt, start, end, is_excerpt = _head_excerpt(
             lines,
             max_lines,
         )
+        return excerpt, start, end, is_excerpt, redaction
 
     start, end = _build_excerpt_range(
         relevant_lines,
@@ -43,7 +60,7 @@ def extract_relevant_excerpt(
 
     excerpt = "\n".join(lines[start - 1 : end])
 
-    return excerpt, start, end, True
+    return excerpt, start, end, True, redaction
 
 
 def _find_relevant_lines(

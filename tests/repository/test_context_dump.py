@@ -250,3 +250,48 @@ def test_generate_repo_context_dump_excludes_secrets_and_preserves_templates(tmp
     assert "credentials.json" not in file_paths
     assert not any(f.startswith(".aws/") for f in file_paths)
     assert not any(f.startswith(".ssh/") for f in file_paths)
+
+
+def test_generate_repo_context_dump_excludes_expanded_secrets_and_redacts_tracked_config(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / ".gitignore").write_text("ignored_config.json\n", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text(
+        'API_KEY = "AIzaSyD-9xYzAbCdEfGhIjKlMnOpQrStUvWxYz12345"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "config.json").write_text(
+        '{"ERB_GEMINI_API_KEY": "AQ.Ab8RN6Lxa2FNlalC1gl07rPYp8uce7BXj3nE243_OIibtLZ-6g"}\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "ignored_config.json").write_text(
+        '{"secret": "SHOULD_NOT_BE_READ"}\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "keys.json").write_text('{"k": "secret"}\n', encoding="utf-8")
+    (tmp_path / "keys (Copy).json").write_text('{"k": "secret"}\n', encoding="utf-8")
+    (tmp_path / "secrets.yml").write_text("token: secret\n", encoding="utf-8")
+    (tmp_path / "service-account-prod.json").write_text('{"k": "secret"}\n', encoding="utf-8")
+    (tmp_path / ".env.example").write_text("ERB_GEMINI_API_KEY=\n", encoding="utf-8")
+
+    dump = generate_repo_context_dump(tmp_path, output_filename="context.md")
+    file_paths = [b.relative_path for b in dump.file_blocks]
+
+    assert "src/app.py" in file_paths
+    assert "config.json" in file_paths
+    assert ".env.example" in file_paths
+
+    assert "ignored_config.json" not in file_paths
+    assert "keys.json" not in file_paths
+    assert "keys (Copy).json" not in file_paths
+    assert "secrets.yml" not in file_paths
+    assert "service-account-prod.json" not in file_paths
+
+    assert dump.redacted_files_count == 2
+    assert dump.total_redactions == 2
+    assert "AIzaSyD" not in dump.full_text
+    assert "AQ.Ab8RN6" not in dump.full_text
+    assert "SHOULD_NOT_BE_READ" not in dump.full_text
+    assert "<REDACTED_SECRET:google_api_key>" in dump.full_text
+    assert "<REDACTED_SECRET:google_vertex_key>" in dump.full_text

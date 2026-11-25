@@ -133,16 +133,27 @@ class ReviewContextBuilder:
             else:
                 resolved_app_context = None
 
-        evidence_context = EvidenceSelector(
+        selector = EvidenceSelector(
             Path(resolved_repo_path),
             policy=agent.evidence_policy,
-        ).select(
+        )
+        evidence_context = selector.select(
             resolved_intelligence,
         )
 
         prior_results = {}
 
         if resolved_review_state is not None:
+            if selector.redacted_files:
+                raw_redacted = resolved_review_state.metadata.get("_redacted_files")
+                redacted_map: dict[str, int] = (
+                    dict(raw_redacted) if isinstance(raw_redacted, dict) else {}
+                )
+                for file_path, count in selector.redacted_files.items():
+                    if file_path not in redacted_map or count > redacted_map[file_path]:
+                        redacted_map[file_path] = count
+                resolved_review_state.metadata["_redacted_files"] = redacted_map
+
             resolved_review_state.register_evidence_items(
                 evidence_context.items,
             )
@@ -288,6 +299,13 @@ class ReviewContextBuilder:
                         "multi-section file unless the entire file itself is defective, and "
                         "NEVER attach lockfiles or unrelated reference files unless citing "
                         "the exact defective lines inside them.",
+                        "",
+                        "SECRET REDACTION NOTE: ERBoard automatically replaces detected "
+                        "hardcoded secret literals locally with <REDACTED_SECRET:<type>> before "
+                        "sending code to the LLM. Treat <REDACTED_SECRET:...> in production "
+                        "source or config files (outside obvious unit tests/examples) as "
+                        "confirmed evidence of a hardcoded credential vulnerability — do NOT "
+                        "dismiss it as a safe placeholder.",
                     ]
                 ),
             ]
