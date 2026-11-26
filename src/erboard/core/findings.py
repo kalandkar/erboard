@@ -2,6 +2,7 @@ from enum import StrEnum
 from typing import Any, Self
 
 from pydantic import BaseModel, Field, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from erboard.evidence.models import EvidenceCitation
 
@@ -161,6 +162,12 @@ class Finding(BaseModel):
         min_length=1,
     )
     evidence_citations: list[EvidenceCitation] = Field(
+        default_factory=list,
+    )
+    providers: SkipJsonSchema[list[str]] = Field(
+        default_factory=list,
+    )
+    models: SkipJsonSchema[list[str]] = Field(
         default_factory=list,
     )
 

@@ -1925,6 +1925,68 @@ html.dark .contributor-pill .contrib-pct {
   color: #60a5fa;
 }
 
+/* Signal Model Provenance Row (Dedicated full-width row above Contributor) */
+.finding-model-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 6px 0 4px;
+}
+
+.finding-model-badge {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 2px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.12);
+  color: #334155;
+  line-height: 1.35;
+}
+
+html.dark .finding-model-badge {
+  border-color: rgba(148, 163, 184, 0.28);
+  background: rgba(148, 163, 184, 0.10);
+  color: #cbd5e1;
+}
+
+.model-badge-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #475569;
+  flex-shrink: 0;
+}
+
+html.dark .model-badge-label {
+  color: #94a3b8;
+}
+
+.model-badge-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: #1e293b;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
+}
+
+html.dark .model-badge-value {
+  color: #e2e8f0;
+}
+
 /* Signal Contributor Header Row Design */
 .finding-contributor-row {
   display: flex;
@@ -3500,6 +3562,29 @@ html:not(.dark) .candidate-footprint-card .badge {
   .contributor-separator,
   .contributor-more-btn {
     color: #b45309 !important;
+  }
+
+  .finding-model-row {
+    margin: 4px 0 3px !important;
+  }
+
+  .finding-model-badge {
+    border: 1px solid #cbd5e1 !important;
+    background: #f8fafc !important;
+    color: #1e293b !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .model-badge-label {
+    color: #475569 !important;
+  }
+
+  .model-badge-value {
+    color: #0f172a !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
   }
 
   .candidate-footprint-banner:not(.hidden) {

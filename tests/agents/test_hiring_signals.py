@@ -666,3 +666,119 @@ def test_hiring_signals_chunked_merges_near_duplicate_signals(tmp_path: Path):
     assert merged.confidence == 0.95
     # Evidence from both chunks was merged!
     assert len(merged.evidence_ids) == 2
+
+
+def test_hiring_signals_chunk_checkpoint_preserves_per_chunk_provider_and_model(
+    tmp_path: Path,
+) -> None:
+    """Resumed chunked hiring-signals run preserves per-chunk provider/model provenance."""
+    from erboard.reporting.html_dashboard import sanitize_project_name
+    from erboard.review.checkpoint import (
+        HiringSignalsCheckpoint,
+        HiringSignalsChunkEntry,
+        save_hiring_signals_checkpoint,
+    )
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    chk_dir = tmp_path / "chk"
+
+    for i in range(2):
+        (repo_dir / f"mod_{i}.py").write_text(f"val_{i} = 1\n", encoding="utf-8")
+
+    state = ReviewState()
+    context = AgentContext(
+        repository_path=str(repo_dir),
+        repository_name=repo_dir.name,
+        files=["mod_0.py", "mod_1.py"],
+        review_state=state,
+    )
+    proj_name = sanitize_project_name(repo_dir.name)
+
+    chk = HiringSignalsCheckpoint(
+        project_name=proj_name,
+        repository_path=str(repo_dir.resolve()),
+        provider="gemini",
+        model="gemini-4-hydrogen",
+        total_chunks=2,
+        total_files=2,
+        total_tokens=100,
+        completed_chunks={
+            "1": HiringSignalsChunkEntry(
+                chunk_index=1,
+                provider="gemini",
+                model="gemini-4-hydrogen",
+                duration_seconds=11.2,
+                result={
+                    "agent_name": "hiring-signals",
+                    "summary": "Chunk 1 summary",
+                    "findings": [
+                        {
+                            "category": "hiring_signals",
+                            "severity": "info",
+                            "title": "[DEMONSTRATED] Modular Design",
+                            "description": "Clean modules in mod_0.",
+                            "impact": "High.",
+                            "recommendation": "Discuss.",
+                            "confidence": 0.9,
+                            "evidence_ids": ["mod_0.py"],
+                        }
+                    ],
+                },
+            )
+        },
+    )
+    save_hiring_signals_checkpoint(chk, base_dir=chk_dir)
+
+    class SecondProviderLLM(MockLLMProvider):
+        def generate_structured(self, system_prompt, user_prompt, response_model):
+            return AgentResult(
+                agent_name="hiring-signals",
+                summary="Chunk 2 summary",
+                findings=[
+                    Finding(
+                        category=FindingCategory.HIRING_SIGNALS,
+                        severity=FindingSeverity.INFO,
+                        title="[DEMONSTRATED] Modular Design",
+                        description="Clean modules across mod_1 as well.",
+                        impact="High.",
+                        recommendation="Discuss.",
+                        confidence=0.95,
+                        evidence_ids=["mod_1.py"],
+                    ),
+                    Finding(
+                        category=FindingCategory.HIRING_SIGNALS,
+                        severity=FindingSeverity.LOW,
+                        title="[POTENTIAL] Benchmark Harness",
+                        description="Benchmark hooks in mod_1.",
+                        impact="Good.",
+                        recommendation="Verify.",
+                        confidence=0.8,
+                        evidence_ids=["mod_1.py"],
+                    ),
+                ],
+            )
+
+    agent = HiringSignalAgent(
+        llm=SecondProviderLLM(),
+        provider="openrouter",
+        model="anthropic/claude-3.5-sonnet",
+    )
+    result = agent.run_chunked(
+        context,
+        max_chunk_tokens=30,
+        resume=True,
+        checkpoint_dir=chk_dir,
+    )
+
+    assert result.data["providers"] == ["gemini", "openrouter"]
+    assert result.data["models"] == ["gemini-4-hydrogen", "anthropic/claude-3.5-sonnet"]
+    assert result.data["restored_duration_seconds"] == pytest.approx(11.2)
+
+    merged_sig = next(f for f in result.findings if "Modular Design" in f.title)
+    assert merged_sig.providers == ["gemini", "openrouter"]
+    assert merged_sig.models == ["gemini-4-hydrogen", "anthropic/claude-3.5-sonnet"]
+
+    chunk2_only = next(f for f in result.findings if "Benchmark Harness" in f.title)
+    assert chunk2_only.providers == ["openrouter"]
+    assert chunk2_only.models == ["anthropic/claude-3.5-sonnet"]

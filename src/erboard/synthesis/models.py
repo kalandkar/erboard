@@ -107,6 +107,8 @@ class SynthesizedFinding(BaseModel):
     corroboration_count: int = 1
     matched_themes: list[str] = Field(default_factory=list)
     triage_status: str = "open"
+    models: SkipJsonSchema[list[str]] = Field(default_factory=list)
+    providers: SkipJsonSchema[list[str]] = Field(default_factory=list)
 
     @field_validator("triage_status")
     @classmethod

@@ -118,7 +118,10 @@
   const statTokens = document.getElementById("stat-tokens");
   const statTokensIn = document.getElementById("stat-tokens-in");
   const statTokensOut = document.getElementById("stat-tokens-out");
-  const statEngine = document.getElementById("stat-engine");
+  const statProviderLabel = document.getElementById("stat-provider-label");
+  const statProvider = document.getElementById("stat-provider");
+  const statModelLabel = document.getElementById("stat-model-label");
+  const statModel = document.getElementById("stat-model");
   const statProfile = document.getElementById("stat-profile");
   const statSpeed = document.getElementById("stat-speed");
 
@@ -1074,6 +1077,151 @@
     partialReviewBanner.classList.remove("hidden");
   }
 
+  function computeEffectiveDuration(data) {
+    if (!data) return null;
+    const rawDur = (data.duration_seconds !== null && data.duration_seconds !== undefined)
+      ? Number(data.duration_seconds)
+      : null;
+    const executions = Array.isArray(data.agent_executions) ? data.agent_executions : [];
+    let sumAgentDuration = 0;
+    executions.forEach(ae => {
+      if (!ae) return;
+      const st = (ae.status || "").toLowerCase();
+      if (typeof ae.duration_seconds === "number" && !isNaN(ae.duration_seconds) && ae.duration_seconds > 0) {
+        if (st !== "skipped" || ae.total_tokens > 0) {
+          sumAgentDuration += ae.duration_seconds;
+        }
+      }
+    });
+    if (rawDur !== null && !isNaN(rawDur) && rawDur >= sumAgentDuration) {
+      return rawDur;
+    }
+    if (sumAgentDuration > 0) {
+      return sumAgentDuration;
+    }
+    return (rawDur !== null && !isNaN(rawDur)) ? rawDur : null;
+  }
+
+  function cleanMetaStr(val) {
+    if (val === null || val === undefined) return "";
+    const s = String(val).trim();
+    if (!s || s === "None" || s === "null" || s === "undefined") return "";
+    return s;
+  }
+
+  function resolveReportProvidersAndModels(data) {
+    const providers = [];
+    const models = [];
+    const addUnique = (arr, val) => {
+      const cleaned = cleanMetaStr(val);
+      if (cleaned && !arr.includes(cleaned)) arr.push(cleaned);
+    };
+
+    if (data && Array.isArray(data.providers)) {
+      data.providers.forEach(p => addUnique(providers, p));
+    }
+    if (data && Array.isArray(data.models)) {
+      data.models.forEach(m => addUnique(models, m));
+    }
+
+    const executions = (data && Array.isArray(data.agent_executions)) ? data.agent_executions : [];
+    if (providers.length === 0 || models.length === 0) {
+      executions.forEach(ae => {
+        if (!ae || (ae.status || "").toLowerCase() === "skipped") return;
+        if (providers.length === 0 || (data && !Array.isArray(data.providers))) {
+          addUnique(providers, ae.provider);
+        }
+        if (models.length === 0 || (data && !Array.isArray(data.models))) {
+          addUnique(models, ae.model);
+        }
+      });
+    }
+
+    if (providers.length === 0 && data) {
+      addUnique(providers, data.provider || data.metadata?.provider);
+    }
+    if (models.length === 0 && data) {
+      addUnique(models, data.model || data.metadata?.model);
+    }
+    if (providers.length === 0) {
+      providers.push("gemini");
+    }
+    return { providers, models };
+  }
+
+  function resolveFindingProvenance(finding, report) {
+    const reportMeta = resolveReportProvidersAndModels(report);
+    const hasMultiProviders = reportMeta.providers.length > 1;
+    const pairs = [];
+    const seenPairs = new Set();
+    const models = [];
+    const providers = [];
+
+    const addEntry = (prov, mod) => {
+      const p = cleanMetaStr(prov);
+      const m = cleanMetaStr(mod);
+      if (p && !providers.includes(p)) providers.push(p);
+      if (m && !models.includes(m)) models.push(m);
+      if (m) {
+        const key = `${p}::${m}`;
+        if (!seenPairs.has(key)) {
+          seenPairs.add(key);
+          pairs.push({ provider: p, model: m });
+        }
+      }
+    };
+
+    // 1. Direct finding.models / finding.model
+    const fModels = Array.isArray(finding?.models)
+      ? finding.models.map(cleanMetaStr).filter(Boolean)
+      : (cleanMetaStr(finding?.model) ? [cleanMetaStr(finding.model)] : []);
+    const fProviders = Array.isArray(finding?.providers)
+      ? finding.providers.map(cleanMetaStr).filter(Boolean)
+      : (cleanMetaStr(finding?.provider) ? [cleanMetaStr(finding.provider)] : []);
+
+    if (fModels.length > 0) {
+      fModels.forEach((m, idx) => {
+        const p = fProviders[idx] || (fProviders.length === 1 ? fProviders[0] : "");
+        addEntry(p, m);
+      });
+    }
+
+    // 2. Trace finding_ids / sources / source_agents against report.agent_executions
+    if (pairs.length === 0 && report && Array.isArray(report.agent_executions)) {
+      const sourceAgents = new Set();
+      (finding?.finding_ids || []).forEach(fid => {
+        const s = String(fid || "");
+        const agent = s.includes(":") ? s.split(":")[0] : s;
+        if (agent) sourceAgents.add(agent);
+      });
+      (finding?.sources || []).forEach(s => {
+        const str = String(s || "");
+        const agent = str.includes(":") ? str.split(":")[0] : str;
+        if (agent) sourceAgents.add(agent);
+      });
+      (finding?.source_agents || []).forEach(a => {
+        if (a) sourceAgents.add(String(a));
+      });
+
+      if (sourceAgents.size > 0) {
+        report.agent_executions.forEach(ae => {
+          if (!ae || (ae.status || "").toLowerCase() === "skipped") return;
+          if (sourceAgents.has(ae.name) && cleanMetaStr(ae.model)) {
+            addEntry(ae.provider, ae.model);
+          }
+        });
+      }
+    }
+
+    // 3. Fallback to single-model report.model only if the entire report used 1 model
+    if (pairs.length === 0 && reportMeta.models.length === 1) {
+      const singleProv = reportMeta.providers.length === 1 ? reportMeta.providers[0] : "";
+      addEntry(singleProv, reportMeta.models[0]);
+    }
+
+    return { pairs, models, providers, hasMultiProviders };
+  }
+
   function renderReport(data, filename) {
     if (!data) return;
 
@@ -1234,10 +1382,11 @@
         statDomains.title = Array.from(uniqueDomains).join(", ");
       }
     }
+    const effectiveDuration = computeEffectiveDuration(data);
     if (statAgents) statAgents.textContent = stats.agents_executed !== undefined ? stats.agents_executed : "N/A";
     if (statDuration) {
-      statDuration.textContent = data.duration_seconds !== null && data.duration_seconds !== undefined
-        ? `${Number(data.duration_seconds).toFixed(2)}s`
+      statDuration.textContent = effectiveDuration !== null && effectiveDuration !== undefined
+        ? `${Number(effectiveDuration).toFixed(2)}s`
         : "N/A";
     }
 
@@ -1256,12 +1405,22 @@
       statTokens.textContent = (totalTokens !== undefined && totalTokens !== null) ? Number(totalTokens).toLocaleString() : "N/A";
     }
 
-    if (statEngine) {
-      const provider = data.provider || "gemini";
-      const model = data.model && data.model !== "None" && data.model !== "null" ? data.model : "";
-      const engineText = model ? `${provider} (${model})` : provider;
-      statEngine.textContent = engineText;
-      statEngine.title = engineText;
+    const { providers: reportProviders, models: reportModels } = resolveReportProvidersAndModels(data);
+    if (statProviderLabel) {
+      statProviderLabel.textContent = reportProviders.length > 1 ? "PROVIDERS" : "PROVIDER";
+    }
+    if (statProvider) {
+      const provText = reportProviders.join(", ");
+      statProvider.textContent = provText;
+      statProvider.title = provText;
+    }
+    if (statModelLabel) {
+      statModelLabel.textContent = reportModels.length > 1 ? "MODELS" : "MODEL";
+    }
+    if (statModel) {
+      const modelText = reportModels.length > 0 ? reportModels.join(", ") : "default";
+      statModel.textContent = modelText;
+      statModel.title = modelText;
     }
 
     if (statProfile) {
@@ -1269,7 +1428,7 @@
     }
 
     if (statSpeed) {
-      const dur = Number(data.duration_seconds);
+      const dur = Number(effectiveDuration);
       const tok = Number(totalTokens);
       const agents = Number(stats.agents_executed);
       if (dur > 0 && tok > 0) {
@@ -1332,7 +1491,7 @@
     renderDisciplineScorecard(data.agent_executions);
 
     // Agent Execution & Token Telemetry Table
-    renderTelemetryTable(data.agent_executions, data.total_usage, data.duration_seconds, data.synthesis_usage);
+    renderTelemetryTable(data.agent_executions, data.total_usage, effectiveDuration, data.synthesis_usage, data);
 
     // Findings Filter Setup & Render
     populateCategories();
@@ -1348,9 +1507,10 @@
     // Footer info
     if (footerReportInfo) {
       const genAt = data.generated_at ? new Date(data.generated_at).toLocaleString() : "Unknown";
-      const model = data.model || "default";
-      const provider = data.provider || "gemini";
-      footerReportInfo.textContent = `File: ${filename} | Generated: ${genAt} | Engine: ${provider} (${model})`;
+      const provLabel = reportProviders.length > 1 ? "Providers" : "Provider";
+      const modLabel = reportModels.length > 1 ? "Models" : "Model";
+      const modelText = reportModels.length > 0 ? reportModels.join(", ") : "default";
+      footerReportInfo.textContent = `File: ${filename} | Generated: ${genAt} | ${provLabel}: ${reportProviders.join(", ")} | ${modLabel}: ${modelText}`;
     }
   }
 
@@ -1845,6 +2005,9 @@
         bottomRow += `<span class="text-emerald-600 dark:text-emerald-400 font-medium">Passed &check;</span>`;
       } else if (st === "failed") {
         const errorMsg = ae.error || "Agent execution failed with an unspecified error.";
+        const metaInfo = resolveReportProvidersAndModels(currentReportData);
+        const aeProv = cleanMetaStr(ae.provider) || (metaInfo.providers.length === 1 ? metaInfo.providers[0] : "");
+        const aeMod = cleanMetaStr(ae.model) || (metaInfo.models.length === 1 ? metaInfo.models[0] : "");
         bottomRow += `
           <button
             type="button"
@@ -1853,6 +2016,8 @@
             data-discipline-name="${escapeHtml(title)}"
             data-agent-status="${escapeHtml(ae.status || 'failed')}"
             data-agent-duration="${escapeHtml(durationStr)}"
+            data-agent-provider="${escapeHtml(aeProv)}"
+            data-agent-model="${escapeHtml(aeMod)}"
             data-status-message="${escapeHtml(errorMsg)}"
             title="Click to view full error message"
             aria-label="View error message for ${escapeHtml(ae.name || '')}"
@@ -1928,7 +2093,7 @@
   }
 
   // 3. Render Agent Execution & Cost Telemetry Table
-  function renderTelemetryTable(agentExecutions, totalUsage, durationSeconds, synthesisUsage) {
+  function renderTelemetryTable(agentExecutions, totalUsage, durationSeconds, synthesisUsage, reportData) {
     if (!telemetryTableBody || !telemetryPanelSection) return;
     const executions = (agentExecutions || []).filter(
       ae => (ae.status || "").toLowerCase() !== "skipped" || ae.duration_seconds !== null || ae.total_tokens > 0
@@ -1941,6 +2106,11 @@
     telemetryPanelSection.classList.remove("hidden");
 
     const maxDuration = Math.max(...executions.map(e => e.duration_seconds || 0), 0.1);
+    const activeReport = reportData || currentReportData;
+    const reportMeta = resolveReportProvidersAndModels(activeReport);
+    const hasMultiProviders = reportMeta.providers.length > 1;
+    const singleReportModel = reportMeta.models.length === 1 ? reportMeta.models[0] : "";
+    const singleReportProvider = reportMeta.providers.length === 1 ? reportMeta.providers[0] : "";
 
     telemetryTableBody.innerHTML = "";
 
@@ -1961,6 +2131,18 @@
       totalOutSum += ae.output_tokens || 0;
       totalTokSum += ae.total_tokens || 0;
 
+      const aeProvider = cleanMetaStr(ae.provider) || (st !== "skipped" ? singleReportProvider : "");
+      const aeModel = cleanMetaStr(ae.model) || (st !== "skipped" ? singleReportModel : "");
+      const modelDisplay = (hasMultiProviders && aeProvider && aeModel)
+        ? `${aeProvider} / ${aeModel}`
+        : aeModel;
+      const modelTooltip = (aeProvider || aeModel)
+        ? `Provider: ${aeProvider || "unknown"} · Model: ${aeModel || "default"}`
+        : "";
+      const modelLineHtml = modelDisplay
+        ? `<div class="telemetry-model-name" title="${escapeHtml(modelTooltip)}">${escapeHtml(modelDisplay)}</div>`
+        : (st === "skipped" ? "" : `<div class="telemetry-model-name">&mdash;</div>`);
+
       const barPct = Math.max(3, Math.min(100, Math.round((dur / maxDuration) * 100)));
       const isOutlier = dur >= 20.0;
       const barColorClass = isOutlier ? "duration-bar-outlier" : "duration-bar-normal";
@@ -1979,6 +2161,8 @@
               data-discipline-name="${escapeHtml(title)}"
               data-agent-status="${escapeHtml(ae.status || 'failed')}"
               data-agent-duration="${escapeHtml(durLabel)}"
+              data-agent-provider="${escapeHtml(aeProvider)}"
+              data-agent-model="${escapeHtml(aeModel)}"
               data-status-message="${escapeHtml(errorMsg)}"
               title="Click to view full error message"
               aria-label="View error message for ${escapeHtml(ae.name || '')}"
@@ -2004,6 +2188,8 @@
               data-discipline-name="${escapeHtml(title)}"
               data-agent-status="${escapeHtml(ae.status || '')}"
               data-agent-duration="${escapeHtml(durLabel)}"
+              data-agent-provider="${escapeHtml(aeProvider)}"
+              data-agent-model="${escapeHtml(aeModel)}"
               data-status-message="${escapeHtml(ae.error)}"
               title="Click to view full error message"
               aria-label="View error message for ${escapeHtml(ae.name || '')}"
@@ -2026,7 +2212,12 @@
           <div class="font-sans font-semibold text-slate-900 dark:text-slate-100">${escapeHtml(title)}</div>
           <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400">${escapeHtml(ae.name)}</div>
         </td>
-        <td class="py-2.5 px-3">${statusBadge}</td>
+        <td class="py-2.5 px-3">
+          <div class="telemetry-model-status-cell">
+            ${modelLineHtml}
+            ${statusBadge}
+          </div>
+        </td>
         <td class="py-2.5 px-3 text-center">
           <span class="px-2 py-0.5 rounded-full ${ae.findings_count > 0 ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold' : 'text-slate-400'}">
             ${ae.findings_count}
@@ -2053,13 +2244,27 @@
     if (synthesisUsage && synthesisUsage.total_tokens > 0) {
       const synTr = document.createElement("tr");
       synTr.className = "telemetry-row transition-colors bg-indigo-50/40 dark:bg-indigo-950/20";
+      const synProv = cleanMetaStr(activeReport?.synthesis_provider) || cleanMetaStr(activeReport?.provider) || singleReportProvider;
+      const synModel = cleanMetaStr(activeReport?.synthesis_model) || cleanMetaStr(activeReport?.model) || singleReportModel;
+      const synDisplay = (hasMultiProviders && synProv && synModel)
+        ? `${synProv} / ${synModel}`
+        : synModel;
+      const synTitle = (synProv || synModel)
+        ? `Provider: ${synProv || "unknown"} · Model: ${synModel || "default"}`
+        : "";
+      const synModelHtml = synDisplay
+        ? `<div class="telemetry-model-name" title="${escapeHtml(synTitle)}">${escapeHtml(synDisplay)}</div>`
+        : "";
       synTr.innerHTML = `
         <td class="py-2.5 px-3">
           <div class="font-sans font-semibold text-indigo-900 dark:text-indigo-200">Consolidation &amp; Synthesis</div>
           <div class="text-[11px] font-mono text-indigo-500 dark:text-indigo-400">synthesis-deduplication</div>
         </td>
         <td class="py-2.5 px-3">
-          <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">Synthesized</span>
+          <div class="telemetry-model-status-cell">
+            ${synModelHtml}
+            <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">Synthesized</span>
+          </div>
         </td>
         <td class="py-2.5 px-3 text-center">&mdash;</td>
         <td class="py-2.5 px-3 text-slate-500 dark:text-slate-400">&mdash;</td>
@@ -2076,7 +2281,9 @@
 
     // Render footer totals
     if (telemetryTableFoot) {
-      const finalDuration = durationSeconds !== null && durationSeconds !== undefined ? durationSeconds : totalDurationSum;
+      const finalDuration = (durationSeconds !== null && durationSeconds !== undefined && durationSeconds >= totalDurationSum)
+        ? durationSeconds
+        : (totalDurationSum > 0 ? totalDurationSum : (durationSeconds ?? 0));
       const finalTokIn = (totalUsage && totalUsage.input_tokens) ? totalUsage.input_tokens : totalInSum;
       const finalTokOut = (totalUsage && totalUsage.output_tokens) ? totalUsage.output_tokens : totalOutSum;
       const finalTokTot = (totalUsage && totalUsage.total_tokens) ? totalUsage.total_tokens : totalTokSum;
@@ -2084,7 +2291,7 @@
       telemetryTableFoot.innerHTML = `
         <tr>
           <td class="py-3 px-3 font-sans" colspan="3">Aggregate Telemetry &amp; Resource Consumption</td>
-          <td class="py-3 px-3 font-bold text-slate-900 dark:text-slate-100">${finalDuration.toFixed(2)}s wall-clock</td>
+          <td class="py-3 px-3 font-bold text-slate-900 dark:text-slate-100">${Number(finalDuration).toFixed(2)}s wall-clock</td>
           <td class="py-3 px-3 text-right text-slate-700 dark:text-slate-300 font-mono">${finalTokIn.toLocaleString()}</td>
           <td class="py-3 px-3 text-right text-slate-700 dark:text-slate-300 font-mono">${finalTokOut.toLocaleString()}</td>
           <td class="py-3 px-3 text-right text-indigo-600 dark:text-indigo-400 font-bold font-mono">${finalTokTot.toLocaleString()}</td>
@@ -2812,6 +3019,8 @@
           f.recommendation || "",
           (f.finding_ids || []).join(" "),
           sourceAgentsStr,
+          (f.models || []).join(" "),
+          (f.providers || []).join(" "),
           contribsStr,
           (f.matched_themes || []).join(" "),
           (f.evidence_ids || []).join(" "),
@@ -3141,7 +3350,37 @@
     headerRow.appendChild(actionsRight);
     card.appendChild(headerRow);
 
-    // Contributor Header Row (Placed immediately below badges row, above Title)
+    // Model Provenance Row (Dedicated full-width row between Row 1 and Contributor row)
+    const provenance = resolveFindingProvenance(finding, currentReportData);
+    if (provenance.pairs.length > 0) {
+      const modelRow = document.createElement("div");
+      modelRow.className = "finding-model-row";
+
+      const badge = document.createElement("span");
+      badge.className = "finding-model-badge";
+      const displayValues = provenance.pairs.map(p => (
+        (provenance.hasMultiProviders && p.provider) ? `${p.provider} / ${p.model}` : p.model
+      ));
+      const tooltipParts = provenance.pairs.map(p => (
+        p.provider ? `Provider: ${p.provider} · Model: ${p.model}` : `Model: ${p.model}`
+      ));
+      badge.title = tooltipParts.join(" | ");
+
+      const labelSpan = document.createElement("span");
+      labelSpan.className = "model-badge-label";
+      labelSpan.textContent = displayValues.length > 1 ? "Models" : "Model";
+
+      const valSpan = document.createElement("span");
+      valSpan.className = "model-badge-value";
+      valSpan.textContent = displayValues.join(", ");
+
+      badge.appendChild(labelSpan);
+      badge.appendChild(valSpan);
+      modelRow.appendChild(badge);
+      card.appendChild(modelRow);
+    }
+
+    // Contributor Header Row (Placed immediately below Model row, above Title)
     const cardContribs = getEffectiveContributorsForFinding(finding, currentReportData);
     if (cardContribs && cardContribs.length > 0) {
       const contribRow = document.createElement("div");
@@ -4513,7 +4752,7 @@
     }
   }
 
-  function openStatusModal(agentName, disciplineName, status, duration, message) {
+  function openStatusModal(agentName, disciplineName, status, duration, message, provider, model) {
     const modal = document.getElementById("status-message-modal");
     if (!modal) return;
 
@@ -4536,6 +4775,15 @@
     const disc = disciplineName || formatAgentTitle(agentName);
     const subtitleParts = [disc];
     if (agentName) subtitleParts.push(agentName);
+    const cleanProv = cleanMetaStr(provider);
+    const cleanMod = cleanMetaStr(model);
+    if (cleanProv && cleanMod) {
+      subtitleParts.push(`${cleanProv} / ${cleanMod}`);
+    } else if (cleanMod) {
+      subtitleParts.push(cleanMod);
+    } else if (cleanProv) {
+      subtitleParts.push(cleanProv);
+    }
     if (duration) subtitleParts.push(duration);
     if (modalSubtitle) {
       modalSubtitle.textContent = subtitleParts.join(" · ");
@@ -4611,8 +4859,10 @@
       const disciplineName = statusBtn.getAttribute("data-discipline-name") || "";
       const status = statusBtn.getAttribute("data-agent-status") || "failed";
       const duration = statusBtn.getAttribute("data-agent-duration") || "";
+      const provider = statusBtn.getAttribute("data-agent-provider") || "";
+      const model = statusBtn.getAttribute("data-agent-model") || "";
       const message = statusBtn.getAttribute("data-status-message") || "";
-      openStatusModal(agentName, disciplineName, status, duration, message);
+      openStatusModal(agentName, disciplineName, status, duration, message, provider, model);
       return;
     }
 

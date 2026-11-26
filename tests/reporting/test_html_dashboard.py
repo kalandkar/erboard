@@ -3282,3 +3282,69 @@ def test_report_pdf_export_wysiwyg_live_ui_state_preservation() -> None:
     assert ".file-group-body.hidden" in print_section
     assert ".contributor-group-body.hidden" in print_section
     assert "body.print-include-telemetry #execution-telemetry-section:not(.hidden)" in print_section
+
+
+def test_provider_model_provenance_ui_labels_and_duration_guard() -> None:
+    """Verify PROVIDER/MODEL labels, Model pill row above Contributor, stacked MODEL/STATUS,
+    and effective duration guard across report.html, hiring-signals-report.html, JS, CSS, docs."""
+    templates_dir = TEMPLATES_DIR
+    report_html = (templates_dir / "report.html").read_text(encoding="utf-8")
+    main_js = (templates_dir / "main.js").read_text(encoding="utf-8")
+    style_css = (templates_dir / "style.css").read_text(encoding="utf-8")
+    hiring_html = (templates_dir / "hiring-signals-report.html").read_text(encoding="utf-8")
+    portfolio_js = (templates_dir / "portfolio.js").read_text(encoding="utf-8")
+    portfolio_css = (templates_dir / "portfolio.css").read_text(encoding="utf-8")
+    docs_json = (templates_dir / "docs.json").read_text(encoding="utf-8")
+
+    # 1. Telemetry card uses PROVIDER / MODEL (never ENGINE)
+    assert ">ENGINE<" not in report_html
+    assert 'id="stat-provider-label"' in report_html
+    assert 'id="stat-provider"' in report_html
+    assert 'id="stat-model-label"' in report_html
+    assert 'id="stat-model"' in report_html
+    assert "PROVIDERS" in main_js
+    assert "MODELS" in main_js
+    assert "Engine:" not in main_js
+
+    # 2. Defensive duration guard against partial resumed duration
+    assert "computeEffectiveDuration" in main_js
+    assert "sumAgentDuration" in main_js
+
+    # 3. Dedicated Model pill row above Contributor on Finding & Signal cards
+    assert "resolveFindingProvenance" in main_js
+    assert "finding-model-row" in main_js
+    assert "finding-model-badge" in main_js
+    assert main_js.index("finding-model-row") < main_js.index("finding-contributor-row")
+
+    assert "resolveSignalProvenance" in portfolio_js
+    assert "finding-model-row" in portfolio_js
+    assert "${modelRowHtml}" in portfolio_js
+    assert portfolio_js.index("${modelRowHtml}") < portfolio_js.index("${contribRowHtml}")
+
+    # Mobile & wrap-safe styling for long model names in both CSS bundles
+    for css_text in (style_css, portfolio_css):
+        assert ".finding-model-row" in css_text
+        assert ".finding-model-badge" in css_text
+        assert "overflow-wrap: anywhere;" in css_text
+        assert "word-break: break-word;" in css_text
+
+    # 4. Telemetry table header & stacked MODEL / STATUS cell
+    assert ">Model / Status<" in report_html
+    assert "telemetry-model-status-cell" in main_js
+    assert "telemetry-model-name" in main_js
+    assert "data-agent-provider=" in main_js
+    assert "data-agent-model=" in main_js
+    assert ".telemetry-model-status-cell" in style_css
+    assert ".telemetry-model-name" in style_css
+
+    # 5. Hiring signals uses Provider / Model instead of Engine / Model
+    assert "Engine / Model" not in hiring_html
+    assert "Provider / Model" in hiring_html
+    assert "Engine:" not in hiring_html
+    assert "Engine:" not in portfolio_js
+    assert "Providers / Models" in portfolio_js
+
+    # 6. docs.json updated from Engine to Provider/Model
+    assert '"Engine:' not in docs_json
+    assert "Provider(s):" in docs_json
+    assert "Model / Status:" in docs_json

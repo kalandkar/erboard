@@ -2098,7 +2098,12 @@ def _run_hiring_signals_workflow(
         review_state=state,
     )
 
-    agent = HiringSignalAgent(llm=provider_instance, full_repo_chunked=True)
+    agent = HiringSignalAgent(
+        llm=provider_instance,
+        full_repo_chunked=True,
+        provider=str(config.provider),
+        model=config.model,
+    )
 
     progress_reporter = (
         CLIProgressReporter(debug=review_config.debug) if review_config.progress else None
@@ -2234,7 +2239,11 @@ def _run_hiring_signals_workflow(
             )
             raise AuthCircuitBreakerError(error_panel_text, explanation=explanation) from exc
         raise
-    duration = time.monotonic() - start_time
+    session_duration = time.monotonic() - start_time
+    restored_chunk_duration = float(
+        (getattr(result, "data", None) or {}).get("restored_duration_seconds", 0.0) or 0.0
+    )
+    duration = restored_chunk_duration + session_duration
     state.add_result(result)
 
     if progress_reporter is not None:

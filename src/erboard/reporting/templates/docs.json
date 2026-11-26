@@ -177,7 +177,8 @@
         "Input Tokens: Total prompt tokens sent to the LLM (code slices, file summaries, and specialist instructions).",
         "Output Tokens: Total structured JSON response tokens generated across all specialist prompts.",
         "Total Tokens: Combined input and output LLM tokens used for the run.",
-        "Engine: Active LLM provider (e.g., gemini, openrouter, ollama) and model name (e.g., gemini-2.5-flash).",
+        "Provider(s): Active LLM provider(s) used (e.g., gemini, openrouter, ollama). Pluralizes to PROVIDERS when a resumed checkpoint spans multiple providers.",
+        "Model(s): Exact LLM model(s) used (e.g., gemini-2.5-flash). Pluralizes to MODELS when multiple models contributed.",
         "Profile: Active review profile used (auto, full, quality, architecture, security, etc.).",
         "Speed: Average output generation speed in completion tokens per second (tok/s)."
       ],
@@ -302,7 +303,7 @@
       "what_it_is": "Detailed performance and token-accounting table showing each specialist agent's run time, status, raw finding count, and prompt/completion token usage.",
       "what_it_represents": [
         "Agent / Discipline: Name and engineering focus of each executed specialist agent.",
-        "Status: Run outcome (Completed, Skipped, Clean, or Error Details).",
+        "Model / Status: Exact LLM model (and provider when mixed) paired with run outcome (Completed, Clean, Findings, Skipped, or Error Details).",
         "Findings: Number of raw findings reported by that specialist before duplicate merging.",
         "Duration Waterfall: Exact run time in seconds with visual bars and slow-run warnings (>= 20s).",
         "Tokens Breakdown: Input prompt tokens, output completion tokens, and total tokens per agent, plus a summary totals row at the bottom."

@@ -45,6 +45,39 @@ from erboard.review.checkpoint import (
 )
 
 
+def _resolve_provider_and_model(
+    llm: Any,
+    explicit_provider: str | None = None,
+    explicit_model: str | None = None,
+) -> tuple[str | None, str | None]:
+    """Resolve provider and model names from explicit overrides or LLM instance."""
+    target = getattr(llm, "provider", None) if llm is not None else None
+    if target is None or isinstance(target, str):
+        target = llm
+
+    model_name = explicit_model
+    if not model_name and llm is not None:
+        model_name = getattr(llm, "model", None) or getattr(target, "model", None)
+    if model_name is not None:
+        model_name = str(model_name).strip() or None
+
+    provider_name = explicit_provider
+    if not provider_name and llm is not None:
+        raw_prov = getattr(llm, "provider_name", None) or getattr(target, "provider_name", None)
+        if isinstance(raw_prov, str) and raw_prov.strip():
+            provider_name = raw_prov.strip()
+        elif target is not None:
+            cls_name = getattr(target, "__class__", type(target)).__name__
+            if getattr(target, "vertexai", False):
+                provider_name = "vertex-ai"
+            elif cls_name.endswith("Provider") and len(cls_name) > len("Provider"):
+                provider_name = cls_name.removesuffix("Provider").lower()
+    if provider_name is not None:
+        provider_name = str(provider_name).strip() or None
+
+    return provider_name, model_name
+
+
 def _is_mock_provider(provider: Any) -> bool:
     """Check if the given LLM provider is a test mock/fake."""
     if provider is None:
@@ -248,18 +281,22 @@ class HiringSignalAgent(Agent):
         max_chunk_tokens: int = DEFAULT_MAX_TOKENS_PER_CHUNK,
         chunk_wait_seconds: float = 0.0,
         rate_pacer: AdaptiveRatePacer | None = None,
+        provider: str | None = None,
+        model: str | None = None,
     ) -> None:
-        provider = llm if llm is not None else llm_service
-        self.llm = provider
-        self.llm_service = provider
+        llm_obj = llm if llm is not None else llm_service
+        self.llm = llm_obj
+        self.llm_service = llm_obj
         self.full_repo_chunked = full_repo_chunked
         self.max_chunk_tokens = max_chunk_tokens
         self.chunk_wait_seconds = chunk_wait_seconds
+        self.provider_name = provider
+        self.model_name = model
 
         if rate_pacer is not None:
             self.rate_pacer = rate_pacer
-        elif hasattr(provider, "rate_pacer"):
-            self.rate_pacer = provider.rate_pacer
+        elif hasattr(llm_obj, "rate_pacer"):
+            self.rate_pacer = llm_obj.rate_pacer
         else:
             self.rate_pacer = get_global_rate_pacer()
 
@@ -376,21 +413,31 @@ class HiringSignalAgent(Agent):
             response_model=AgentResult,
         )
 
-        findings = [
-            (
-                finding.model_copy(
-                    update={"category": FindingCategory.HIRING_SIGNALS},
-                )
-                if finding.category not in self.allowed_finding_categories
-                else finding
-            )
-            for finding in result.findings
-        ]
+        active_provider, active_model = _resolve_provider_and_model(
+            self.llm, self.provider_name, self.model_name
+        )
+        findings = []
+        for finding in result.findings:
+            update_fields: dict[str, Any] = {}
+            if finding.category not in self.allowed_finding_categories:
+                update_fields["category"] = FindingCategory.HIRING_SIGNALS
+            if active_provider and not getattr(finding, "providers", None):
+                update_fields["providers"] = [active_provider]
+            if active_model and not getattr(finding, "models", None):
+                update_fields["models"] = [active_model]
+            findings.append(finding.model_copy(update=update_fields) if update_fields else finding)
+
+        data_meta: dict[str, object] = dict(getattr(result, "data", None) or {})
+        if active_provider:
+            data_meta.setdefault("providers", [active_provider])
+        if active_model:
+            data_meta.setdefault("models", [active_model])
 
         return result.model_copy(
             update={
                 "agent_name": self.name,
                 "findings": findings,
+                "data": data_meta,
             },
         )
 
@@ -402,6 +449,7 @@ class HiringSignalAgent(Agent):
         chunk_wait_seconds: float | None = None,
         resume: bool = True,
         progress: ProgressReporter | None = None,
+        checkpoint_dir: Path | None = None,
     ) -> AgentResult:
         """Run sequential TPM-safe multi-chunk hiring signals review across the repository."""
         review_state = context.review_state
@@ -477,14 +525,22 @@ class HiringSignalAgent(Agent):
 
         is_mock = _is_mock_provider(self.llm) or "PYTEST_CURRENT_TEST" in os.environ
 
+        active_provider, active_model = _resolve_provider_and_model(
+            self.llm, self.provider_name, self.model_name
+        )
+
         checkpoint: HiringSignalsCheckpoint | None = None
         if resume:
-            checkpoint = load_hiring_signals_checkpoint(proj_name, repo_path)
+            checkpoint = load_hiring_signals_checkpoint(
+                proj_name, repo_path, base_dir=checkpoint_dir
+            )
 
         if checkpoint is None or checkpoint.total_chunks != len(dump.chunks):
             checkpoint = HiringSignalsCheckpoint(
                 project_name=proj_name,
                 repository_path=str(repo_path),
+                provider=active_provider or "",
+                model=active_model or "",
                 total_chunks=len(dump.chunks),
                 total_files=dump.total_files,
                 total_tokens=dump.total_tokens,
@@ -496,12 +552,18 @@ class HiringSignalAgent(Agent):
         chunk_summaries: list[str] = []
         previous_signal_summaries: list[str] = []
         total_usage: LLMUsage | None = None
+        restored_duration_seconds = 0.0
+        live_duration_seconds = 0.0
+        chunk_providers: list[str] = []
+        chunk_models: list[str] = []
 
         total_chunks = len(dump.chunks)
 
         for chunk_idx, chunk in enumerate(dump.chunks, 1):
             chunk_key = str(chunk_idx)
             chunk_tokens_formatted = _format_token_count(chunk.estimated_tokens)
+            chunk_provider: str | None = None
+            chunk_model: str | None = None
 
             # Check if this chunk was already completed in the checkpoint
             if chunk_key in checkpoint.completed_chunks:
@@ -509,6 +571,9 @@ class HiringSignalAgent(Agent):
                 chunk_result = AgentResult.model_validate(saved_entry.result)
                 if saved_entry.usage:
                     chunk_result.usage = LLMUsage.model_validate(saved_entry.usage)
+                chunk_provider = saved_entry.provider or (checkpoint.provider or None)
+                chunk_model = saved_entry.model or (checkpoint.model or None)
+                restored_duration_seconds += float(saved_entry.duration_seconds or 0.0)
 
                 if progress is not None:
                     sig_cnt = len(chunk_result.findings)
@@ -620,6 +685,9 @@ class HiringSignalAgent(Agent):
 
                 chunk_call_time = time.time()
                 chunk_duration = time.monotonic() - chunk_start_monotonic
+                live_duration_seconds += chunk_duration
+                chunk_provider = active_provider
+                chunk_model = active_model
 
                 chunk_usage = getattr(chunk_result, "usage", None)
                 if chunk_usage is None and hasattr(self.llm, "get_last_usage"):
@@ -647,6 +715,9 @@ class HiringSignalAgent(Agent):
                     duration_seconds=chunk_duration,
                     usage=chunk_usage,
                     call_timestamp=chunk_call_time,
+                    base_dir=checkpoint_dir,
+                    provider=chunk_provider,
+                    model=chunk_model,
                 )
 
                 if progress is not None:
@@ -663,6 +734,11 @@ class HiringSignalAgent(Agent):
                             finding_label=lbl,
                         )
                     )
+
+            if chunk_provider and chunk_provider not in chunk_providers:
+                chunk_providers.append(chunk_provider)
+            if chunk_model and chunk_model not in chunk_models:
+                chunk_models.append(chunk_model)
 
             # Accumulate chunk outputs
             if getattr(chunk_result, "usage", None):
@@ -689,6 +765,19 @@ class HiringSignalAgent(Agent):
                     allowed_evidence_ids=all_evidence_ids,
                     fallback_ev_id=fallback_ev,
                 )
+                finding_providers = list(getattr(coerced, "providers", []) or [])
+                if chunk_provider and chunk_provider not in finding_providers:
+                    finding_providers.append(chunk_provider)
+                finding_models = list(getattr(coerced, "models", []) or [])
+                if chunk_model and chunk_model not in finding_models:
+                    finding_models.append(chunk_model)
+                if finding_providers or finding_models:
+                    coerced = coerced.model_copy(
+                        update={
+                            "providers": finding_providers,
+                            "models": finding_models,
+                        }
+                    )
 
                 coerced_status = _extract_finding_status(coerced)
                 clean_title = re.sub(
@@ -733,6 +822,18 @@ class HiringSignalAgent(Agent):
                         > len(getattr(existing, "recommendation", "") or "")
                         else getattr(existing, "recommendation", None)
                     )
+                    merged_providers = list(
+                        dict.fromkeys(
+                            list(getattr(existing, "providers", []) or [])
+                            + list(getattr(coerced, "providers", []) or [])
+                        )
+                    )
+                    merged_models = list(
+                        dict.fromkeys(
+                            list(getattr(existing, "models", []) or [])
+                            + list(getattr(coerced, "models", []) or [])
+                        )
+                    )
 
                     all_findings[matched_idx] = existing.model_copy(
                         update={
@@ -744,6 +845,8 @@ class HiringSignalAgent(Agent):
                             "description": rich_desc,
                             "impact": rich_impact,
                             "recommendation": rich_rec,
+                            "providers": merged_providers,
+                            "models": merged_models,
                         }
                     )
                 else:
@@ -758,7 +861,7 @@ class HiringSignalAgent(Agent):
                     previous_signal_summaries.append(f"[{status_label}] {clean_title}")
 
         # All chunks completed successfully! Delete checkpoint
-        delete_hiring_signals_checkpoint(proj_name)
+        delete_hiring_signals_checkpoint(proj_name, base_dir=checkpoint_dir)
 
         if len(chunk_summaries) == 1:
             final_summary = chunk_summaries[0]
@@ -779,6 +882,10 @@ class HiringSignalAgent(Agent):
                 "context_tokens": dump.total_tokens,
                 "total_files_analyzed": dump.total_files,
                 "context_dump_path": str(dump.output_path) if dump.output_path else None,
+                "providers": chunk_providers,
+                "models": chunk_models,
+                "restored_duration_seconds": restored_duration_seconds,
+                "chunk_duration_seconds": restored_duration_seconds + live_duration_seconds,
             },
         )
 

@@ -47,11 +47,13 @@
   const fpTokens = document.getElementById("fp-tokens");
   const fpLockfile = document.getElementById("fp-lockfile");
   const fpDuration = document.getElementById("fp-duration");
+  const fpProviderLabel = document.getElementById("fp-provider-label");
   const fpEngine = document.getElementById("fp-engine");
 
   const portfolioFooter = document.getElementById("portfolio-footer");
   const footerFileName = document.getElementById("footer-file-name");
   const footerGeneratedAt = document.getElementById("footer-generated-at");
+  const footerProviderLabel = document.getElementById("footer-provider-label");
   const footerEngineName = document.getElementById("footer-engine-name");
   const footerMeta = document.getElementById("portfolio-footer-meta");
 
@@ -535,6 +537,12 @@
         if (sig.report_labels) {
           existing.report_labels = Array.from(new Set([...(existing.report_labels || []), ...sig.report_labels]));
         }
+        if (Array.isArray(sig.providers) && sig.providers.length > 0) {
+          existing.providers = Array.from(new Set([...(existing.providers || []), ...sig.providers]));
+        }
+        if (Array.isArray(sig.models) && sig.models.length > 0) {
+          existing.models = Array.from(new Set([...(existing.models || []), ...sig.models]));
+        }
 
         // Merge contributors
         const contribMap = new Map();
@@ -645,13 +653,32 @@
 
     // Collect all signals across all runs
     const allSignals = [];
+    const allProviders = [];
+    const allModels = [];
+    const addUniqueMeta = (arr, val) => {
+      const s = cleanMetaStr(val);
+      if (s && !arr.includes(s)) arr.push(s);
+    };
+
     reportList.forEach((rep) => {
+      const repMeta = resolveHiringProvidersAndModels(rep);
+      repMeta.providers.forEach((p) => addUniqueMeta(allProviders, p));
+      repMeta.models.forEach((m) => addUniqueMeta(allModels, m));
+
       const ph = rep.hiring_signals || {};
       const repSignals = ph.signals || [];
       const repLabel = rep.report_filename || rep.generated_at || "Evaluation";
       repSignals.forEach((s) => {
+        const sigProvs = (Array.isArray(s.providers) && s.providers.length > 0)
+          ? s.providers
+          : (repMeta.providers.length === 1 ? [repMeta.providers[0]] : []);
+        const sigMods = (Array.isArray(s.models) && s.models.length > 0)
+          ? s.models
+          : (repMeta.models.length === 1 ? [repMeta.models[0]] : []);
         allSignals.push({
           ...s,
+          providers: sigProvs,
+          models: sigMods,
           occurrence_count: 1,
           total_reports_count: totalReportsCount,
           report_labels: [repLabel],
@@ -735,6 +762,11 @@
       generated_at: `Consolidated (${totalReportsCount} evaluation runs)`,
       is_consolidated: true,
       total_reports_count: totalReportsCount,
+      provider: allProviders[0] || base.provider,
+      model: allModels[0] || base.model,
+      providers: allProviders,
+      models: allModels,
+      duration_seconds: base.duration_seconds,
       statistics: base.statistics,
       hiring_signals: hiringSignalsPayload,
       repository_overview: consolidatedOverview,
@@ -1045,16 +1077,97 @@
     container.appendChild(verifGroup);
   }
 
-  function formatEngineDisplay(report) {
-    if (!report) return "—";
-    const provider = report.provider || report.engine || (report.data && (report.data.provider || report.data.engine)) || "";
-    const model = report.model || (report.data && report.data.model) || "";
-    if (provider && model) {
-      return `${provider} (${model})`;
+  function cleanMetaStr(val) {
+    if (val === null || val === undefined) return "";
+    const s = String(val).trim();
+    if (!s || s === "None" || s === "null" || s === "undefined") return "";
+    return s;
+  }
+
+  function resolveHiringProvidersAndModels(report) {
+    const providers = [];
+    const models = [];
+    const addUnique = (arr, val) => {
+      const c = cleanMetaStr(val);
+      if (c && !arr.includes(c)) arr.push(c);
+    };
+    if (!report) return { providers, models };
+
+    if (Array.isArray(report.providers)) {
+      report.providers.forEach((p) => addUnique(providers, p));
     }
-    if (model) return `${model}`;
-    if (provider) return `${provider}`;
-    return "—";
+    if (Array.isArray(report.models)) {
+      report.models.forEach((m) => addUnique(models, m));
+    }
+
+    const signals = report.hiring_signals?.signals || [];
+    signals.forEach((s) => {
+      if (Array.isArray(s.providers)) s.providers.forEach((p) => addUnique(providers, p));
+      if (Array.isArray(s.models)) s.models.forEach((m) => addUnique(models, m));
+    });
+
+    if (providers.length === 0) {
+      addUnique(providers, report.provider || report.engine || (report.data && (report.data.provider || report.data.engine)));
+    }
+    if (models.length === 0) {
+      addUnique(models, report.model || (report.data && report.data.model));
+    }
+    return { providers, models };
+  }
+
+  function resolveSignalProvenance(sig, report) {
+    const reportMeta = resolveHiringProvidersAndModels(report);
+    const hasMultiProviders = reportMeta.providers.length > 1;
+    const pairs = [];
+    const seenPairs = new Set();
+
+    const addEntry = (prov, mod) => {
+      const p = cleanMetaStr(prov);
+      const m = cleanMetaStr(mod);
+      if (m) {
+        const key = `${p}::${m}`;
+        if (!seenPairs.has(key)) {
+          seenPairs.add(key);
+          pairs.push({ provider: p, model: m });
+        }
+      }
+    };
+
+    const sModels = Array.isArray(sig?.models)
+      ? sig.models.map(cleanMetaStr).filter(Boolean)
+      : (cleanMetaStr(sig?.model) ? [cleanMetaStr(sig.model)] : []);
+    const sProviders = Array.isArray(sig?.providers)
+      ? sig.providers.map(cleanMetaStr).filter(Boolean)
+      : (cleanMetaStr(sig?.provider) ? [cleanMetaStr(sig.provider)] : []);
+
+    if (sModels.length > 0) {
+      sModels.forEach((m, idx) => {
+        const p = sProviders[idx] || (sProviders.length === 1 ? sProviders[0] : "");
+        addEntry(p, m);
+      });
+    } else if (reportMeta.models.length === 1) {
+      const singleProv = reportMeta.providers.length === 1 ? reportMeta.providers[0] : "";
+      addEntry(singleProv, reportMeta.models[0]);
+    }
+
+    return { pairs, hasMultiProviders };
+  }
+
+  function formatProviderModelDisplay(report) {
+    if (!report) return { label: "Provider / Model", text: "—" };
+    const { providers, models } = resolveHiringProvidersAndModels(report);
+    const label = (providers.length > 1 && models.length > 1)
+      ? "Providers / Models"
+      : (providers.length > 1 ? "Providers / Model" : (models.length > 1 ? "Provider / Models" : "Provider / Model"));
+
+    const provText = providers.join(", ");
+    const modelText = models.join(", ");
+    if (provText && modelText) {
+      return { label, text: `${provText} (${modelText})` };
+    }
+    if (modelText) return { label, text: modelText };
+    if (provText) return { label, text: provText };
+    return { label, text: "—" };
   }
 
   function renderReport(report, isConsolidated) {
@@ -1118,13 +1231,20 @@
     } else {
       fpLockfile.textContent = "Present (Verified)";
     }
-    fpDuration.textContent = report.duration_seconds
-      ? `${report.duration_seconds.toFixed(1)}s`
+    const chunkDur = Number(report.chunk_duration_seconds || report.data?.chunk_duration_seconds || 0);
+    const rawDur = Number(report.duration_seconds || 0);
+    const effectiveDur = (rawDur > 0 && rawDur >= chunkDur) ? rawDur : (chunkDur > 0 ? chunkDur : rawDur);
+    fpDuration.textContent = effectiveDur > 0
+      ? `${effectiveDur.toFixed(1)}s`
       : "—";
 
+    const pmInfo = formatProviderModelDisplay(report);
+    if (fpProviderLabel) {
+      fpProviderLabel.textContent = pmInfo.label;
+    }
     if (fpEngine) {
-      const engDisplay = formatEngineDisplay(report);
-      fpEngine.textContent = engDisplay !== "—" ? `Engine: ${engDisplay}` : "—";
+      fpEngine.textContent = pmInfo.text;
+      fpEngine.title = pmInfo.text;
     }
 
     // 4. KPI Counts (Computed from consolidated signals)
@@ -1178,14 +1298,18 @@
         ? `Consolidated (${report.total_reports_count || 1} runs)`
         : (activeReportFilename || (reportSelector && reportSelector.value) || report.filename || report.report_filename || "hiring-signals_report.json");
       const genAt = report.generated_at ? new Date(report.generated_at).toLocaleString() : "Unknown";
-      const model = report.model || (report.data && report.data.model) || "default";
-      const provider = report.provider || report.engine || (report.data && (report.data.provider || report.data.engine)) || "gemini";
+      const pmMeta = resolveHiringProvidersAndModels(report);
+      const provList = pmMeta.providers.length > 0 ? pmMeta.providers : ["gemini"];
+      const modList = pmMeta.models.length > 0 ? pmMeta.models : ["default"];
+      const provLabel = provList.length > 1 ? "Providers" : "Provider";
+      const modLabel = modList.length > 1 ? "Models" : "Model";
 
       if (footerFileName) footerFileName.textContent = filename;
       if (footerGeneratedAt) footerGeneratedAt.textContent = genAt;
-      if (footerEngineName) footerEngineName.textContent = `${provider} (${model})`;
+      if (footerProviderLabel) footerProviderLabel.textContent = `${provLabel}:`;
+      if (footerEngineName) footerEngineName.textContent = `${provList.join(", ")} (${modList.join(", ")})`;
       if (footerMeta) {
-        footerMeta.textContent = `File: ${filename} | Generated: ${genAt} | Engine: ${provider} (${model})`;
+        footerMeta.textContent = `File: ${filename} | Generated: ${genAt} | ${provLabel}: ${provList.join(", ")} | ${modLabel}: ${modList.join(", ")}`;
       }
     }
   }
@@ -1803,6 +1927,8 @@
           sig.hiring_relevance,
           sig.recommendation,
           sig.signal_dimension,
+          (sig.models || []).join(" "),
+          (sig.providers || []).join(" "),
           sig.primary_contributor || "",
           ...(eff.map((c) => `${c.name} ${c.email || ""}`)),
           ...(sig.evidence || []),
@@ -1972,7 +2098,30 @@
       .map((loc) => `<span class="evidence-badge">${escapeHtml(loc)}</span>`)
       .join("");
 
-    const effContribs = getEffectiveContributorsForSignal(sig, activeReportData);
+    const currentReport = (currentMode === "consolidated" && consolidatedReportData)
+      ? consolidatedReportData
+      : activeReportData;
+    const sigProvenance = resolveSignalProvenance(sig, currentReport);
+    let modelRowHtml = "";
+    if (sigProvenance.pairs.length > 0) {
+      const displayVals = sigProvenance.pairs.map((p) => (
+        (sigProvenance.hasMultiProviders && p.provider) ? `${p.provider} / ${p.model}` : p.model
+      ));
+      const tooltipParts = sigProvenance.pairs.map((p) => (
+        p.provider ? `Provider: ${p.provider} · Model: ${p.model}` : `Model: ${p.model}`
+      ));
+      const modelLabel = displayVals.length > 1 ? "Models" : "Model";
+      modelRowHtml = `
+        <div class="finding-model-row">
+          <span class="finding-model-badge" title="${escapeHtml(tooltipParts.join(" | "))}">
+            <span class="model-badge-label">${modelLabel}</span>
+            <span class="model-badge-value">${escapeHtml(displayVals.join(", "))}</span>
+          </span>
+        </div>
+      `;
+    }
+
+    const effContribs = getEffectiveContributorsForSignal(sig, currentReport);
     let contribRowHtml = "";
     if (effContribs && effContribs.length > 0) {
       const isSingle = effContribs.length === 1;
@@ -2053,6 +2202,7 @@
               <span class="confidence-pill">${confPct}% confidence</span>
               ${verifiedBadge}
             </div>
+            ${modelRowHtml}
             ${contribRowHtml}
             <h3 class="signal-title">${escapeHtml(cleanTitle)}</h3>
           </div>

@@ -977,3 +977,119 @@ def test_runner_vertex_404_still_triggers_vertex_panel(
     err = captured.err
     assert "Vertex AI Request Error" in err
     assert "--vertex-location" in err
+
+
+def test_runner_mixed_model_resume_preserves_provenance_and_cumulative_duration(
+    tmp_path: Path,
+) -> None:
+    """Resuming from checkpoint with another provider/model preserves original provenance
+    and computes cumulative duration (restored agents + current session + synthesis)."""
+    from unittest.mock import patch
+
+    from erboard.core.agent_group import AgentGroup
+    from erboard.llm.errors import LLMProviderError
+    from erboard.llm.models import LLMUsage
+    from erboard.review.timing import ReviewClock
+    from erboard.synthesis.models import ReviewSynthesis
+
+    (tmp_path / "app.py").write_text("print('ok')", encoding="utf-8")
+    chk_dir = tmp_path / "chk_reports"
+
+    class TimedAgent(Agent):
+        def __init__(
+            self,
+            name: str,
+            *,
+            duration: float,
+            should_fail: bool = False,
+            ticks: list[float] | None = None,
+        ) -> None:
+            self.name = name
+            self.description = f"Timed agent {name}"
+            self.duration = duration
+            self.should_fail = should_fail
+            self.ticks = ticks if ticks is not None else [0.0]
+
+        @property
+        def group(self) -> AgentGroup:
+            return AgentGroup.QUALITY
+
+        def should_run(self, context: AgentContext) -> bool:
+            return True
+
+        def run(self, context: AgentContext) -> AgentResult:
+            self.ticks[0] += self.duration
+            if self.should_fail:
+                raise LLMProviderError("Timeout under gemini-4-hydrogen")
+            return AgentResult(
+                agent_name=self.name,
+                summary=f"{self.name} done",
+                findings=[],
+                usage=LLMUsage(input_tokens=500, output_tokens=100, total_tokens=600),
+            )
+
+    class FakeClock(ReviewClock):
+        def __init__(self, ticks: list[float]) -> None:
+            self._ticks = ticks
+
+        def monotonic(self) -> float:
+            return self._ticks[0]
+
+    t1 = [0.0]
+    clock1 = FakeClock(t1)
+    a1 = TimedAgent("repository-analyst", duration=10.0, ticks=t1)
+    a2 = TimedAgent("security", duration=20.0, ticks=t1)
+    a3 = TimedAgent("developer-experience", duration=5.0, should_fail=True, ticks=t1)
+
+    runner1 = AgentRunner(
+        agents=[a1, a2, a3],
+        provider="gemini",
+        model="gemini-4-hydrogen",
+        clock=clock1,
+        fail_fast=False,
+    )
+    with patch(
+        "erboard.synthesis.agent.ReviewSynthesisAgent.synthesize",
+        return_value=ReviewSynthesis(executive_summary="Partial"),
+    ):
+        runner1.run_review(tmp_path, checkpoint_dir=chk_dir, resume=True, cleanup_checkpoint=True)
+
+    # Resume with openrouter / gemini-3.5-flash-lite and healed developer-experience
+    t2 = [0.0]
+    clock2 = FakeClock(t2)
+    a1_resumed = TimedAgent("repository-analyst", duration=10.0, ticks=t2)
+    a2_resumed = TimedAgent("security", duration=20.0, ticks=t2)
+    a3_healed = TimedAgent("developer-experience", duration=4.5, should_fail=False, ticks=t2)
+
+    def fake_synth(source_findings: object) -> ReviewSynthesis:
+        t2[0] += 3.0
+        return ReviewSynthesis(executive_summary="Complete")
+
+    runner2 = AgentRunner(
+        agents=[a1_resumed, a2_resumed, a3_healed],
+        llm=_create_mock_llm(),
+        provider="openrouter",
+        model="gemini-3.5-flash-lite",
+        clock=clock2,
+        fail_fast=False,
+    )
+    with patch("erboard.synthesis.agent.ReviewSynthesisAgent.synthesize", side_effect=fake_synth):
+        state2 = runner2.run_review(
+            tmp_path, checkpoint_dir=chk_dir, resume=True, cleanup_checkpoint=True
+        )
+
+    assert state2.execution is not None
+    by_name = {ex.agent_name: ex for ex in state2.execution.agents}
+    # Restored agents retain original gemini / gemini-4-hydrogen
+    assert by_name["repository-analyst"].provider == "gemini"
+    assert by_name["repository-analyst"].model == "gemini-4-hydrogen"
+    assert by_name["security"].provider == "gemini"
+    assert by_name["security"].model == "gemini-4-hydrogen"
+    # Resumed agent + synthesis record new provider/model
+    assert by_name["developer-experience"].provider == "openrouter"
+    assert by_name["developer-experience"].model == "gemini-3.5-flash-lite"
+    assert state2.execution.synthesis_provider == "openrouter"
+    assert state2.execution.synthesis_model == "gemini-3.5-flash-lite"
+
+    # Cumulative duration: 10s + 20s (restored) + 4.5s + 3.0s (session) = 37.5s = 37500ms
+    assert state2.execution.duration_ms == pytest.approx(37500.0, abs=1.0)

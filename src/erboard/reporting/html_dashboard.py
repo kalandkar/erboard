@@ -1151,6 +1151,12 @@ def persist_html_dashboard(
         provider_str = str(getattr(provider_val, "value", provider_val))
         profile_str = getattr(review_config, "profile_str", "auto")
         model_str = getattr(review_config, "model", None)
+        report_providers = list(getattr(report, "providers", None) or [])
+        if not report_providers and provider_str:
+            report_providers = [provider_str]
+        report_models = list(getattr(report, "models", None) or [])
+        if not report_models and model_str:
+            report_models = [model_str]
 
         report_payload: dict[str, Any] = {
             "repository": report.repository,
@@ -1177,12 +1183,20 @@ def persist_html_dashboard(
             "profile": profile_str,
             "provider": provider_str,
             "model": model_str,
+            "providers": report_providers,
+            "models": report_models,
         }
 
         if report.duration_seconds is not None:
             report_payload["duration_seconds"] = report.duration_seconds
         if report.total_usage is not None:
             report_payload["total_usage"] = report.total_usage.model_dump(mode="json")
+        if getattr(report, "synthesis_usage", None) is not None:
+            report_payload["synthesis_usage"] = report.synthesis_usage.model_dump(mode="json")
+        if getattr(report, "synthesis_provider", None):
+            report_payload["synthesis_provider"] = report.synthesis_provider
+        if getattr(report, "synthesis_model", None):
+            report_payload["synthesis_model"] = report.synthesis_model
         if report.policy is not None:
             report_payload["policy"] = {
                 "fail_on": report.policy.threshold.value,
@@ -1296,6 +1310,22 @@ def persist_hiring_signals_dashboard(
         provider_str = str(getattr(provider_val, "value", provider_val))
         profile_str = getattr(review_config, "profile_str", "hiring-signals")
         model_str = getattr(review_config, "model", None)
+        report_providers = list(getattr(report, "providers", None) or [])
+        if not report_providers and getattr(report, "hiring_signals", None) is not None:
+            for sig in report.hiring_signals.signals:
+                for sp in getattr(sig, "providers", None) or []:
+                    if sp and sp not in report_providers:
+                        report_providers.append(sp)
+        if not report_providers and provider_str:
+            report_providers = [provider_str]
+        report_models = list(getattr(report, "models", None) or [])
+        if not report_models and getattr(report, "hiring_signals", None) is not None:
+            for sig in report.hiring_signals.signals:
+                for sm in getattr(sig, "models", None) or []:
+                    if sm and sm not in report_models:
+                        report_models.append(sm)
+        if not report_models and model_str:
+            report_models = [model_str]
 
         ph_data = (
             report.hiring_signals.model_dump(mode="json")
@@ -1341,6 +1371,8 @@ def persist_hiring_signals_dashboard(
             "profile": profile_str,
             "provider": provider_str,
             "model": model_str,
+            "providers": report_providers,
+            "models": report_models,
         }
 
         if report.duration_seconds is not None:

@@ -27,6 +27,8 @@ class AgentExecution(BaseModel):
     error: str | None = None
     result: AgentResult | None = None
     usage: LLMUsage | None = None
+    provider: str | None = None
+    model: str | None = None
 
 
 class ReviewExecution(BaseModel):
@@ -47,6 +49,8 @@ class ReviewExecution(BaseModel):
     total_findings: int = 0
     total_usage: LLMUsage | None = None
     synthesis_usage: LLMUsage | None = None
+    synthesis_provider: str | None = None
+    synthesis_model: str | None = None
 
     def complete(self, completed_at: datetime, duration_ms: float) -> None:
         self.completed_at = completed_at

@@ -323,6 +323,7 @@ class AgentRunner:
         current_agent_execution: AgentExecution | None = None
         agent_started: float | None = None
         successful_agents = 0
+        restored_duration_s = 0.0
 
         try:
             analysis_started_monotonic = self.clock.monotonic()
@@ -371,6 +372,25 @@ class AgentRunner:
                         else None
                     )
                     agent_duration = chk_entry.duration_seconds if chk_entry else 0.0
+                    restored_duration_s += agent_duration
+                    restored_provider = (
+                        chk_entry.provider
+                        if chk_entry and chk_entry.provider
+                        else (
+                            active_checkpoint.provider
+                            if active_checkpoint and active_checkpoint.provider
+                            else None
+                        )
+                    )
+                    restored_model = (
+                        chk_entry.model
+                        if chk_entry and chk_entry.model
+                        else (
+                            active_checkpoint.model
+                            if active_checkpoint and active_checkpoint.model
+                            else None
+                        )
+                    )
                     agent_usage = (
                         restored_res.usage
                         if getattr(restored_res, "usage", None)
@@ -385,6 +405,8 @@ class AgentRunner:
                     execution.finding_count = len(restored_res.findings)
                     execution.duration_ms = agent_duration * 1000
                     execution.usage = agent_usage
+                    execution.provider = restored_provider
+                    execution.model = restored_model
                     execution.completed_at = self.clock.now()
                     successful_agents += 1
                     is_foundation_agent = (
@@ -465,6 +487,8 @@ class AgentRunner:
 
                 execution.status = AgentExecutionStatus.RUNNING
                 execution.started_at = self.clock.now()
+                execution.provider = self.provider
+                execution.model = self.model
                 current_agent_execution = execution
                 agent_started = self.clock.monotonic()
 
@@ -588,7 +612,10 @@ class AgentRunner:
                         )
 
                         review_completed_at = self.clock.now()
-                        review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
+                        review_duration = (
+                            (self.clock.monotonic() - review_started_monotonic)
+                            + restored_duration_s
+                        ) * 1000
                         state.execution.fail(review_completed_at, review_duration)
 
                         raise AuthCircuitBreakerError(
@@ -635,7 +662,9 @@ class AgentRunner:
                         continue
 
                     review_completed_at = self.clock.now()
-                    review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
+                    review_duration = (
+                        (self.clock.monotonic() - review_started_monotonic) + restored_duration_s
+                    ) * 1000
                     state.execution.fail(
                         review_completed_at,
                         review_duration,
@@ -696,6 +725,8 @@ class AgentRunner:
                     supplied_evidence_ids=allowed_evidence_ids,
                     evidence_items=supplied_items,
                     base_dir=checkpoint_dir,
+                    provider=self.provider,
+                    model=self.model,
                 )
 
                 if self.progress is not None:
@@ -800,6 +831,8 @@ class AgentRunner:
                     entry.execution.result = rec_result
                     entry.execution.finding_count = len(rec_result.findings)
                     entry.execution.error = None
+                    entry.execution.provider = self.provider
+                    entry.execution.model = self.model
                     entry.execution.completed_at = self.clock.now()
                     entry.execution.duration_ms = total_agent_duration_ms
                     entry.execution.status = AgentExecutionStatus.COMPLETED
@@ -823,6 +856,8 @@ class AgentRunner:
                         supplied_evidence_ids=rec_allowed_ids,
                         evidence_items=rec_supplied_items,
                         base_dir=checkpoint_dir,
+                        provider=self.provider,
+                        model=self.model,
                     )
 
                     if self.progress is not None:
@@ -912,7 +947,9 @@ class AgentRunner:
                     state.synthesis = synthesis
             except Exception:
                 review_completed_at = self.clock.now()
-                review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
+                review_duration = (
+                    (self.clock.monotonic() - review_started_monotonic) + restored_duration_s
+                ) * 1000
                 state.execution.fail(
                     review_completed_at,
                     review_duration,
@@ -929,6 +966,9 @@ class AgentRunner:
 
             synthesis_fallback = bool(getattr(synthesis, "used_deterministic_fallback", False))
             synthesis_fallback_reason = getattr(synthesis, "fallback_reason", None)
+            if not synthesis_fallback and self.llm is not None:
+                state.execution.synthesis_provider = self.provider
+                state.execution.synthesis_model = self.model
             synthesis_duration = self.clock.monotonic() - synthesis_started_monotonic
             if self.progress is not None:
                 self.progress.on_event(
@@ -941,8 +981,10 @@ class AgentRunner:
                 )
 
             review_completed_at = self.clock.now()
-            review_duration = (self.clock.monotonic() - review_started_monotonic) * 1000
-            total_duration_s = self.clock.monotonic() - review_started_monotonic
+            total_duration_s = (
+                self.clock.monotonic() - review_started_monotonic
+            ) + restored_duration_s
+            review_duration = total_duration_s * 1000
 
             state.execution.total_usage = total_usage
             state.execution.complete(
@@ -989,7 +1031,9 @@ class AgentRunner:
             return state
 
         except KeyboardInterrupt:
-            total_duration_s = self.clock.monotonic() - review_started_monotonic
+            total_duration_s = (
+                self.clock.monotonic() - review_started_monotonic
+            ) + restored_duration_s
             if self.progress is not None:
                 self.progress.on_event(
                     ReviewCancelled(

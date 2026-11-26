@@ -366,6 +366,19 @@ class ReportFormatter:
         if report.total_usage is not None:
             payload["total_usage"] = report.total_usage.model_dump(mode="json")
 
+        if getattr(report, "provider", None):
+            payload["provider"] = report.provider
+        if getattr(report, "model", None):
+            payload["model"] = report.model
+        if getattr(report, "providers", None):
+            payload["providers"] = list(report.providers)
+        if getattr(report, "models", None):
+            payload["models"] = list(report.models)
+        if getattr(report, "synthesis_provider", None):
+            payload["synthesis_provider"] = report.synthesis_provider
+        if getattr(report, "synthesis_model", None):
+            payload["synthesis_model"] = report.synthesis_model
+
         if report.policy is not None:
             payload["policy"] = {
                 "fail_on": report.policy.threshold.value,

@@ -2199,3 +2199,103 @@ def test_resolve_evidence_multiple_ranges_same_file() -> None:
     assert details[0].location == "README.md:380-397"
     assert details[1].location == "README.md:833-850"
     assert locations == ["README.md:380-397", "README.md:833-850"]
+
+
+def test_final_review_report_traces_per_finding_and_run_level_provenance() -> None:
+    intel = RepositoryIntelligence(
+        repository_path="/tmp/prov-repo",
+        repository_name="prov-repo",
+    )
+    state = ReviewState(repository=intel)
+    sec_res = AgentResult(agent_name="security", summary="sec", findings=[])
+    devex_res = AgentResult(agent_name="developer-experience", summary="devex", findings=[])
+    state.add_result(sec_res)
+    state.add_result(devex_res)
+    state.mark_skipped("frontend-engineering")
+
+    now = datetime.now(UTC)
+    state.execution = ReviewExecution(
+        repository_name="prov-repo",
+        repository_path="/tmp/prov-repo",
+        provider="openrouter",
+        model="gemini-3.5-flash-lite",
+        started_at=now,
+        completed_at=now,
+        duration_ms=5000.0,
+        status=AgentExecutionStatus.COMPLETED,
+        synthesis_provider="openrouter",
+        synthesis_model="gemini-3.5-flash-lite",
+        agents=[
+            AgentExecution(
+                agent_name="security",
+                status=AgentExecutionStatus.COMPLETED,
+                duration_ms=4000.0,
+                finding_count=1,
+                provider="gemini",
+                model="gemini-4-hydrogen",
+                result=sec_res,
+            ),
+            AgentExecution(
+                agent_name="developer-experience",
+                status=AgentExecutionStatus.COMPLETED,
+                duration_ms=1000.0,
+                finding_count=1,
+                provider="openrouter",
+                model="gemini-3.5-flash-lite",
+                result=devex_res,
+            ),
+            AgentExecution(
+                agent_name="frontend-engineering",
+                status=AgentExecutionStatus.SKIPPED,
+                finding_count=0,
+            ),
+        ],
+    )
+
+    state.synthesis = ReviewSynthesis(
+        executive_summary="Mixed provider synthesis.",
+        findings=[
+            SynthesizedFinding(
+                finding_ids=["security:1", "developer-experience:1"],
+                title="Cross-agent consensus finding",
+                summary="Observed by both models.",
+                category=FindingCategory.SECURITY,
+                severity=FindingSeverity.HIGH,
+            ),
+            SynthesizedFinding(
+                finding_ids=["security:2"],
+                title="Single-model finding",
+                summary="Observed by gemini-4-hydrogen only.",
+                category=FindingCategory.SECURITY,
+                severity=FindingSeverity.MEDIUM,
+            ),
+        ],
+    )
+
+    report = FinalReviewReport.from_review_state(state)
+    assert report.provider == "openrouter"
+    assert report.model == "gemini-3.5-flash-lite"
+    assert report.providers == ["gemini", "openrouter"]
+    assert report.models == ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
+
+    exec_by_name = {ae.name: ae for ae in report.agent_executions}
+    assert exec_by_name["security"].provider == "gemini"
+    assert exec_by_name["security"].model == "gemini-4-hydrogen"
+    assert exec_by_name["developer-experience"].provider == "openrouter"
+    assert exec_by_name["developer-experience"].model == "gemini-3.5-flash-lite"
+    assert exec_by_name["frontend-engineering"].provider is None
+    assert exec_by_name["frontend-engineering"].model is None
+
+    by_title = {f.title: f for f in report.findings}
+    assert by_title["Cross-agent consensus finding"].models == [
+        "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite",
+    ]
+    assert by_title["Cross-agent consensus finding"].providers == ["gemini", "openrouter"]
+    assert by_title["Single-model finding"].models == ["gemini-4-hydrogen"]
+    assert by_title["Single-model finding"].providers == ["gemini"]
+
+    payload = json.loads(ReportFormatter().format_json(report))
+    assert payload["providers"] == ["gemini", "openrouter"]
+    assert payload["models"] == ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
+    assert payload["findings"][0]["models"] == ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]

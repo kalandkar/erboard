@@ -551,13 +551,21 @@
                 <span class="sev-desc"><span id="stat-tokens"
                     class="font-semibold text-slate-700 dark:text-slate-200">0</span> tokens</span>
               </div>
-              <div class="sev-guide-row">
+              <div class="sev-guide-row telemetry-meta-row">
                 <svg width="6" height="6" viewBox="0 0 6 6" class="shrink-0">
                   <circle cx="3" cy="3" r="3" fill="#6366f1" />
                 </svg>
-                <span class="sev-badge-mini telemetry-badge" style="color: #6366f1;">ENGINE</span>
+                <span id="stat-provider-label" class="sev-badge-mini telemetry-badge" style="color: #6366f1;">PROVIDER</span>
                 <span class="sev-dash">&mdash;</span>
-                <span id="stat-engine" class="sev-desc font-mono">gemini</span>
+                <span id="stat-provider" class="sev-desc telemetry-meta-val font-mono">gemini</span>
+              </div>
+              <div class="sev-guide-row telemetry-meta-row">
+                <svg width="6" height="6" viewBox="0 0 6 6" class="shrink-0">
+                  <circle cx="3" cy="3" r="3" fill="#3b82f6" />
+                </svg>
+                <span id="stat-model-label" class="sev-badge-mini telemetry-badge" style="color: #3b82f6;">MODEL</span>
+                <span class="sev-dash">&mdash;</span>
+                <span id="stat-model" class="sev-desc telemetry-meta-val font-mono">&mdash;</span>
               </div>
               <div class="sev-guide-row">
                 <svg width="6" height="6" viewBox="0 0 6 6" class="shrink-0">
@@ -837,7 +845,7 @@
             <tr
               class="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase tracking-wider font-semibold">
               <th class="py-2.5 px-3">Agent / Discipline</th>
-              <th class="py-2.5 px-3">Status</th>
+              <th class="py-2.5 px-3">Model / Status</th>
               <th class="py-2.5 px-3 text-center">Findings</th>
               <th class="py-2.5 px-3 min-w-[150px]">Duration</th>
               <th class="py-2.5 px-3 text-right">Input Tokens</th>

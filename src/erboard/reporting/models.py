@@ -238,6 +238,8 @@ class AgentExecutionReport(BaseModel):
     total_tokens: int = 0
     summary: str | None = None  # Agent's executive summary if it ran
     error: str | None = None  # Error message if agent failed
+    provider: str | None = None
+    model: str | None = None
 
 
 class RepositoryContributorSummary(BaseModel):
@@ -362,6 +364,15 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
     reports_by_name: dict[str, AgentExecutionReport] = {}
     ordered_names: list[str] = []
 
+    meta = getattr(state, "metadata", None) or {}
+    provenance_map = meta.get("checkpoint_agent_provenance") if isinstance(meta, dict) else None
+    exec_provider = (
+        getattr(state.execution, "provider", None) or None if state.execution is not None else None
+    )
+    exec_model = (
+        getattr(state.execution, "model", None) or None if state.execution is not None else None
+    )
+
     # 1. Inspect state.execution if available
     if state.execution is not None and state.execution.agents:
         for a in state.execution.agents:
@@ -419,6 +430,23 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
             )
 
             agent_err = getattr(a, "error", None)
+            if status == "skipped":
+                agent_provider = None
+                agent_model = None
+            else:
+                prov_entry = provenance_map.get(name) if isinstance(provenance_map, dict) else None
+                agent_provider = (
+                    getattr(a, "provider", None)
+                    or (prov_entry.get("provider") if isinstance(prov_entry, dict) else None)
+                    or exec_provider
+                    or None
+                )
+                agent_model = (
+                    getattr(a, "model", None)
+                    or (prov_entry.get("model") if isinstance(prov_entry, dict) else None)
+                    or exec_model
+                    or None
+                )
 
             report_entry = AgentExecutionReport(
                 name=name,
@@ -431,6 +459,8 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
                 total_tokens=total_tokens,
                 summary=summary,
                 error=agent_err,
+                provider=agent_provider,
+                model=agent_model,
             )
             reports_by_name[name] = report_entry
             if name not in ordered_names:
@@ -448,6 +478,22 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
             input_tokens = getattr(usage, "input_tokens", 0) or 0
             output_tokens = getattr(usage, "output_tokens", 0) or 0
             total_tokens = getattr(usage, "total_tokens", 0) or 0
+            prov_entry = provenance_map.get(name) if isinstance(provenance_map, dict) else None
+            res_data = getattr(res, "data", None) or {}
+            res_provs = res_data.get("providers") if isinstance(res_data, dict) else None
+            res_mods = res_data.get("models") if isinstance(res_data, dict) else None
+            agent_provider = (
+                (prov_entry.get("provider") if isinstance(prov_entry, dict) else None)
+                or (res_provs[0] if isinstance(res_provs, list) and len(res_provs) == 1 else None)
+                or exec_provider
+                or None
+            )
+            agent_model = (
+                (prov_entry.get("model") if isinstance(prov_entry, dict) else None)
+                or (res_mods[0] if isinstance(res_mods, list) and len(res_mods) == 1 else None)
+                or exec_model
+                or None
+            )
 
             report_entry = AgentExecutionReport(
                 name=name,
@@ -459,6 +505,8 @@ def build_agent_execution_reports(state: ReviewState) -> list[AgentExecutionRepo
                 output_tokens=output_tokens,
                 total_tokens=total_tokens,
                 summary=res.summary,
+                provider=agent_provider,
+                model=agent_model,
             )
             reports_by_name[name] = report_entry
             if name not in ordered_names:
@@ -535,6 +583,8 @@ class HiringSignalItem(BaseModel):
     evidence_details: list[ResolvedEvidence] = Field(default_factory=list)
     contributors: list[ContributorAttribution] = Field(default_factory=list)
     primary_contributor: str | None = None
+    providers: list[str] = Field(default_factory=list)
+    models: list[str] = Field(default_factory=list)
 
     @field_validator("severity", mode="before")
     @classmethod
@@ -1010,6 +1060,12 @@ class FinalReviewReport(BaseModel):
     policy: PolicyResult | None = None
     total_usage: LLMUsage | None = None
     synthesis_usage: LLMUsage | None = None
+    provider: str | None = None
+    model: str | None = None
+    providers: list[str] = Field(default_factory=list)
+    models: list[str] = Field(default_factory=list)
+    synthesis_provider: str | None = None
+    synthesis_model: str | None = None
     agent_executions: list[AgentExecutionReport] = Field(default_factory=list)
     repository_overview: ReportRepositoryOverview | None = None
     hiring_signals: HiringSignalsReport | None = None
@@ -1072,8 +1128,15 @@ class FinalReviewReport(BaseModel):
         agents_executed: int = 0
 
         if state.execution is not None:
+            agent_dur_sum_ms = sum(
+                a.duration_ms
+                for a in state.execution.agents
+                if a.duration_ms is not None and a.status != AgentExecutionStatus.SKIPPED
+            )
             if state.execution.duration_ms is not None:
-                duration_s = state.execution.duration_ms / 1000.0
+                duration_s = max(state.execution.duration_ms, agent_dur_sum_ms) / 1000.0
+            elif agent_dur_sum_ms > 0:
+                duration_s = agent_dur_sum_ms / 1000.0
             completed_agents = [
                 a for a in state.execution.agents if a.status == AgentExecutionStatus.COMPLETED
             ]
@@ -1082,6 +1145,8 @@ class FinalReviewReport(BaseModel):
             )
         else:
             agents_executed = len(state.completed_agents())
+
+        agent_executions = build_agent_execution_reports(state)
 
         raw_findings = state.source_findings or state.collect_source_findings()
         synthesis = state.synthesis
@@ -1162,7 +1227,7 @@ class FinalReviewReport(BaseModel):
         # 2. Preserve explicit IDs, auto-assign deterministic category-prefixed IDs
         assigned_findings = assign_consolidated_finding_ids(sorted_findings)
 
-        # 3. Extract multi-agent consensus metadata
+        # 3. Extract multi-agent consensus metadata and provider/model provenance
         consensus_findings: list[SynthesizedFinding] = []
         for f in assigned_findings:
             sources: list[str] = []
@@ -1172,11 +1237,25 @@ class FinalReviewReport(BaseModel):
                     sources.append(agent)
             source_agents = sorted(sources)
             corroboration_count = max(1, len(source_agents))
+
+            # Trace finding_ids back to executing agents in execution order
+            candidate_agents = set(sources) or set(getattr(f, "source_agents", []) or [])
+            traced_models: list[str] = list(getattr(f, "models", []) or [])
+            traced_providers: list[str] = list(getattr(f, "providers", []) or [])
+            for ae in agent_executions:
+                if ae.name in candidate_agents and ae.status != "skipped":
+                    if ae.model and ae.model not in traced_models:
+                        traced_models.append(ae.model)
+                    if ae.provider and ae.provider not in traced_providers:
+                        traced_providers.append(ae.provider)
+
             consensus_findings.append(
                 f.model_copy(
                     update={
                         "source_agents": source_agents,
                         "corroboration_count": corroboration_count,
+                        "models": traced_models,
+                        "providers": traced_providers,
                     }
                 )
             )
@@ -1207,7 +1286,27 @@ class FinalReviewReport(BaseModel):
                     port_result = a.result
                     break
 
+        hiring_providers: list[str] = []
+        hiring_models: list[str] = []
         if port_result is not None:
+            port_data = getattr(port_result, "data", None) or {}
+            data_provs = (
+                list(port_data.get("providers", []) or []) if isinstance(port_data, dict) else []
+            )
+            data_mods = (
+                list(port_data.get("models", []) or []) if isinstance(port_data, dict) else []
+            )
+            for p in data_provs:
+                if p and p not in hiring_providers:
+                    hiring_providers.append(str(p))
+            for m in data_mods:
+                if m and m not in hiring_models:
+                    hiring_models.append(str(m))
+            if duration_s is None and isinstance(port_data, dict):
+                chunk_dur = port_data.get("chunk_duration_seconds")
+                if isinstance(chunk_dur, (int, float)) and chunk_dur > 0:
+                    duration_s = float(chunk_dur)
+
             exec_s, tech_s, nontech_s, limit_s = _parse_hiring_signals_summary(
                 port_result.summary or ""
             )
@@ -1253,6 +1352,19 @@ class FinalReviewReport(BaseModel):
                     getattr(f, "impact", "") or "",
                     evidence_paths=combined_ev,
                 )
+
+                f_providers = [str(p) for p in (getattr(f, "providers", None) or []) if p]
+                f_models = [str(m) for m in (getattr(f, "models", None) or []) if m]
+                if not f_providers and len(hiring_providers) == 1:
+                    f_providers = list(hiring_providers)
+                if not f_models and len(hiring_models) == 1:
+                    f_models = list(hiring_models)
+                for p in f_providers:
+                    if p not in hiring_providers:
+                        hiring_providers.append(p)
+                for m in f_models:
+                    if m not in hiring_models:
+                        hiring_models.append(m)
 
                 matched_sig_idx: int | None = None
                 for s_idx, existing_sig in enumerate(signal_items):
@@ -1307,6 +1419,10 @@ class FinalReviewReport(BaseModel):
                     merged_sig_primary = (
                         merged_sig_contribs[0].name if merged_sig_contribs else None
                     )
+                    merged_sig_providers = list(
+                        dict.fromkeys(list(existing_sig.providers) + f_providers)
+                    )
+                    merged_sig_models = list(dict.fromkeys(list(existing_sig.models) + f_models))
 
                     signal_items[matched_sig_idx] = existing_sig.model_copy(
                         update={
@@ -1319,6 +1435,8 @@ class FinalReviewReport(BaseModel):
                             "recommendation": rich_rec,
                             "contributors": merged_sig_contribs,
                             "primary_contributor": merged_sig_primary,
+                            "providers": merged_sig_providers,
+                            "models": merged_sig_models,
                         }
                     )
                 else:
@@ -1362,6 +1480,8 @@ class FinalReviewReport(BaseModel):
                             evidence_details=details,
                             contributors=sig_contribs,
                             primary_contributor=sig_primary,
+                            providers=f_providers,
+                            models=f_models,
                         )
                     )
 
@@ -1458,9 +1578,13 @@ class FinalReviewReport(BaseModel):
 
         total_usage: LLMUsage | None = None
         synthesis_usage: LLMUsage | None = None
+        synthesis_provider: str | None = None
+        synthesis_model: str | None = None
         if state.execution is not None:
             total_usage = state.execution.total_usage
             synthesis_usage = state.execution.synthesis_usage
+            synthesis_provider = getattr(state.execution, "synthesis_provider", None)
+            synthesis_model = getattr(state.execution, "synthesis_model", None)
 
         stats = ReviewStatistics(
             agents_executed=agents_executed,
@@ -1472,7 +1596,43 @@ class FinalReviewReport(BaseModel):
             completion_tokens=total_usage.output_tokens if total_usage else None,
         )
 
-        agent_executions = build_agent_execution_reports(state)
+        # Collect order-preserving unique providers and models across executed agents & synthesis
+        providers_list: list[str] = []
+        models_list: list[str] = []
+        for ae in agent_executions:
+            if ae.status == "skipped":
+                continue
+            if ae.provider and ae.provider not in providers_list:
+                providers_list.append(ae.provider)
+            if ae.model and ae.model not in models_list:
+                models_list.append(ae.model)
+        if synthesis_provider and synthesis_provider not in providers_list:
+            providers_list.append(synthesis_provider)
+        if synthesis_model and synthesis_model not in models_list:
+            models_list.append(synthesis_model)
+        for hp in hiring_providers:
+            if hp and hp not in providers_list:
+                providers_list.append(hp)
+        for hm in hiring_models:
+            if hm and hm not in models_list:
+                models_list.append(hm)
+        if state.execution is not None:
+            if state.execution.provider and not providers_list:
+                providers_list.append(state.execution.provider)
+            if state.execution.model and not models_list:
+                models_list.append(state.execution.model)
+
+        top_provider = (
+            state.execution.provider
+            if state.execution is not None and state.execution.provider
+            else (providers_list[0] if providers_list else None)
+        )
+        top_model = (
+            state.execution.model
+            if state.execution is not None and state.execution.model
+            else (models_list[0] if models_list else None)
+        )
+
         meta = getattr(state, "metadata", None) or {}
         failed_agent_names = list(
             meta.get("failed_agent_names")
@@ -1510,6 +1670,12 @@ class FinalReviewReport(BaseModel):
             raw_findings=enriched_raw_findings,
             total_usage=total_usage,
             synthesis_usage=synthesis_usage,
+            provider=top_provider,
+            model=top_model,
+            providers=providers_list,
+            models=models_list,
+            synthesis_provider=synthesis_provider,
+            synthesis_model=synthesis_model,
             agent_executions=agent_executions,
             repository_overview=repo_overview,
             hiring_signals=hiring_signals_report,
