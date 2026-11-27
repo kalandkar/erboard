@@ -283,13 +283,17 @@ class IgnoreMatcher:
             return False
 
         ignored = False
-        if self.respect_gitignore and self._gitignore_rules:
-            ignored = self._evaluate_rules(
-                self._gitignore_rules,
-                rel_posix,
-                is_dir=is_dir,
-                initial=ignored,
-            )
+        if self.respect_gitignore:
+            git_ignored = filter_gitignored(self.repo_root, [rel_posix]) if not is_dir else None
+            if git_ignored is not None:
+                ignored = rel_posix in git_ignored
+            elif self._gitignore_rules:
+                ignored = self._evaluate_rules(
+                    self._gitignore_rules,
+                    rel_posix,
+                    is_dir=is_dir,
+                    initial=ignored,
+                )
 
         if self._erboardignore_rules:
             ignored = self._evaluate_rules(

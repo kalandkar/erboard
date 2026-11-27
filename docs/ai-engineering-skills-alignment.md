@@ -108,7 +108,7 @@ flowchart TD
 
 * **Verifiable Evidence Provenance (`ev-...`):** Every code slice is registered with a deterministic evidence ID (`ev-...`) mapped to exact `file_path:line_start-line_end` coordinates. Findings lacking valid registered evidence IDs are rejected or coerced (`evidence_coercion.py`).
 
-* **Data Hygiene & Secret Redaction:** Automatically excludes binary artifacts, summarizes bloated lockfiles (`uv.lock`, `package-lock.json`) to a 30-line structural header, preserves safe templates (`.env.example`), and strips sensitive files (`.env`, `id_rsa`, `cert.pem`, `credentials.json`, `.aws/credentials`) before any prompt leaves the machine.
+* **Data Hygiene & Secret Redaction:** Automatically excludes binary artifacts, summarizes bloated lockfiles (`uv.lock`, `package-lock.json`) to a 30-line structural header, respects `.gitignore`/`.erboardignore` exclusions, preserves safe templates (`.env.example`), strips sensitive credential files (`.env`, `id_rsa`, `cert.pem`, `credentials*.json`, `keys*.json`, `secrets.*`, `.aws/`, `.ssh/`, `.gnupg/`), and deterministically redacts inline secret literals locally (`<REDACTED_SECRET:...>`) before any prompt leaves the machine or hits `context.md`.
 
 </td>
 </tr>

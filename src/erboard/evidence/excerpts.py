@@ -31,7 +31,7 @@ def extract_relevant_excerpt_with_redaction(
     raw_content = path.read_text(
         encoding="utf-8",
     )
-    redaction = redact_secrets(raw_content)
+    redaction = redact_secrets(raw_content, file_path=path)
     lines = redaction.text.splitlines()
 
     if not lines:

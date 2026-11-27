@@ -122,3 +122,48 @@ def test_redact_secrets_preserves_non_secrets_and_placeholders() -> None:
     assert res.redaction_count == 0
     assert res.categories == ()
     assert res.text == safe_content
+
+
+def test_redact_secrets_audit_edge_cases() -> None:
+    # 1. Python/TS type annotations, identifier refs, regex configs, and kebab-case slugs preserved
+    safe_code = "\n".join(
+        [
+            "class UserCreate(BaseModel):",
+            "    password: SecretStr",
+            "    api_key: SecretString",
+            "",
+            "password = userPassword",
+            "api_key = clientApiKey",
+            'password_regex = "^(?=.*[A-Z])(?=.*[0-9]).{8,}$"',
+            'css_class = "sk-dashboard-navigation-bar"',
+        ]
+    )
+    safe_res_default = redact_secrets(safe_code)
+    assert safe_res_default.redaction_count == 0
+    assert safe_res_default.text == safe_code
+
+    safe_res_py = redact_secrets(safe_code, file_path="models.py")
+    assert safe_res_py.redaction_count == 0
+    assert safe_res_py.text == safe_code
+
+    # 2. Typed literals, trailing-hyphen AIza key, sk-proj key, and password-only Redis URI
+    leaky_code = "\n".join(
+        [
+            'api_key: str = "live_unprefixed_secret_987654"',
+            'const apiKey: string = "live_ts_unprefixed_secret_12345"',
+            'google_key = "AIzaSyD9xYzAbCdEfGhIjKlMnOpQrStUvWxYz1-"',
+            'openai_key = "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"',
+            'redis_url = "redis://:MyProdRedisPass99@localhost:6379/0"',
+        ]
+    )
+    leaky_res = redact_secrets(leaky_code, file_path="config.ts")
+
+    assert leaky_res.redaction_count == 5
+    assert "live_unprefixed_secret_987654" not in leaky_res.text
+    assert "live_ts_unprefixed_secret_12345" not in leaky_res.text
+    assert "AIzaSyD9" not in leaky_res.text
+    assert '<REDACTED_SECRET:google_api_key>-"' not in leaky_res.text
+    assert '"<REDACTED_SECRET:google_api_key>"' in leaky_res.text
+    assert '"<REDACTED_SECRET:openai_api_key>"' in leaky_res.text
+    assert "MyProdRedisPass99" not in leaky_res.text
+    assert "redis://:<REDACTED_SECRET:uri_password>@localhost:6379/0" in leaky_res.text

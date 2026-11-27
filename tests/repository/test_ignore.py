@@ -92,3 +92,19 @@ def test_ignore_matcher_real_git_repo_and_erboardignore(tmp_path: Path) -> None:
     assert "app.log" not in files
     assert "scratch/dump.txt" not in files
     assert "private_notes.txt" not in files
+
+
+def test_ignore_matcher_is_ignored_honors_nested_gitignore_in_git_repo(tmp_path: Path) -> None:
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    subdir = tmp_path / "subdir"
+    subdir.mkdir()
+    (subdir / ".gitignore").write_text("local_secret.json\n*.tmp\n", encoding="utf-8")
+    (subdir / "local_secret.json").write_text('{"token": "secret"}\n', encoding="utf-8")
+    (subdir / "notes.tmp").write_text("temp\n", encoding="utf-8")
+    (subdir / "keep.py").write_text("print('keep')\n", encoding="utf-8")
+
+    matcher = IgnoreMatcher(tmp_path)
+
+    assert matcher.is_ignored(Path("subdir/local_secret.json")) is True
+    assert matcher.is_ignored(Path("subdir/notes.tmp")) is True
+    assert matcher.is_ignored(Path("subdir/keep.py")) is False

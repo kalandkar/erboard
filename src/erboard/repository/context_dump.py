@@ -404,7 +404,7 @@ def generate_repo_context_dump(
 
         try:
             raw_content = path.read_text(encoding="utf-8", errors="ignore")
-            redaction = redact_secrets(raw_content)
+            redaction = redact_secrets(raw_content, file_path=path)
             content = redaction.text
             if redaction.redaction_count > 0:
                 redacted_files_count += 1

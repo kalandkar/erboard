@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -14,6 +15,27 @@ class RedactionResult:
     categories: tuple[str, ...]
 
 
+_SOURCE_CODE_EXTENSIONS = frozenset(
+    {
+        ".py",
+        ".js",
+        ".ts",
+        ".tsx",
+        ".jsx",
+        ".java",
+        ".go",
+        ".rs",
+        ".rb",
+        ".php",
+        ".cs",
+        ".cpp",
+        ".c",
+        ".h",
+        ".swift",
+        ".kt",
+    }
+)
+
 _PRIVATE_KEY_BLOCK_RE = re.compile(
     r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----"
     r"[\s\S]*?"
@@ -21,16 +43,24 @@ _PRIVATE_KEY_BLOCK_RE = re.compile(
 )
 
 _TIER_A_PREFIX_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35,}\b")),
-    ("google_vertex_key", re.compile(r"\bAQ\.[0-9A-Za-z_-]{20,}\b")),
+    ("google_api_key", re.compile(r"(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35,}(?![A-Za-z0-9_-])")),
+    ("google_vertex_key", re.compile(r"(?<![A-Za-z0-9_-])AQ\.[0-9A-Za-z_-]{20,}(?![A-Za-z0-9_-])")),
     ("openrouter_api_key", re.compile(r"\bsk-or-v1-[0-9a-fA-F]{32,}\b")),
-    ("anthropic_api_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}\b")),
-    ("openai_api_key", re.compile(r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}\b")),
+    (
+        "anthropic_api_key",
+        re.compile(r"(?<![A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])"),
+    ),
+    (
+        "openai_api_key",
+        re.compile(
+            r"(?<![A-Za-z0-9_-])sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])"
+        ),
+    ),
     ("aws_access_key", re.compile(r"\b(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b")),
     ("github_token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b")),
     ("github_token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{22,}\b")),
-    ("gitlab_token", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b")),
-    ("slack_token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
+    ("gitlab_token", re.compile(r"(?<![A-Za-z0-9_-])glpat-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])")),
+    ("slack_token", re.compile(r"(?<![A-Za-z0-9_-])xox[baprs]-[A-Za-z0-9-]{10,}(?![A-Za-z0-9_-])")),
     (
         "slack_webhook",
         re.compile(r"https://hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]+"),
@@ -39,20 +69,23 @@ _TIER_A_PREFIX_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("huggingface_token", re.compile(r"\bhf_[A-Za-z0-9]{20,}\b")),
     (
         "jwt_token",
-        re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+        re.compile(
+            r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?![A-Za-z0-9_-])"
+        ),
     ),
 )
 
 _URI_PASSWORD_RE = re.compile(
     r"((?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|amqps|https?|ftp)"
-    r"://[^/\s:@\"'`]+:)([^/\s\"'`]{4,})(@[^/\s:@\"'`,;)}\]]+)"
+    r"://[^/\s:@\"'`]*:)([^/\s\"'`]{4,})(@[^/\s:@\"'`,;)}\]]+)"
 )
 
 _BEARER_TOKEN_RE = re.compile(r"(?i)\b(Bearer[ \t]+)([A-Za-z0-9._~+/=-]{20,})")
 
 _QUOTED_ASSIGNMENT_RE = re.compile(
     r"(?P<prefix>(?:^|(?<=[\s{,(]))(?:export[ \t]+)?(?:[\"']?)"
-    r"(?P<key>[A-Za-z_][A-Za-z0-9_.-]*)(?:[\"']?)[ \t]*[:=][ \t]*)"
+    r"(?P<key>[A-Za-z_][A-Za-z0-9_.-]*)(?:[\"']?)"
+    r"(?:[ \t]*:[ \t]*[A-Za-z0-9_.\[\] |?,<>]+[ \t]*=[ \t]*|[ \t]*[:=][ \t]*))"
     r"(?:\"(?P<dq>(?:\\.|[^\"\\\r\n])+)\"|'(?P<sq>(?:\\.|[^'\\\r\n])+)'"
     r"|`(?P<bq>(?:\\.|[^`\\\r\n])+)`)"
 )
@@ -105,6 +138,32 @@ _NON_SECRET_SUFFIXES = (
     "_prompt",
     "_message",
     "_error",
+    "_regex",
+    "_pattern",
+    "_policy",
+    "_rule",
+    "_rules",
+    "_format",
+    "_length",
+    "_min_length",
+    "_max_length",
+    "_url",
+    "_path",
+    "_file",
+    "_dir",
+    "_help",
+    "_description",
+    "_prefix",
+    "_suffix",
+    "_type",
+    "_mode",
+    "_count",
+    "_schema",
+    "_class",
+    "_cls",
+    "_hash",
+    "_algo",
+    "_algorithm",
 )
 
 _PASSWORD_TERMS = ("password", "passwd", "db_pass")
@@ -182,8 +241,9 @@ _ENV_VAR_NAME_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$")
 _SHELL_VAR_RE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
 _PERCENT_FMT_RE = re.compile(r"^%\([A-Za-z_][A-Za-z0-9_]*\)[sdfr]$")
 _DOTTED_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$")
-_LOWER_IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
+_ALPHA_IDENT_RE = re.compile(r"^[A-Za-z_]+$")
 _CAMEL_BOUNDARY_RE = re.compile(r"([a-z0-9])([A-Z])")
+_OPENAI_LOWER_KEBAB_RE = re.compile(r"^[a-z-]+$")
 
 
 def _shannon_entropy(value: str) -> float:
@@ -286,12 +346,28 @@ def _is_uri_password_placeholder(password: str) -> bool:
 def _should_skip_bare_value(value: str, *, is_password: bool) -> bool:
     if any(ch in value for ch in ("(", ")", "[", "]", "{", "}", ";", ",", " ", "\t")):
         return True
-    if _DOTTED_IDENT_RE.match(value) or _LOWER_IDENT_RE.match(value):
+    if _DOTTED_IDENT_RE.match(value) or _ALPHA_IDENT_RE.match(value):
         return True
     return _is_likely_placeholder(value, is_password=is_password)
 
 
-def redact_secrets(text: str) -> RedactionResult:
+def _should_skip_tier_a_match(category: str, matched_text: str) -> bool:
+    if category != "openai_api_key":
+        return False
+    body = matched_text[3:]
+    if _OPENAI_LOWER_KEBAB_RE.match(body):
+        return True
+    lower = matched_text.lower()
+    return any(token in lower for token in _PLACEHOLDER_SUBSTRINGS)
+
+
+def _is_source_code_path(file_path: str | Path | None) -> bool:
+    if file_path is None:
+        return False
+    return Path(file_path).suffix.lower() in _SOURCE_CODE_EXTENSIONS
+
+
+def redact_secrets(text: str, *, file_path: str | Path | None = None) -> RedactionResult:
     """Redact inline secrets deterministically while preserving 1-to-1 line count."""
     if not text:
         return RedactionResult(text=text, redaction_count=0, categories=())
@@ -316,7 +392,9 @@ def redact_secrets(text: str) -> RedactionResult:
     # Tier A.2: High-confidence provider/token prefixes
     for category, pattern in _TIER_A_PREFIX_RULES:
 
-        def _replace_prefix(_match: re.Match[str], cat: str = category) -> str:
+        def _replace_prefix(match: re.Match[str], cat: str = category) -> str:
+            if _should_skip_tier_a_match(cat, match.group(0)):
+                return match.group(0)
             record(cat)
             return f"<REDACTED_SECRET:{cat}>"
 
@@ -368,26 +446,28 @@ def redact_secrets(text: str) -> RedactionResult:
 
     result = _QUOTED_ASSIGNMENT_RE.sub(_replace_quoted_assignment, result)
 
-    # Tier B.2: Unquoted .env / INI / YAML bare literal assignments
-    def _replace_bare_assignment(match: re.Match[str], separator: str) -> str:
-        raw_key = match.group("key")
-        is_sensitive, is_password = _classify_sensitive_identifier(raw_key)
-        if not is_sensitive:
-            return match.group(0)
+    # Tier B.2: Unquoted .env / INI / YAML bare literal assignments (skipped on source code)
+    if not _is_source_code_path(file_path):
 
-        value = match.group("value").strip()
-        if _should_skip_bare_value(value, is_password=is_password):
-            return match.group(0)
+        def _replace_bare_assignment(match: re.Match[str]) -> str:
+            raw_key = match.group("key")
+            is_sensitive, is_password = _classify_sensitive_identifier(raw_key)
+            if not is_sensitive:
+                return match.group(0)
 
-        category = "password" if is_password else "generic_secret"
-        record(category)
-        full = match.group(0)
-        val_start = match.start("value") - match.start(0)
-        val_end = match.end("value") - match.start(0)
-        return f"{full[:val_start]}<REDACTED_SECRET:{category}>{full[val_end:]}"
+            value = match.group("value").strip()
+            if _should_skip_bare_value(value, is_password=is_password):
+                return match.group(0)
 
-    result = _BARE_ENV_INI_RE.sub(lambda m: _replace_bare_assignment(m, "="), result)
-    result = _BARE_YAML_RE.sub(lambda m: _replace_bare_assignment(m, ":"), result)
+            category = "password" if is_password else "generic_secret"
+            record(category)
+            full = match.group(0)
+            val_start = match.start("value") - match.start(0)
+            val_end = match.end("value") - match.start(0)
+            return f"{full[:val_start]}<REDACTED_SECRET:{category}>{full[val_end:]}"
+
+        result = _BARE_ENV_INI_RE.sub(_replace_bare_assignment, result)
+        result = _BARE_YAML_RE.sub(_replace_bare_assignment, result)
 
     return RedactionResult(
         text=result,

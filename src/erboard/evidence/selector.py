@@ -268,7 +268,7 @@ class EvidenceSelector:
                 raw_content = path.read_text(
                     encoding="utf-8",
                 )
-                redaction = redact_secrets(raw_content)
+                redaction = redact_secrets(raw_content, file_path=path)
                 content = redaction.text
 
                 line_start = 1

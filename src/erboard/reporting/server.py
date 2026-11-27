@@ -674,7 +674,7 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
             if b"\x00" in raw_bytes[:4096]:
                 self._send_json_error(400, "Binary files cannot be displayed")
                 return
-            content = redact_secrets(raw_bytes.decode("utf-8")).text
+            content = redact_secrets(raw_bytes.decode("utf-8"), file_path=target_file).text
         except UnicodeDecodeError:
             self._send_json_error(400, "Binary files cannot be displayed")
             return
