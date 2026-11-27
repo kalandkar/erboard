@@ -43,3 +43,8 @@ tmp/
 .cache/
 context.md
 saveToMd.py
+
+# Local test runner configs & logs
+config.json
+keys.json
+.erb_continuous_logs/

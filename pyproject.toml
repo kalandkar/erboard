@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "AI-powered engineering review system for software repositories"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE.txt"]
 dependencies = [
     "pydantic>=2.11,<3",
     "typer>=0.16,<1",
@@ -33,7 +34,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.uv]

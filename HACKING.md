@@ -99,6 +99,12 @@ Tests pure domain logic, Pydantic v2 schemas, static analyzers, agent category c
 uv run pytest -q -p no:randomly --ignore=tests/integration --ignore=tests/e2e
 ```
 
+With coverage reporting:
+
+```shell
+uv run pytest --cov=erboard -p no:randomly --ignore=tests/integration --ignore=tests/e2e
+```
+
 ### 2. Integration & Browser E2E Tests
 
 Exercises real loopback HTTP servers (`127.0.0.1:0`), real `git blame -w` repositories, OS subprocesses (`SIGINT` cancellation and `stdout` purity), installer scripts, and headless Chromium via Playwright:
@@ -169,7 +175,7 @@ erboard/
 │   ├── evidence/             # Evidence selector and models
 │   ├── llm/                  # Providers (Gemini, OpenRouter, Ollama) and factories
 │   ├── policy/               # Quality gates, thresholds, and policy evaluation
-│   ├── progress/             # Rich live terminal progress reporting
+│   ├── progress.py           # Rich live terminal progress reporting
 │   ├── report/               # Report models, renderers, text and JSON builders
 │   ├── reporting/            # HTML dashboard server, templates, and formatting
 │   ├── repository/           # Static repository analysis and intelligence
