@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # ============================================================================
-#  install.sh — One-line installer for Engineering Review Board (ERBoard)
+#  install.sh — One-line installer for ERBoard (Engineering Review Board)
 #  Usage: curl -fsSL https://raw.githubusercontent.com/kalandkar/erboard/main/install.sh | bash
 # ============================================================================
 set -euo pipefail
 
 # ---- Configuration ---------------------------------------------------------
-ERB_REPO_URL="${ERB_REPO_URL:-https://github.com/kalandkar/erboard.git}"
-REPO_URL="$ERB_REPO_URL"
 PACKAGE_NAME="erboard"
+INSTALL_SOURCE="${ERB_INSTALL_SOURCE:-${ERBOARD_INSTALL_SOURCE:-$PACKAGE_NAME}}"
 BIN_DIR="$HOME/.local/bin"
 ERB_HOME="${ERB_HOME:-$HOME/.erboard}"
 # ----------------------------------------------------------------------------
@@ -132,10 +131,17 @@ fi
 # ---- Install ERBoard -----------------------------------------------------------
 mkdir -p "$BIN_DIR"
 
-GIT_REPO_SRC="$REPO_URL"
-if [[ "$GIT_REPO_SRC" != git+* ]]; then
-    GIT_REPO_SRC="git+${GIT_REPO_SRC%.git}.git"
-fi
+USE_TESTPYPI=0
+REMOTE_SRC="$INSTALL_SOURCE"
+case "$REMOTE_SRC" in
+    testpypi|https://test.pypi.org/simple|https://test.pypi.org/simple/)
+        USE_TESTPYPI=1
+        REMOTE_SRC="$PACKAGE_NAME"
+        ;;
+    http://*.git|https://*.git)
+        REMOTE_SRC="git+${REMOTE_SRC}"
+        ;;
+esac
 
 if [ "$INSTALL_METHOD" = "uv" ]; then
     info "Installing globally via uv tool..."
@@ -145,8 +151,14 @@ if [ "$INSTALL_METHOD" = "uv" ]; then
         else
             uv tool install --python 3.13 --compile-bytecode --force "$SCRIPT_DIR"
         fi
+    elif [ "$USE_TESTPYPI" -eq 1 ]; then
+        uv tool install --python 3.13 --compile-bytecode --force \
+            --default-index https://test.pypi.org/simple/ \
+            --index https://pypi.org/simple/ \
+            --index-strategy unsafe-best-match \
+            "$REMOTE_SRC"
     else
-        uv tool install --python 3.13 --compile-bytecode --force "$GIT_REPO_SRC"
+        uv tool install --python 3.13 --compile-bytecode --force "$REMOTE_SRC"
     fi
     ok "Installed via uv tool."
 
@@ -154,8 +166,13 @@ elif [ "$INSTALL_METHOD" = "pipx" ]; then
     info "Installing globally via pipx..."
     if [ "$IS_LOCAL_SOURCE" -eq 1 ]; then
         pipx install --force "$SCRIPT_DIR"
+    elif [ "$USE_TESTPYPI" -eq 1 ]; then
+        pipx install --force \
+            --index-url https://test.pypi.org/simple/ \
+            --pip-args="--extra-index-url https://pypi.org/simple/" \
+            "$REMOTE_SRC"
     else
-        pipx install --force "$GIT_REPO_SRC"
+        pipx install --force "$REMOTE_SRC"
     fi
     ok "Installed via pipx."
 
@@ -167,8 +184,13 @@ elif [ "$INSTALL_METHOD" = "venv" ]; then
     "$VENV_DIR/bin/pip" install --upgrade pip --quiet
     if [ "$IS_LOCAL_SOURCE" -eq 1 ]; then
         "$VENV_DIR/bin/pip" install "$SCRIPT_DIR" --quiet
+    elif [ "$USE_TESTPYPI" -eq 1 ]; then
+        "$VENV_DIR/bin/pip" install \
+            --index-url https://test.pypi.org/simple/ \
+            --extra-index-url https://pypi.org/simple/ \
+            "$REMOTE_SRC" --quiet
     else
-        "$VENV_DIR/bin/pip" install "$GIT_REPO_SRC" --quiet
+        "$VENV_DIR/bin/pip" install "$REMOTE_SRC" --quiet
     fi
     ln -sf "$VENV_DIR/bin/erboard" "$BIN_DIR/erboard"
     ok "Installed standalone into $VENV_DIR with symlink at $BIN_DIR/erboard."

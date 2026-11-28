@@ -134,7 +134,7 @@ flowchart TD
 
 * **Multi-Agent Synthesis & Consensus (`ReviewSynthesisAgent`):** Consolidates overlapping specialist observations, deduplicates redundant alerts, preserves multi-agent consensus provenance (`finding_ids`), and extracts cross-cutting architectural themes.
 
-* **Fault-Tolerant State & Checkpointing (`ReviewState` & `ReviewCheckpoint`):** Persists incremental review state to `~/.erboard/checkpoints/` after every agent completes. Interrupted or rate-limited runs resume seamlessly from the last completed agent (or pass `--fresh` to start over), while `HiringSignalAgent` forwards compact signal summaries across sequential `context.md` chunks to prevent duplicate findings.
+* **Fault-Tolerant State & Checkpointing (`ReviewState` & `ReviewCheckpoint`):** Persists incremental review state to `~/.erboard/reports/<project>/checkpoint.json` after every agent completes. Interrupted or rate-limited runs resume seamlessly from the last completed agent (or pass `--fresh` to start over), while `HiringSignalAgent` forwards compact signal summaries across sequential `context.md` chunks to prevent duplicate findings.
 
 * **Runtime Guardrails & CI/CD Governance:**
   * `FindingValidator` blocks specialists from emitting findings outside their declared domain category contract.

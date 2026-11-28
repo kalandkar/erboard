@@ -62,7 +62,13 @@ function Exit-Script {
 # Configuration
 $script:RepoOwner = "kalandkar"
 $script:PackageName = "erboard"
-$script:RepoUrl = "https://github.com/$script:RepoOwner/$script:PackageName"
+$script:InstallSourceOverride = if (-not [string]::IsNullOrWhiteSpace($env:ERB_INSTALL_SOURCE)) {
+    $env:ERB_INSTALL_SOURCE.Trim()
+} elseif (-not [string]::IsNullOrWhiteSpace($env:ERBOARD_INSTALL_SOURCE)) {
+    $env:ERBOARD_INSTALL_SOURCE.Trim()
+} else {
+    $null
+}
 
 # Terminal ANSI color detection (ASCII-only fallback)
 $script:SupportsAnsi = $false
@@ -215,12 +221,26 @@ try {
         return
     }
 
-    # Verify Git for remote git+https installs
-    if (-not $isLocalSource) {
+    # Resolve remote install source (defaults to PyPI package; supports ERB_INSTALL_SOURCE / ERBOARD_INSTALL_SOURCE)
+    $useTestPyPI = $false
+    $remoteSource = $script:PackageName
+    if (-not [string]::IsNullOrWhiteSpace($script:InstallSourceOverride)) {
+        if ($script:InstallSourceOverride -match '^(testpypi|https://test\.pypi\.org/simple/?)$') {
+            $useTestPyPI = $true
+            $remoteSource = $script:PackageName
+        } elseif ($script:InstallSourceOverride -match '^https?://.*\.git$') {
+            $remoteSource = "git+" + $script:InstallSourceOverride
+        } else {
+            $remoteSource = $script:InstallSourceOverride
+        }
+    }
+
+    # Verify Git only when installing from a git+ source
+    if ((-not $isLocalSource) -and ($remoteSource -like "git+*")) {
         $gitCmd = Get-Command git -ErrorAction SilentlyContinue
         if ($null -eq $gitCmd) {
             Write-ErrorMessage "Git is not installed or not available on PATH."
-            Write-InfoMessage "Git is required to install ERBoard directly from GitHub."
+            Write-InfoMessage "Git is required to install ERBoard from $remoteSource."
             Write-InfoMessage "Install Git for Windows: https://git-scm.com/download/win"
             Write-InfoMessage "Or via winget: winget install --id Git.Git -e --source winget"
             Exit-Script 1
@@ -337,8 +357,15 @@ try {
                 $uvArgs += "--editable"
             }
             $uvArgs += $localSourceDir
+        } elseif ($useTestPyPI) {
+            $uvArgs += @(
+                "--default-index", "https://test.pypi.org/simple/",
+                "--index", "https://pypi.org/simple/",
+                "--index-strategy", "unsafe-best-match",
+                $remoteSource
+            )
         } else {
-            $uvArgs += ("git+" + $script:RepoUrl + ".git")
+            $uvArgs += $remoteSource
         }
         Write-Verbose "Executing: uv $($uvArgs -join ' ')"
         & uv $uvArgs
@@ -357,8 +384,14 @@ try {
             } else {
                 $pipxArgs += $localSourceDir
             }
+        } elseif ($useTestPyPI) {
+            $pipxArgs += @(
+                "--index-url", "https://test.pypi.org/simple/",
+                "--pip-args=--extra-index-url https://pypi.org/simple/",
+                $remoteSource
+            )
         } else {
-            $pipxArgs += ("git+" + $script:RepoUrl + ".git")
+            $pipxArgs += $remoteSource
         }
         Write-Verbose "Executing: pipx $($pipxArgs -join ' ')"
         & pipx $pipxArgs
@@ -398,8 +431,14 @@ try {
             } else {
                 $pipInstallArgs += $localSourceDir
             }
+        } elseif ($useTestPyPI) {
+            $pipInstallArgs += @(
+                "--index-url", "https://test.pypi.org/simple/",
+                "--extra-index-url", "https://pypi.org/simple/",
+                $remoteSource
+            )
         } else {
-            $pipInstallArgs += ("git+" + $script:RepoUrl + ".git")
+            $pipInstallArgs += $remoteSource
         }
         $pipInstallArgs += "--quiet"
         Write-Verbose "Executing: $venvPip $($pipInstallArgs -join ' ')"

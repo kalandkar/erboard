@@ -16,7 +16,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/kalandkar/erboard"
+Homepage = "https://erboard.pages.dev"
+Documentation = "https://erboard.pages.dev/docs/"
 Repository = "https://github.com/kalandkar/erboard"
 Issues = "https://github.com/kalandkar/erboard/issues"
 

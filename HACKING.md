@@ -63,7 +63,7 @@ ERBoard separates machine-readable output from diagnostic logs:
 
 - **`stdout` Purity**: Structured outputs (`--format json`, `erboard analyze`, `erboard evidence`) are written exclusively to `stdout`. Never print debug messages or progress banners to `stdout`.
 - **`stderr` Diagnostics (`--debug`)**: Passing `--debug` (e.g., `uv run erboard review . --debug`) emits provider latency, HTTP retry/rate-pacer events (`AdaptiveRatePacer`), checkpoint hydration logs, and Ollama `<think>` reasoning traces to `stderr`.
-- **Checkpoints & State**: Incremental review state is persisted under `~/.erboard/checkpoints/` (or `$ERB_HOME/checkpoints/`). Reviews resume automatically from existing checkpoints by default; pass `--fresh` to discard an existing checkpoint and start over.
+- **Checkpoints & State**: Incremental review state is persisted under `~/.erboard/reports/<project>/checkpoint.json`. Reviews resume automatically from existing checkpoints by default; pass `--fresh` to discard an existing checkpoint and start over.
 
 ## Linting & Formatting
 
@@ -173,7 +173,7 @@ erboard/
 │   ├── context/              # Context assembly for agent execution
 │   ├── core/                 # Findings, priorities, severities, agent contracts
 │   ├── evidence/             # Evidence selector and models
-│   ├── llm/                  # Providers (Gemini, OpenRouter, Ollama) and factories
+│   ├── llm/                  # Providers (Gemini, Vertex AI, OpenRouter, Ollama) and factories
 │   ├── policy/               # Quality gates, thresholds, and policy evaluation
 │   ├── progress.py           # Rich live terminal progress reporting
 │   ├── report/               # Report models, renderers, text and JSON builders
