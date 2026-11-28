@@ -26,6 +26,9 @@ from erboard.agents.runner import AgentRunner
 from erboard.completion import (
     complete_dashboard_target,
     complete_fail_on,
+    complete_log_agent,
+    complete_log_level,
+    complete_logs_target,
     complete_model,
     complete_output_format,
     complete_profile,
@@ -1854,18 +1857,12 @@ def review(
     selected_debug = debug or bool(root_state.get("debug", False))
     selected_format = format or root_state.get("format") or OutputFormat.TERMINAL
 
-    from erboard.llm.settings import get_loaded_env_files, load_layered_env
+    from erboard.llm.settings import emit_env_resolved_log, load_layered_env
 
     load_layered_env(repository)
 
     with logging_session("review", repo_path=repository, debug=selected_debug) as log_session:
-        log_event(
-            _cli_logger,
-            logging.INFO,
-            "env_resolved",
-            f"Layered .env resolution complete ({len(get_loaded_env_files())} file(s) loaded)",
-            data={"loaded_env_files": get_loaded_env_files()},
-        )
+        emit_env_resolved_log(repository)
 
         try:
             review_config = resolve_review_config(
@@ -2814,23 +2811,136 @@ def _run_hiring_signals_workflow(
 def logs_command(
     target: str | None = typer.Argument(
         None,
-        help="Optional repository path or project name (e.g., '.').",
+        help="Optional repository path (e.g., '.'), project name, or '_global'.",
+        autocompletion=complete_logs_target,
+    ),
+    follow: bool = typer.Option(
+        False,
+        "-f",
+        "--follow",
+        help="Stream live logs of a currently running ERBoard session.",
     ),
     path_only: bool = typer.Option(
         False,
         "--path",
-        help="Print the path to the most recent log file and exit.",
+        help="Print the absolute path to the most recent log file and exit.",
+    ),
+    list_only: bool = typer.Option(
+        False,
+        "--list",
+        help="Print a plain list of log sessions (newest first) without interactive prompts.",
+    ),
+    copy_to: Path | None = typer.Option(
+        None,
+        "--copy",
+        help=(
+            "Copy the most recent log file to a destination directory or file path "
+            "(e.g., --copy .)."
+        ),
+    ),
+    raw: bool = typer.Option(
+        False,
+        "--raw",
+        help="Output raw JSONL lines instead of formatted terminal output.",
+    ),
+    level: str | None = typer.Option(
+        None,
+        "--level",
+        help="Filter displayed log entries by minimum level (debug, info, warning, error).",
+        autocompletion=complete_log_level,
+    ),
+    agent: str | None = typer.Option(
+        None,
+        "--agent",
+        help="Filter displayed log entries to a specific agent name (e.g., security).",
+        autocompletion=complete_log_agent,
     ),
 ) -> None:
-    """Locate and inspect ERBoard diagnostic log files."""
-    _ = path_only  # Phase 1 prints the latest log path cleanly without interactive browser
-    latest = find_latest_log(target)
-    if latest is None:
-        sys.stderr.write("No ERBoard log files found.\n")
+    """Browse, copy, and follow ERBoard diagnostic logs."""
+    from erboard.logs_viewer import (
+        copy_log_file,
+        run_interactive_logs_browser,
+        run_live_follow,
+        validate_log_level,
+    )
+
+    err_console = Console(stderr=True)
+
+    normalized_level: str | None = None
+    if level is not None:
+        try:
+            normalized_level = validate_log_level(level)
+        except ValueError as exc:
+            err_console.print(f"Error: {exc}", highlight=False, soft_wrap=True)
+            raise typer.Exit(code=2) from None
+
+    active_modes = sum(
+        [
+            bool(follow),
+            bool(path_only),
+            bool(list_only),
+            copy_to is not None,
+        ]
+    )
+    if active_modes > 1:
+        err_console.print(
+            "Error: --follow (-f), --path, --list, and --copy are mutually exclusive.",
+            highlight=False,
+            soft_wrap=True,
+        )
+        raise typer.Exit(code=2)
+
+    if path_only:
+        latest = find_latest_log(target)
+        if latest is None:
+            sys.stderr.write("No ERBoard log files found.\n")
+            sys.stderr.flush()
+            raise typer.Exit(code=1)
+        sys.stdout.write(f"{latest}\n")
+        sys.stdout.flush()
+        return
+
+    if copy_to is not None:
+        latest = find_latest_log(target)
+        if latest is None:
+            sys.stderr.write("No ERBoard log files found.\n")
+            sys.stderr.flush()
+            raise typer.Exit(code=1)
+        try:
+            written = copy_log_file(latest, copy_to, interactive=False)
+        except OSError as exc:
+            err_console.print(f"Error: Failed to copy log file: {exc}", highlight=False)
+            raise typer.Exit(code=1) from None
+        sys.stderr.write(f"Copied log to: {written}\n")
         sys.stderr.flush()
-        raise typer.Exit(code=1)
-    sys.stdout.write(f"{latest}\n")
-    sys.stdout.flush()
+        sys.stdout.write(f"{written}\n")
+        sys.stdout.flush()
+        return
+
+    if follow:
+        exit_code = run_live_follow(
+            target=target,
+            raw=raw,
+            level=normalized_level,
+            agent=agent,
+            console=console,
+            err_console=err_console,
+        )
+        if exit_code != 0:
+            raise typer.Exit(code=exit_code)
+        return
+
+    exit_code = run_interactive_logs_browser(
+        target=target,
+        raw=raw,
+        level=normalized_level,
+        agent=agent,
+        list_only=list_only,
+        console=console,
+        err_console=err_console,
+    )
+    if exit_code != 0:
+        raise typer.Exit(code=exit_code)
 
 
 @app.command(name="dashboard")

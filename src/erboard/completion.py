@@ -19,7 +19,7 @@ SUBCOMMAND_SPECS: list[tuple[str, str]] = [
     ("setup", "Interactive setup for LLM provider API keys and default models"),
     ("configure", "Alias for setup - configure LLM provider credentials"),
     ("models", "List recommended and cached LLM models or refresh catalogs"),
-    ("logs", "Locate and inspect diagnostic JSONL log files"),
+    ("logs", "Browse, copy, and follow ERBoard diagnostic logs"),
     ("analyze", "Perform static repository analysis and output intelligence as JSON"),
     ("evidence", "Extract and display structured repository evidence items as JSON"),
     ("completion", "Install or display shell autocomplete scripts (bash, zsh, fish)"),
@@ -271,6 +271,25 @@ SETUP_OPTION_SPECS: list[tuple[str, str]] = [
     ("-m", "Short alias for --model"),
     ("--vertex-project", "Google Cloud Project ID for Vertex AI"),
     ("--vertex-location", "Vertex AI region / location (e.g. global, us-central1)"),
+]
+
+LOGS_OPTION_SPECS: list[tuple[str, str]] = [
+    ("-f", "Stream live logs of a currently running ERBoard session"),
+    ("--follow", "Stream live logs of a currently running ERBoard session"),
+    ("--path", "Print the absolute path to the most recent log file and exit"),
+    ("--list", "Print a plain list of log sessions without interactive prompts"),
+    ("--copy", "Copy the most recent log file to a destination directory or file path"),
+    ("--raw", "Output raw JSONL lines instead of formatted terminal output"),
+    ("--level", "Filter displayed log entries by minimum level (debug, info, warning, error)"),
+    ("--agent", "Filter displayed log entries to a specific agent name"),
+    ("--help", "Show this message and exit"),
+]
+
+LOG_LEVEL_SPECS: list[tuple[str, str]] = [
+    ("debug", "Include DEBUG, INFO, WARNING, and ERROR entries"),
+    ("info", "Include INFO, WARNING, and ERROR entries"),
+    ("warning", "Include WARNING and ERROR entries"),
+    ("error", "Include ERROR and CRITICAL entries only"),
 ]
 
 
@@ -1160,6 +1179,79 @@ def complete_dashboard_target(
     return results
 
 
+def complete_logs_target(
+    ctx: Any = None,
+    incomplete: str = "",
+) -> list[tuple[str, str]]:
+    """Complete logs target: '.' cwd, discovered project log folders, or '_global'."""
+    if isinstance(ctx, str) and not incomplete:
+        incomplete = ctx
+
+    inc_lower = incomplete.lower()
+    results: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    if ".".startswith(inc_lower):
+        results.append((".", "Current working directory repository"))
+        seen.add(".")
+
+    if "PYTEST_CURRENT_TEST" in os.environ and "ERB_HOME" not in os.environ:
+        return results
+
+    try:
+        from erboard.logging import get_logs_root
+
+        logs_root = get_logs_root()
+        if logs_root.is_dir():
+            entries = sorted(logs_root.iterdir(), key=lambda p: p.name)
+            for subdir in entries:
+                if not subdir.is_dir() or subdir.is_symlink() or subdir.name == "_live":
+                    continue
+                name = subdir.name
+                if name in seen or not name.lower().startswith(inc_lower):
+                    continue
+                desc = (
+                    "Global session logs in ~/.erboard/logs/"
+                    if name == "_global"
+                    else "Saved project logs in ~/.erboard/logs/"
+                )
+                results.append((name, desc))
+                seen.add(name)
+    except OSError:
+        pass
+    except Exception:
+        pass
+
+    return results
+
+
+def complete_log_level(
+    ctx: Any = None,
+    incomplete: str = "",
+) -> list[tuple[str, str]]:
+    """Complete log severity filter levels."""
+    if isinstance(ctx, str) and not incomplete:
+        incomplete = ctx
+    inc_lower = incomplete.lower()
+    return [(val, desc) for val, desc in LOG_LEVEL_SPECS if val.lower().startswith(inc_lower)]
+
+
+def complete_log_agent(
+    ctx: Any = None,
+    incomplete: str = "",
+) -> list[tuple[str, str]]:
+    """Complete agent names for filtering diagnostic logs."""
+    if isinstance(ctx, str) and not incomplete:
+        incomplete = ctx
+    inc_lower = incomplete.lower()
+    all_agents: list[tuple[str, str]] = [
+        ("repository-analyst", "Foundation repository analysis agent"),
+        *SPECIALIST_AGENT_SPECS,
+        ("review-synthesis", "Cross-agent synthesis and deduplication agent"),
+    ]
+    return [(val, desc) for val, desc in all_agents if val.lower().startswith(inc_lower)]
+
+
 # ---------------------------------------------------------------------------
 # CLI Fast Completion Resolver
 # ---------------------------------------------------------------------------
@@ -1184,6 +1276,9 @@ _VALUE_TAKING_OPTIONS: frozenset[str] = frozenset(
         "--agent-config",
         "--host",
         "--port",
+        "--copy",
+        "--level",
+        "--agent",
     }
 )
 
@@ -1302,6 +1397,10 @@ def resolve_cli_completions(
         return complete_provider(incomplete=incomplete)
     if prev_word == "--vertex-location":
         return complete_vertex_location(incomplete=incomplete)
+    if prev_word == "--level":
+        return complete_log_level(incomplete=incomplete)
+    if prev_word == "--agent":
+        return complete_log_agent(incomplete=incomplete)
     if prev_word in ("--model", "-m"):
         is_gemini = "--gemini" in clean_words
         is_vertex = "--vertex-ai" in clean_words or "--vertex" in clean_words
@@ -1325,8 +1424,20 @@ def resolve_cli_completions(
         "--port",
         "--api-key",
         "-k",
+        "--copy",
     ):
         return []
+
+    if subcmd == "logs":
+        if incomplete.startswith("-"):
+            return [(v, d) for v, d in LOGS_OPTION_SPECS if v.startswith(incomplete)]
+        results: list[tuple[str, str]] = []
+        if not _has_positional_target(clean_words, subcmd_idx + 1, cword):
+            results.extend(complete_logs_target(incomplete=incomplete))
+        for v, d in LOGS_OPTION_SPECS:
+            if v.startswith(incomplete):
+                results.append((v, d))
+        return results
 
     target_command_specs: dict[str, tuple[list[tuple[str, str]], bool]] = {
         "review": (REVIEW_OPTION_SPECS, False),
@@ -1472,8 +1583,8 @@ compdef _erboard erboard 2>/dev/null || true
 _erboard_magic_space() {
   zle self-insert
   local flag_pat="^[[:space:]]*erboard[[:space:]]+(--profile|--skip|--fail-on|"
-  flag_pat+="--format|--output-format|--provider|--model|--vertex-location|"
-  flag_pat+="dashboard|reports|setup|configure|models|completion)[[:space:]]+$"
+  flag_pat+="--format|--output-format|--provider|--model|--vertex-location|--level|--agent|"
+  flag_pat+="dashboard|reports|logs|setup|configure|models|completion)[[:space:]]+$"
   if [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+$ ]] || \
      [[ "$LBUFFER" =~ $flag_pat ]] || \
      [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+.*[[:space:]]+$ ]]; then

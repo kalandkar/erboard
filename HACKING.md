@@ -61,9 +61,17 @@ uv run playwright install --with-deps chromium
 
 ERBoard separates machine-readable output from diagnostic logs:
 
-- **`stdout` Purity**: Structured outputs (`--format json`, `erboard analyze`, `erboard evidence`) are written exclusively to `stdout`. Never print debug messages or progress banners to `stdout`.
-- **`stderr` Diagnostics (`--debug`)**: Passing `--debug` (e.g., `uv run erboard review . --debug`) emits provider latency, HTTP retry/rate-pacer events (`AdaptiveRatePacer`), checkpoint hydration logs, and Ollama `<think>` reasoning traces to `stderr`.
-- **Checkpoints & State**: Incremental review state is persisted under `~/.erboard/reports/<project>/checkpoint.json`. Reviews resume automatically from existing checkpoints by default; pass `--fresh` to discard an existing checkpoint and start over.
+- **`stdout` Purity**: Structured outputs (`--format json`, `erboard analyze`, `erboard evidence`) are written exclusively to `stdout`. Never print debug messages, crash footers, or progress banners to `stdout`.
+- **`stderr` Diagnostics (`--debug`)**: Passing `--debug` (e.g., `uv run erboard review . --debug`) emits provider latency, HTTP retry/rate-pacer events (`AdaptiveRatePacer`), checkpoint hydration logs, and Ollama `<think>` reasoning traces to `stderr`, and upgrades the active session's file log level to `DEBUG`.
+- **Persistent JSONL Logs**: Every command execution (except lightweight meta commands such as `version`, `hello`, `completion`, `_complete`, `logs`, and `--help`) automatically writes a flush-per-line JSONL diagnostic log under `~/.erboard/logs/<project-slug>-<hash>/` (or `~/.erboard/logs/_global/` for global commands like `setup` and `models`). Active running sessions maintain a 0-byte PID marker under `~/.erboard/logs/_live/`.
+- **Automatic Secret Redaction & Privacy Scrubbing**: All log records are passed through `secret_redactor.py` (`redact_secrets()`) and home-directory scrubbing (`~`) before hitting disk, so logs are safe to share in bug reports.
+- **Logging Environment Variables**: Configure via `ERB_LOG_LEVEL` (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `OFF`), `ERB_LOG_MAX_FILES` (default `30`, clamped to `[1, 1000]`), and `ERB_LOG_FILE` (explicit path override for CI artifacts).
+- **Browsing, Copying & Live-Tailing Logs**:
+  - `erboard logs` / `erboard logs .`: Launch interactive project/session picker and pager with post-pager copy/raw/reopen actions (outputs a plain newest-first list when piped/non-TTY).
+  - `erboard logs . --copy .`: Safely copy the latest redacted `.jsonl` log to `./` without overwriting existing files.
+  - `erboard logs --path`: Print the path to the newest log file.
+  - `erboard logs . -f`: Follow a live running session in real time via `_live/*.pid<PID>` markers (supports `--raw`, `--level`, `--agent`).
+- **Checkpoints & State**: Incremental review state is persisted under `~/.erboard/reports/<project>/checkpoint.json` (and `hiring_signals_checkpoint.json` for `--hiring-signals`). Reviews resume automatically from existing checkpoints by default; pass `--fresh` to discard an existing checkpoint and start over.
 
 ## Linting & Formatting
 
@@ -174,6 +182,8 @@ erboard/
 │   ├── core/                 # Findings, priorities, severities, agent contracts
 │   ├── evidence/             # Evidence selector and models
 │   ├── llm/                  # Providers (Gemini, Vertex AI, OpenRouter, Ollama) and factories
+│   ├── logging.py            # Structured JSONL logging engine, _live/ PID markers, redaction, pruning
+│   ├── logs_viewer.py        # Interactive log browser, pager, safe copy, and -f live follower
 │   ├── policy/               # Quality gates, thresholds, and policy evaluation
 │   ├── progress.py           # Rich live terminal progress reporting
 │   ├── report/               # Report models, renderers, text and JSON builders

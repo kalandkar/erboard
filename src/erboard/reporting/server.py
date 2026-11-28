@@ -645,6 +645,14 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
                 if page_name not in ("report.html", "hiring-signals-report.html"):
                     page_name = entry_page_attr.lstrip("/") if entry_page_attr else "report.html"
 
+                log_event(
+                    _logger,
+                    logging.INFO,
+                    "dashboard_browser_connected",
+                    f"Browser tab connected — {page_name} loaded",
+                    data={"page": page_name, "request_path": path},
+                )
+
                 is_pytest = "PYTEST_CURRENT_TEST" in os.environ
                 quiet = getattr(server, "quiet", None)
                 should_log = (quiet is False) or (not is_pytest and not quiet)

@@ -52,7 +52,8 @@ body:
     id: logs
     attributes:
       label: Terminal Output / Debug Logs
-      description: Paste relevant terminal output (re-run with `--debug` if related to LLM calls). Never paste API keys.
+      description: |
+        Run `erboard logs . --copy .` (or `erboard logs --path` to locate the latest `.jsonl` session log) and attach or paste the log along with relevant terminal output (re-run with `--debug` to include extra LLM payload diagnostics if needed). Inline secrets and home directory paths are redacted automatically, though you should still avoid pasting raw API keys.
       render: shell
     validations:
       required: true

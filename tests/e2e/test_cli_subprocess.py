@@ -508,3 +508,159 @@ def test_chunked_hiring_signals_resume(
 
     # Checkpoint must be deleted upon full completion
     assert not chk_file.exists()
+
+
+# ---------------------------------------------------------------------------
+# 7. Subprocess E2E for `erboard logs` (--list, --copy, -f --raw)
+# ---------------------------------------------------------------------------
+
+
+def test_logs_list_and_copy_subprocess(
+    tmp_path: Path,
+    fake_llm: FakeLLMServer,
+) -> None:
+    """Verify `erboard logs . --list` and `erboard logs . --copy` end-to-end."""
+    repo = copy_fixture("clean-controls", tmp_path)
+
+    res = run_erb_cli(
+        ["--ollama", "review", str(repo), "-y", "--no-serve"],
+        base_dir=tmp_path,
+        fake_llm_url=fake_llm.base_url,
+    )
+    assert res.returncode == 0
+
+    list_res = run_erb_cli(
+        ["logs", str(repo), "--list"],
+        base_dir=tmp_path,
+        fake_llm_url=fake_llm.base_url,
+    )
+    assert list_res.returncode == 0
+    assert "clean-controls" in list_res.stdout
+    assert "completed" in list_res.stdout
+
+    copy_dest = tmp_path / "bug_report_logs"
+    copy_res = run_erb_cli(
+        ["logs", str(repo), "--copy", str(copy_dest)],
+        base_dir=tmp_path,
+        fake_llm_url=fake_llm.base_url,
+    )
+    assert copy_res.returncode == 0
+    copied_path = Path(copy_res.stdout.strip())
+    assert copied_path.is_file()
+    assert copied_path.parent == copy_dest
+
+
+def test_logs_live_follow_subprocess_streams_and_exits_on_run_end(
+    tmp_path: Path,
+) -> None:
+    """Verify `erboard logs . -f --raw` streams a concurrent live session and exits 0."""
+    import subprocess
+    import sys
+
+    from erboard.logging import resolve_project_log_dir_name
+
+    repo = tmp_path / "live_e2e_repo"
+    repo.mkdir(parents=True)
+    erb_home = tmp_path / "erb_home"
+    logs_root = erb_home / ".erboard" / "logs"
+    proj_dir_name = resolve_project_log_dir_name(repo)
+    proj_dir = logs_root / proj_dir_name
+    live_dir = logs_root / "_live"
+    proj_dir.mkdir(parents=True, exist_ok=True)
+    live_dir.mkdir(parents=True, exist_ok=True)
+
+    log_stem = "erboard_20261128_160000_review_e2e001"
+    log_path = proj_dir / f"{log_stem}.jsonl"
+    ready_flag = tmp_path / "writer_ready.flag"
+    continue_flag = tmp_path / "writer_continue.flag"
+
+    writer_script = f"""
+import json, os, pathlib, time
+log_path = pathlib.Path({str(log_path)!r})
+live_dir = pathlib.Path({str(live_dir)!r})
+continue_flag = pathlib.Path({str(continue_flag)!r})
+marker = live_dir / f"{proj_dir_name}--{log_stem}.pid{{os.getpid()}}"
+start_rec = {{
+    "ts": "2026-11-28T16:00:00.000Z",
+    "level": "INFO",
+    "run_id": "e2e001",
+    "command": "review",
+    "event": "run_start",
+    "msg": "start",
+    "data": {{
+        "pid": os.getpid(),
+        "project": "live_e2e_repo",
+        "project_dir": {proj_dir_name!r},
+    }},
+}}
+agent_rec = {{
+    "ts": "2026-11-28T16:00:01.000Z",
+    "level": "INFO",
+    "run_id": "e2e001",
+    "command": "review",
+    "agent": "security",
+    "event": "agent_complete",
+    "msg": "security done",
+}}
+end_rec = {{
+    "ts": "2026-11-28T16:00:02.000Z",
+    "level": "INFO",
+    "run_id": "e2e001",
+    "command": "review",
+    "event": "run_end",
+    "msg": "done",
+    "data": {{"exit_code": 0, "duration_seconds": 2.0, "status": "completed"}},
+}}
+with log_path.open("w", encoding="utf-8") as fh:
+    fh.write(json.dumps(start_rec) + "\\n")
+    fh.flush()
+    marker.write_bytes(b"")
+    pathlib.Path({str(ready_flag)!r}).write_text("ready", encoding="utf-8")
+    deadline = time.monotonic() + 15.0
+    while not continue_flag.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    fh.write(json.dumps(agent_rec) + "\\n")
+    fh.flush()
+    time.sleep(0.1)
+    fh.write(json.dumps(end_rec) + "\\n")
+    fh.flush()
+try:
+    marker.unlink()
+except OSError:
+    pass
+"""
+    writer_proc = subprocess.Popen([sys.executable, "-c", writer_script])
+    follow_proc: subprocess.Popen[str] | None = None
+    try:
+        deadline = threading.Event()
+        waited = 0.0
+        while not ready_flag.exists() and waited < 5.0:
+            deadline.wait(0.05)
+            waited += 0.05
+        assert ready_flag.exists(), "Concurrent writer process failed to initialize"
+
+        follow_proc = spawn_erb_cli(
+            ["logs", str(repo), "-f", "--raw"],
+            base_dir=tmp_path,
+        )
+        assert follow_proc.stderr is not None
+        header_seen = False
+        stderr_lines: list[str] = []
+        for line in follow_proc.stderr:
+            stderr_lines.append(line)
+            if "Following live session:" in line:
+                header_seen = True
+                break
+        assert header_seen, f"Did not observe follow header on stderr: {''.join(stderr_lines)}"
+
+        continue_flag.write_text("go", encoding="utf-8")
+        stdout, stderr_rest = follow_proc.communicate(timeout=15.0)
+        assert follow_proc.returncode == 0, f"stderr={''.join(stderr_lines)}{stderr_rest}"
+        streamed = [json.loads(line) for line in stdout.splitlines() if line.strip()]
+        events = [r.get("event") for r in streamed]
+        assert events == ["run_start", "agent_complete", "run_end"]
+    finally:
+        continue_flag.write_text("go", encoding="utf-8")
+        if follow_proc is not None and follow_proc.poll() is None:
+            follow_proc.kill()
+        writer_proc.wait(timeout=5.0)

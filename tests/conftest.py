@@ -21,6 +21,18 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(pytest.mark.e2e)
 
 
+@pytest.fixture(autouse=True)
+def _isolate_erb_home(
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Prevent tests from reading or writing the developer's real ~/.erboard/ directory."""
+    sandbox_home = tmp_path_factory.mktemp("erb-home")
+    monkeypatch.setenv("HOME", str(sandbox_home))
+    monkeypatch.setenv("USERPROFILE", str(sandbox_home))
+    monkeypatch.delenv("ERB_HOME", raising=False)
+
+
 @pytest.fixture
 def fake_llm() -> Generator[FakeLLMServer]:
     """Start an isolated loopback FakeLLMServer on an ephemeral port."""

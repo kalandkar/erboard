@@ -24,6 +24,50 @@ _LOADED_FROM_GLOBAL_ENV: dict[str, str] = {}
 _ENV_SOURCES: dict[str, str] = {}
 _ENV_VALUES: dict[str, str] = {}
 _LOADED_ENV_FILES: list[str] = []
+_LAST_LOGGED_ENV_KEY: tuple[str, str | None, tuple[str, ...]] | None = None
+
+
+def emit_env_resolved_log(target_repo: Path | str | None = None) -> None:
+    """Emit an `env_resolved` diagnostic event if logging is active, deduplicating per run.
+
+    First resolution in a run logs at INFO; subsequent/cached loads in the same run with
+    identical resolved repo and loaded files log at DEBUG instead of duplicate INFO.
+    """
+    global _LAST_LOGGED_ENV_KEY
+    try:
+        import logging
+
+        erboard_root = logging.getLogger("erboard")
+        if not erboard_root.handlers:
+            return
+
+        from erboard.logging import _ctx_run_id, get_logger, log_event
+
+        run_id = _ctx_run_id.get() or f"handler:{id(erboard_root.handlers[0])}"
+        resolved_repo: str | None = None
+        if target_repo is not None:
+            try:
+                resolved_repo = str(Path(target_repo).resolve())
+            except Exception:
+                resolved_repo = str(target_repo)
+
+        loaded_snapshot = list(_LOADED_ENV_FILES)
+        sig = (run_id, resolved_repo, tuple(loaded_snapshot))
+        level = logging.DEBUG if _LAST_LOGGED_ENV_KEY == sig else logging.INFO
+        _LAST_LOGGED_ENV_KEY = sig
+
+        log_event(
+            get_logger(__name__),
+            level,
+            "env_resolved",
+            f"Layered .env resolution complete ({len(loaded_snapshot)} file(s) loaded)",
+            data={
+                "loaded_env_files": loaded_snapshot,
+                "target_repo": resolved_repo,
+            },
+        )
+    except Exception:
+        pass
 
 
 def get_loaded_env_files() -> list[str]:
@@ -190,25 +234,7 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
                 _ENV_VALUES[key] = val
 
     _LOADED_ENV_FILES = loaded_files
-    try:
-        import logging
-
-        erboard_root = logging.getLogger("erboard")
-        if erboard_root.handlers:
-            from erboard.logging import get_logger, log_event
-
-            log_event(
-                get_logger(__name__),
-                logging.INFO,
-                "env_resolved",
-                f"Layered .env resolution complete ({len(loaded_files)} file(s) loaded)",
-                data={
-                    "loaded_env_files": loaded_files,
-                    "target_repo": str(target_repo) if target_repo is not None else None,
-                },
-            )
-    except Exception:
-        pass
+    emit_env_resolved_log(target_repo)
 
 
 def save_global_env_vars(mapping: dict[str, str]) -> Path:

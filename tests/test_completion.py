@@ -14,6 +14,8 @@ from erboard.completion import (
     DASHBOARD_OPTION_SPECS,
     EVIDENCE_OPTION_SPECS,
     FAIL_ON_SPECS,
+    LOG_LEVEL_SPECS,
+    LOGS_OPTION_SPECS,
     MODEL_SPECS_ALL,
     MODEL_SPECS_GEMINI,
     MODEL_SPECS_OLLAMA,
@@ -34,6 +36,9 @@ from erboard.completion import (
     SUBCOMMAND_SPECS,
     complete_dashboard_target,
     complete_fail_on,
+    complete_log_agent,
+    complete_log_level,
+    complete_logs_target,
     complete_model,
     complete_output_format,
     complete_profile,
@@ -311,6 +316,8 @@ def test_descriptions_are_pure_ascii() -> None:
         RECOMMENDED_OLLAMA_CLOUD_MODELS,
         DASHBOARD_OPTION_SPECS,
         SETUP_OPTION_SPECS,
+        LOGS_OPTION_SPECS,
+        LOG_LEVEL_SPECS,
     ]
     for spec_list in all_specs:
         for val, desc in spec_list:
@@ -966,3 +973,47 @@ def test_models_autocomplete_subcommand_and_options() -> None:
     assert "--openrouter" in opt_names
     assert "--zdr" in opt_names
     assert "--ollama" in opt_names
+
+
+def test_logs_autocomplete_subcommand_options_and_targets(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies erboard logs subcommand, options, target, --level, and --agent completions."""
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    subcmds = resolve_cli_completions(["erboard", "lo"], 1, "lo")
+    assert any(s[0] == "logs" for s in subcmds)
+
+    opts = resolve_cli_completions(["erboard", "logs", "-"], 2, "-")
+    opt_names = [o[0] for o in opts]
+    for flag in ("-f", "--follow", "--path", "--list", "--copy", "--raw", "--level", "--agent"):
+        assert flag in opt_names
+
+    logs_root = tmp_path / ".erboard" / "logs"
+    (logs_root / "myrepo-abc123").mkdir(parents=True)
+    (logs_root / "_global").mkdir(parents=True)
+    (logs_root / "_live").mkdir(parents=True)
+
+    targets = [t[0] for t in complete_logs_target(None, "")]
+    assert targets[0] == "."
+    assert "myrepo-abc123" in targets
+    assert "_global" in targets
+    assert "_live" not in targets
+
+    pos_res = [t[0] for t in resolve_cli_completions(["erboard", "logs", ""], 2, "")]
+    assert "." in pos_res
+    assert "myrepo-abc123" in pos_res
+    assert "_live" not in pos_res
+
+    lvl_res = [v for v, _ in resolve_cli_completions(["erboard", "logs", "--level", ""], 3, "")]
+    assert lvl_res == ["debug", "info", "warning", "error"]
+    assert [v for v, _ in complete_log_level(None, "w")] == ["warning"]
+
+    agent_res = [
+        v for v, _ in resolve_cli_completions(["erboard", "logs", "--agent", "sec"], 3, "sec")
+    ]
+    assert "security" in agent_res
+    all_agents = [v for v, _ in complete_log_agent(None, "")]
+    assert "repository-analyst" in all_agents
+    assert "review-synthesis" in all_agents

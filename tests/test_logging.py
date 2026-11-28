@@ -781,3 +781,56 @@ def test_debug_vs_info_snippets_and_thinking_metadata(
     think_dbg = next(r for r in dbg_recs if r.get("event") == "ollama_thinking_trace")
     assert think_dbg["data"]["thinking_length"] == len("secret reasoning step")
     assert "thinking_summary" in think_dbg["data"]
+
+
+def test_env_resolved_dedup_and_dashboard_browser_connected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+    import urllib.request
+
+    from erboard.llm.settings import emit_env_resolved_log, load_layered_env
+    from erboard.reporting.server import create_dashboard_server
+
+    _sandbox_env(tmp_path, monkeypatch)
+    repo = tmp_path / "envdeduprepo"
+    repo.mkdir()
+    (repo / ".env").write_text("ERB_OLLAMA_MODEL=qwen3.5:9b\n", encoding="utf-8")
+
+    load_layered_env(repo)
+    with logging_session("review", repo_path=repo, debug=True) as session:
+        emit_env_resolved_log(repo)
+        # Repeat calls in the same run must not emit duplicate INFO env_resolved records
+        load_layered_env(repo)
+        load_layered_env(str(repo.resolve()))
+
+        report_dir = tmp_path / "reports"
+        report_dir.mkdir()
+        (report_dir / "report.html").write_text("<html><body>ok</body></html>", encoding="utf-8")
+        server, port = create_dashboard_server(report_dir, preferred_port=0, host="127.0.0.1")
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/report.html", timeout=5) as resp:
+                assert resp.status == 200
+            # Second GET should not emit a duplicate initial connect event
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/report.html", timeout=5) as resp2:
+                assert resp2.status == 200
+        finally:
+            server.shutdown()
+            server.server_close()
+            t.join(timeout=2)
+
+    assert session.log_path is not None
+    records = _read_jsonl(session.log_path)
+    env_events = [r for r in records if r.get("event") == "env_resolved"]
+    info_env = [r for r in env_events if r.get("level") == "INFO"]
+    debug_env = [r for r in env_events if r.get("level") == "DEBUG"]
+    assert len(info_env) == 1
+    assert len(debug_env) == 2
+
+    conn_events = [r for r in records if r.get("event") == "dashboard_browser_connected"]
+    assert len(conn_events) == 1
+    assert conn_events[0]["level"] == "INFO"
+    assert conn_events[0]["data"]["page"] == "report.html"
