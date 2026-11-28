@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import logging
 import re
 import sys
 from collections.abc import Callable
+from typing import Any
 
 from pydantic import ValidationError
 
 from erboard.llm.errors import StructuredOutputError
+from erboard.logging import get_logger, log_event
 
 FORMAT_RETRY_MAX_ATTEMPTS = 5
+_logger = get_logger(__name__)
 
 
 def build_critical_retry_instruction(error: Exception | str) -> str:
@@ -62,12 +66,24 @@ def emit_format_retry_diagnostic(
     *,
     debug: bool = False,
     debug_sink: Callable[[str], None] | None = None,
+    reason: str | None = None,
+    raw_response: str | None = None,
 ) -> None:
     """Log retry diagnostic to stderr/debug sink when debug or progress is active."""
     msg = (
         f"⚠ {prefix} Invalid JSON from LLM (attempt {attempt}/{total_attempts}) "
         "— retrying with JSON repair instructions..."
     )
+    data: dict[str, Any] = {
+        "attempt": attempt,
+        "total_attempts": total_attempts,
+        "prefix": prefix,
+    }
+    if reason:
+        data["reason"] = reason
+    if raw_response and _logger.isEnabledFor(logging.DEBUG):
+        data["raw_snippet"] = raw_response[:500]
+    log_event(_logger, logging.WARNING, "format_retry_triggered", msg, data=data)
     if debug:
         if debug_sink is not None:
             debug_sink(msg)

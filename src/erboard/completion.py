@@ -19,6 +19,7 @@ SUBCOMMAND_SPECS: list[tuple[str, str]] = [
     ("setup", "Interactive setup for LLM provider API keys and default models"),
     ("configure", "Alias for setup - configure LLM provider credentials"),
     ("models", "List recommended and cached LLM models or refresh catalogs"),
+    ("logs", "Locate and inspect diagnostic JSONL log files"),
     ("analyze", "Perform static repository analysis and output intelligence as JSON"),
     ("evidence", "Extract and display structured repository evidence items as JSON"),
     ("completion", "Install or display shell autocomplete scripts (bash, zsh, fish)"),

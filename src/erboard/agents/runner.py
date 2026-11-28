@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from erboard.core.findings import Finding, FindingCategory
 from erboard.core.validation import FindingValidationError
 from erboard.llm.models import LLMUsage
 from erboard.llm.provider import LLMProvider
+from erboard.logging import get_logger, log_context, log_event
 from erboard.progress import (
     AgentCompleted,
     AgentFailed,
@@ -41,6 +43,7 @@ from erboard.repository.intelligence import RepositoryIntelligence
 from erboard.review.checkpoint import (
     ReviewCheckpoint,
     delete_checkpoint,
+    get_checkpoint_path,
     hydrate_state_from_checkpoint,
     load_checkpoint,
     record_agent_in_checkpoint,
@@ -57,6 +60,8 @@ from erboard.review.state import ReviewState
 from erboard.review.timing import ReviewClock
 from erboard.synthesis.agent import ReviewSynthesisAgent
 from erboard.synthesis.validator import SynthesisValidator
+
+_logger = get_logger(__name__)
 
 
 def _validate_findings_with_rescue(
@@ -327,11 +332,33 @@ class AgentRunner:
 
         try:
             analysis_started_monotonic = self.clock.monotonic()
+            had_intelligence = intelligence is not None
             state = self._create_review_state(
                 repository_path,
                 intelligence=intelligence,
             )
             analysis_duration = self.clock.monotonic() - analysis_started_monotonic
+            if not had_intelligence:
+                app_ctx = getattr(state.repository, "application_context", None)
+                analyzed_types = list(
+                    getattr(app_ctx, "types", None)
+                    or getattr(app_ctx, "application_types", None)
+                    or []
+                )
+                log_event(
+                    _logger,
+                    logging.INFO,
+                    "repository_analysis_complete",
+                    f"Static repository analysis completed in {analysis_duration:.2f}s",
+                    data={
+                        "project_types": analyzed_types,
+                        "file_count": len(getattr(state.repository, "files", []) or []),
+                        "languages": list(getattr(state.repository, "languages", {}) or {}),
+                        "duration_seconds": round(analysis_duration, 3),
+                    },
+                    provider=self.provider,
+                    model=self.model,
+                )
 
             if self.progress is not None:
                 self.progress.on_event(RepositoryAnalysisCompleted(duration=analysis_duration))
@@ -349,7 +376,20 @@ class AgentRunner:
             )
 
             if active_checkpoint is not None:
-                hydrate_state_from_checkpoint(state, active_checkpoint)
+                resumed_agents = hydrate_state_from_checkpoint(state, active_checkpoint)
+                chk_path = get_checkpoint_path(project_name, base_dir=checkpoint_dir)
+                log_event(
+                    _logger,
+                    logging.INFO,
+                    "checkpoint_hydrated",
+                    f"Hydrated {len(resumed_agents)} agent(s) from checkpoint",
+                    data={
+                        "resumed_agents": resumed_agents,
+                        "checkpoint_path": str(chk_path),
+                    },
+                    provider=self.provider,
+                    model=self.model,
+                )
 
             validator = FindingValidator()
             specialist_started_monotonic = self.clock.monotonic()
@@ -359,55 +399,405 @@ class AgentRunner:
             total_usage: LLMUsage | None = None
 
             for idx, agent in enumerate(ordered_agents, 1):
-                execution = AgentExecution(
-                    agent_name=agent.name,
-                )
-                state.execution.agents.append(execution)
+                with log_context(agent=agent.name, provider=self.provider, model=self.model):
+                    execution = AgentExecution(
+                        agent_name=agent.name,
+                    )
+                    state.execution.agents.append(execution)
 
-                if agent.name in state.agent_results:
-                    restored_res = state.agent_results[agent.name]
-                    chk_entry = (
-                        active_checkpoint.completed_agents.get(agent.name)
-                        if active_checkpoint
-                        else None
-                    )
-                    agent_duration = chk_entry.duration_seconds if chk_entry else 0.0
-                    restored_duration_s += agent_duration
-                    restored_provider = (
-                        chk_entry.provider
-                        if chk_entry and chk_entry.provider
-                        else (
-                            active_checkpoint.provider
-                            if active_checkpoint and active_checkpoint.provider
+                    if agent.name in state.agent_results:
+                        restored_res = state.agent_results[agent.name]
+                        chk_entry = (
+                            active_checkpoint.completed_agents.get(agent.name)
+                            if active_checkpoint
                             else None
                         )
+                        agent_duration = chk_entry.duration_seconds if chk_entry else 0.0
+                        restored_duration_s += agent_duration
+                        restored_provider = (
+                            chk_entry.provider
+                            if chk_entry and chk_entry.provider
+                            else (
+                                active_checkpoint.provider
+                                if active_checkpoint and active_checkpoint.provider
+                                else None
+                            )
+                        )
+                        restored_model = (
+                            chk_entry.model
+                            if chk_entry and chk_entry.model
+                            else (
+                                active_checkpoint.model
+                                if active_checkpoint and active_checkpoint.model
+                                else None
+                            )
+                        )
+                        agent_usage = (
+                            restored_res.usage
+                            if getattr(restored_res, "usage", None)
+                            else (
+                                LLMUsage.model_validate(chk_entry.usage)
+                                if chk_entry and chk_entry.usage
+                                else None
+                            )
+                        )
+                        execution.status = AgentExecutionStatus.COMPLETED
+                        execution.result = restored_res
+                        execution.finding_count = len(restored_res.findings)
+                        execution.duration_ms = agent_duration * 1000
+                        execution.usage = agent_usage
+                        execution.provider = restored_provider
+                        execution.model = restored_model
+                        execution.completed_at = self.clock.now()
+                        successful_agents += 1
+                        is_foundation_agent = (
+                            getattr(agent, "group", None) == AgentGroup.FOUNDATION
+                            or agent.name == "repository-analyst"
+                        )
+                        if not is_foundation_agent:
+                            last_successful_specialist_idx = idx
+
+                        if agent_usage is not None:
+                            total_usage = (
+                                (total_usage + agent_usage)
+                                if total_usage is not None
+                                else agent_usage.model_copy()
+                            )
+
+                        log_event(
+                            _logger,
+                            logging.INFO,
+                            "agent_resumed",
+                            f"Restored {agent.name} from checkpoint "
+                            f"({len(restored_res.findings)} findings)",
+                            data={
+                                "index": idx,
+                                "total": total_agents,
+                                "duration_seconds": round(float(agent_duration), 3),
+                                "findings_count": len(restored_res.findings),
+                            },
+                            provider=restored_provider or self.provider,
+                            model=restored_model or self.model,
+                        )
+
+                        if self.progress is not None:
+                            self.progress.on_event(
+                                AgentCompleted(
+                                    agent_name=agent.name,
+                                    index=idx,
+                                    total=total_agents,
+                                    duration=agent_duration,
+                                    finding_count=len(restored_res.findings),
+                                    usage=agent_usage,
+                                )
+                            )
+                        continue
+
+                    if self.progress is not None:
+                        self.progress.on_event(
+                            AgentStarted(
+                                agent_name=agent.name,
+                                index=idx,
+                                total=total_agents,
+                            )
+                        )
+
+                    if any(state.was_skipped(dependency) for dependency in agent.dependencies):
+                        state.mark_skipped(agent.name)
+                        execution.status = AgentExecutionStatus.SKIPPED
+                        execution.completed_at = self.clock.now()
+                        log_event(
+                            _logger,
+                            logging.INFO,
+                            "agent_skipped",
+                            f"Skipped {agent.name} due to skipped dependencies",
+                            data={
+                                "index": idx,
+                                "total": total_agents,
+                                "reason": "unmet_dependencies",
+                            },
+                        )
+                        if self.progress is not None:
+                            self.progress.on_event(
+                                AgentSkipped(
+                                    agent_name=agent.name,
+                                    index=idx,
+                                    total=total_agents,
+                                )
+                            )
+                        continue
+
+                    if self.llm is not None:
+                        if not hasattr(agent, "llm") or agent.llm is None:
+                            agent.llm = self.llm
+                        if hasattr(agent, "llm_service") and agent.llm_service is None:
+                            agent.llm_service = self.llm
+
+                    context = build_agent_context(
+                        repository_path,
+                        review_state=state,
+                        llm=self.llm,
                     )
-                    restored_model = (
-                        chk_entry.model
-                        if chk_entry and chk_entry.model
-                        else (
-                            active_checkpoint.model
-                            if active_checkpoint and active_checkpoint.model
+
+                    if not agent.should_run(context):
+                        state.mark_skipped(agent.name)
+                        execution.status = AgentExecutionStatus.SKIPPED
+                        execution.completed_at = self.clock.now()
+                        log_event(
+                            _logger,
+                            logging.INFO,
+                            "agent_skipped",
+                            f"Skipped {agent.name} (should_run returned False)",
+                            data={
+                                "index": idx,
+                                "total": total_agents,
+                                "reason": "should_run_false",
+                            },
+                        )
+                        if self.progress is not None:
+                            self.progress.on_event(
+                                AgentSkipped(
+                                    agent_name=agent.name,
+                                    index=idx,
+                                    total=total_agents,
+                                )
+                            )
+                        continue
+
+                    execution.status = AgentExecutionStatus.RUNNING
+                    execution.started_at = self.clock.now()
+                    execution.provider = self.provider
+                    execution.model = self.model
+                    current_agent_execution = execution
+                    agent_started = self.clock.monotonic()
+
+                    log_event(
+                        _logger,
+                        logging.INFO,
+                        "agent_start",
+                        f"Starting agent {agent.name} ({idx}/{total_agents})",
+                        data={"index": idx, "total": total_agents},
+                    )
+
+                    try:
+                        result, allowed_evidence_ids, supplied_items = _execute_and_validate_agent(
+                            agent,
+                            context,
+                            state,
+                            validator,
+                            self.llm,
+                        )
+                    except Exception as exc:
+                        from erboard.llm.errors import AuthCircuitBreakerError
+
+                        prov_str = str(self.provider or "").strip().lower().replace("_", "-")
+                        llm_cls = getattr(self.llm, "__class__", type(self.llm)).__name__
+                        is_vertex = (
+                            prov_str in {"vertex-ai", "vertex", "vertexai"}
+                            or getattr(self.llm, "vertexai", False) is True
+                        )
+                        is_ollama = prov_str in {"ollama"} or llm_cls == "OllamaProvider"
+                        is_openrouter = (
+                            prov_str in {"openrouter"} or llm_cls == "OpenRouterProvider"
+                        )
+                        is_gemini = prov_str in {"gemini"} and not is_vertex
+
+                        is_debug = bool(
+                            getattr(self.progress, "debug", False)
+                            or getattr(self.llm, "debug", False)
+                        )
+
+                        is_fatal = False
+                        panel_title = ""
+                        error_panel_text = ""
+                        explanation = None
+
+                        if is_vertex:
+                            from erboard.llm.vertex_diagnostics import (
+                                explain_vertex_error,
+                                is_non_retryable_auth_error,
+                                resolve_vertex_auth,
+                            )
+
+                            if is_non_retryable_auth_error(exc):
+                                is_fatal = True
+                                v_state = resolve_vertex_auth(
+                                    vertex_project=getattr(self.llm, "project", None),
+                                    vertex_location=getattr(self.llm, "location", None),
+                                    api_key=getattr(self.llm, "api_key", None),
+                                )
+                                explanation = explain_vertex_error(exc, v_state)
+                                if explanation is not None:
+                                    error_panel_text = explanation.render(
+                                        state=v_state,
+                                        debug=is_debug,
+                                    )
+                                else:
+                                    error_panel_text = (
+                                        f"✗ Request failed with auth/configuration error: {exc}"
+                                    )
+                                panel_title = "[bold red]Vertex AI Request Error[/bold red]"
+
+                        elif is_ollama:
+                            from erboard.llm.vertex_diagnostics import check_ollama_fatal_error
+
+                            is_fatal, panel_title, error_panel_text = check_ollama_fatal_error(
+                                exc,
+                                model=self.model,
+                                base_url=getattr(self.llm, "base_url", None),
+                                debug=is_debug,
+                            )
+
+                        elif is_openrouter:
+                            from erboard.llm.vertex_diagnostics import check_openrouter_fatal_error
+
+                            is_fatal, panel_title, error_panel_text = check_openrouter_fatal_error(
+                                exc,
+                                model=self.model,
+                                api_key=getattr(self.llm, "api_key", None),
+                                debug=is_debug,
+                            )
+
+                        elif is_gemini:
+                            from erboard.llm.vertex_diagnostics import check_gemini_fatal_error
+
+                            is_fatal, panel_title, error_panel_text = check_gemini_fatal_error(
+                                exc,
+                                model=self.model,
+                                api_key=getattr(self.llm, "api_key", None),
+                                debug=is_debug,
+                            )
+
+                        if is_fatal:
+                            if self.progress is not None and hasattr(self.progress, "_stop_status"):
+                                self.progress._stop_status()
+
+                            agent_duration = self.clock.monotonic() - agent_started
+                            log_event(
+                                _logger,
+                                logging.ERROR,
+                                "agent_failed",
+                                f"Agent {agent.name} failed fatally ({exc.__class__.__name__})",
+                                data={
+                                    "error_type": exc.__class__.__name__,
+                                    "error_message": str(exc),
+                                    "duration_seconds": round(float(agent_duration), 3),
+                                    "is_fatal": True,
+                                },
+                                exc_info=True,
+                            )
+                            execution.status = AgentExecutionStatus.FAILED
+                            execution.error = str(exc)
+                            execution.completed_at = self.clock.now()
+                            execution.duration_ms = agent_duration * 1000
+
+                            for pending_idx in range(idx, len(ordered_agents)):
+                                pending_agent = ordered_agents[pending_idx]
+                                state.mark_skipped(pending_agent.name)
+                                pending_exec = AgentExecution(
+                                    agent_name=pending_agent.name,
+                                    status=AgentExecutionStatus.SKIPPED,
+                                    completed_at=self.clock.now(),
+                                    error="Cancelled due to authentication failure",
+                                )
+                                state.execution.agents.append(pending_exec)
+
+                            from rich.console import Console
+                            from rich.panel import Panel
+
+                            err_console = Console(stderr=True)
+                            err_console.print(
+                                Panel(
+                                    error_panel_text,
+                                    title=panel_title,
+                                    border_style="red",
+                                )
+                            )
+
+                            review_completed_at = self.clock.now()
+                            review_duration = (
+                                (self.clock.monotonic() - review_started_monotonic)
+                                + restored_duration_s
+                            ) * 1000
+                            state.execution.fail(review_completed_at, review_duration)
+
+                            raise AuthCircuitBreakerError(
+                                error_panel_text, explanation=explanation
+                            ) from exc
+
+                        agent_duration = self.clock.monotonic() - agent_started
+                        log_event(
+                            _logger,
+                            logging.ERROR,
+                            "agent_failed",
+                            f"Agent {agent.name} failed ({exc.__class__.__name__}): {exc}",
+                            data={
+                                "error_type": exc.__class__.__name__,
+                                "error_message": str(exc),
+                                "duration_seconds": round(float(agent_duration), 3),
+                                "is_fatal": False,
+                            },
+                            exc_info=True,
+                        )
+                        execution.status = AgentExecutionStatus.FAILED
+                        execution.error = str(exc)
+                        execution.completed_at = self.clock.now()
+                        execution.duration_ms = agent_duration * 1000
+                        failed_agents += 1
+
+                        debug_details = (
+                            exc.format_debug_details()
+                            if hasattr(exc, "format_debug_details")
                             else None
                         )
-                    )
-                    agent_usage = (
-                        restored_res.usage
-                        if getattr(restored_res, "usage", None)
-                        else (
-                            LLMUsage.model_validate(chk_entry.usage)
-                            if chk_entry and chk_entry.usage
-                            else None
+                        if self.progress is not None:
+                            self.progress.on_event(
+                                AgentFailed(
+                                    agent_name=agent.name,
+                                    index=idx,
+                                    total=total_agents,
+                                    duration=agent_duration,
+                                    error=str(exc),
+                                    debug_details=debug_details,
+                                )
+                            )
+
+                        is_foundation = (
+                            getattr(agent, "group", None) == AgentGroup.FOUNDATION
+                            or agent.name == "repository-analyst"
                         )
-                    )
-                    execution.status = AgentExecutionStatus.COMPLETED
-                    execution.result = restored_res
-                    execution.finding_count = len(restored_res.findings)
-                    execution.duration_ms = agent_duration * 1000
-                    execution.usage = agent_usage
-                    execution.provider = restored_provider
-                    execution.model = restored_model
-                    execution.completed_at = self.clock.now()
+                        if not self.fail_fast and not is_foundation:
+                            failed_specialists.append(
+                                _FailedSpecialistEntry(
+                                    idx=idx,
+                                    agent=agent,
+                                    execution=execution,
+                                    error=exc,
+                                )
+                            )
+                            current_agent_execution = None
+                            agent_started = None
+                            continue
+
+                        review_completed_at = self.clock.now()
+                        review_duration = (
+                            (self.clock.monotonic() - review_started_monotonic)
+                            + restored_duration_s
+                        ) * 1000
+                        state.execution.fail(
+                            review_completed_at,
+                            review_duration,
+                        )
+                        if active_checkpoint and active_checkpoint.completed_agents:
+                            completed_count = len(active_checkpoint.completed_agents)
+                            sys.stderr.write(
+                                f"\nProgress saved ({completed_count}/{total_agents} agents "
+                                f"completed). Re-run 'erboard review {repository_path}' "
+                                f"to resume from {agent.name}.\n\n"
+                            )
+                            sys.stderr.flush()
+                        raise
+
                     successful_agents += 1
                     is_foundation_agent = (
                         getattr(agent, "group", None) == AgentGroup.FOUNDATION
@@ -415,13 +805,74 @@ class AgentRunner:
                     )
                     if not is_foundation_agent:
                         last_successful_specialist_idx = idx
+                    agent_duration = self.clock.monotonic() - agent_started
+                    current_agent_execution = None
+                    agent_started = None
+
+                    agent_usage = _resolve_agent_usage(result, self.llm)
 
                     if agent_usage is not None:
+                        result.usage = agent_usage
+                        execution.usage = agent_usage
                         total_usage = (
                             (total_usage + agent_usage)
                             if total_usage is not None
                             else agent_usage.model_copy()
                         )
+
+                    state.add_result(result)
+                    execution.result = result
+                    execution.finding_count = len(result.findings)
+                    execution.completed_at = self.clock.now()
+                    execution.duration_ms = agent_duration * 1000
+                    execution.status = AgentExecutionStatus.COMPLETED
+
+                    if active_checkpoint is None:
+                        active_checkpoint = ReviewCheckpoint(
+                            project_name=project_name,
+                            repository_path=str(repository_path),
+                            agent_plan=[a.name for a in ordered_agents],
+                            provider=self.provider,
+                            model=self.model,
+                        )
+                    record_agent_in_checkpoint(
+                        active_checkpoint,
+                        agent_name=agent.name,
+                        result=result,
+                        duration_seconds=agent_duration,
+                        usage=agent_usage,
+                        supplied_evidence_ids=allowed_evidence_ids,
+                        evidence_items=supplied_items,
+                        base_dir=checkpoint_dir,
+                        provider=self.provider,
+                        model=self.model,
+                    )
+                    log_event(
+                        _logger,
+                        logging.INFO,
+                        "checkpoint_saved",
+                        f"Saved checkpoint after {agent.name}",
+                        data={
+                            "checkpoint_path": str(
+                                get_checkpoint_path(project_name, base_dir=checkpoint_dir)
+                            ),
+                            "completed_count": len(active_checkpoint.completed_agents),
+                        },
+                    )
+                    log_event(
+                        _logger,
+                        logging.INFO,
+                        "agent_complete",
+                        f"Agent {agent.name} completed with {len(result.findings)} finding(s) in "
+                        f"{agent_duration:.2f}s",
+                        data={
+                            "duration_seconds": round(float(agent_duration), 3),
+                            "findings_count": len(result.findings),
+                            "input_tokens": agent_usage.input_tokens if agent_usage else None,
+                            "output_tokens": agent_usage.output_tokens if agent_usage else None,
+                            "total_tokens": agent_usage.total_tokens if agent_usage else None,
+                        },
+                    )
 
                     if self.progress is not None:
                         self.progress.on_event(
@@ -430,316 +881,10 @@ class AgentRunner:
                                 index=idx,
                                 total=total_agents,
                                 duration=agent_duration,
-                                finding_count=len(restored_res.findings),
+                                finding_count=len(result.findings),
                                 usage=agent_usage,
                             )
                         )
-                    continue
-
-                if self.progress is not None:
-                    self.progress.on_event(
-                        AgentStarted(
-                            agent_name=agent.name,
-                            index=idx,
-                            total=total_agents,
-                        )
-                    )
-
-                if any(state.was_skipped(dependency) for dependency in agent.dependencies):
-                    state.mark_skipped(agent.name)
-                    execution.status = AgentExecutionStatus.SKIPPED
-                    execution.completed_at = self.clock.now()
-                    if self.progress is not None:
-                        self.progress.on_event(
-                            AgentSkipped(
-                                agent_name=agent.name,
-                                index=idx,
-                                total=total_agents,
-                            )
-                        )
-                    continue
-
-                if self.llm is not None:
-                    if not hasattr(agent, "llm") or agent.llm is None:
-                        agent.llm = self.llm
-                    if hasattr(agent, "llm_service") and agent.llm_service is None:
-                        agent.llm_service = self.llm
-
-                context = build_agent_context(
-                    repository_path,
-                    review_state=state,
-                    llm=self.llm,
-                )
-
-                if not agent.should_run(context):
-                    state.mark_skipped(agent.name)
-                    execution.status = AgentExecutionStatus.SKIPPED
-                    execution.completed_at = self.clock.now()
-                    if self.progress is not None:
-                        self.progress.on_event(
-                            AgentSkipped(
-                                agent_name=agent.name,
-                                index=idx,
-                                total=total_agents,
-                            )
-                        )
-                    continue
-
-                execution.status = AgentExecutionStatus.RUNNING
-                execution.started_at = self.clock.now()
-                execution.provider = self.provider
-                execution.model = self.model
-                current_agent_execution = execution
-                agent_started = self.clock.monotonic()
-
-                try:
-                    result, allowed_evidence_ids, supplied_items = _execute_and_validate_agent(
-                        agent,
-                        context,
-                        state,
-                        validator,
-                        self.llm,
-                    )
-                except Exception as exc:
-                    from erboard.llm.errors import AuthCircuitBreakerError
-
-                    prov_str = str(self.provider or "").strip().lower().replace("_", "-")
-                    llm_cls = getattr(self.llm, "__class__", type(self.llm)).__name__
-                    is_vertex = (
-                        prov_str in {"vertex-ai", "vertex", "vertexai"}
-                        or getattr(self.llm, "vertexai", False) is True
-                    )
-                    is_ollama = prov_str in {"ollama"} or llm_cls == "OllamaProvider"
-                    is_openrouter = prov_str in {"openrouter"} or llm_cls == "OpenRouterProvider"
-                    is_gemini = prov_str in {"gemini"} and not is_vertex
-
-                    is_debug = bool(
-                        getattr(self.progress, "debug", False) or getattr(self.llm, "debug", False)
-                    )
-
-                    is_fatal = False
-                    panel_title = ""
-                    error_panel_text = ""
-                    explanation = None
-
-                    if is_vertex:
-                        from erboard.llm.vertex_diagnostics import (
-                            explain_vertex_error,
-                            is_non_retryable_auth_error,
-                            resolve_vertex_auth,
-                        )
-
-                        if is_non_retryable_auth_error(exc):
-                            is_fatal = True
-                            v_state = resolve_vertex_auth(
-                                vertex_project=getattr(self.llm, "project", None),
-                                vertex_location=getattr(self.llm, "location", None),
-                                api_key=getattr(self.llm, "api_key", None),
-                            )
-                            explanation = explain_vertex_error(exc, v_state)
-                            if explanation is not None:
-                                error_panel_text = explanation.render(
-                                    state=v_state,
-                                    debug=is_debug,
-                                )
-                            else:
-                                error_panel_text = (
-                                    f"✗ Request failed with auth/configuration error: {exc}"
-                                )
-                            panel_title = "[bold red]Vertex AI Request Error[/bold red]"
-
-                    elif is_ollama:
-                        from erboard.llm.vertex_diagnostics import check_ollama_fatal_error
-
-                        is_fatal, panel_title, error_panel_text = check_ollama_fatal_error(
-                            exc,
-                            model=self.model,
-                            base_url=getattr(self.llm, "base_url", None),
-                            debug=is_debug,
-                        )
-
-                    elif is_openrouter:
-                        from erboard.llm.vertex_diagnostics import check_openrouter_fatal_error
-
-                        is_fatal, panel_title, error_panel_text = check_openrouter_fatal_error(
-                            exc,
-                            model=self.model,
-                            api_key=getattr(self.llm, "api_key", None),
-                            debug=is_debug,
-                        )
-
-                    elif is_gemini:
-                        from erboard.llm.vertex_diagnostics import check_gemini_fatal_error
-
-                        is_fatal, panel_title, error_panel_text = check_gemini_fatal_error(
-                            exc,
-                            model=self.model,
-                            api_key=getattr(self.llm, "api_key", None),
-                            debug=is_debug,
-                        )
-
-                    if is_fatal:
-                        if self.progress is not None and hasattr(self.progress, "_stop_status"):
-                            self.progress._stop_status()
-
-                        agent_duration = self.clock.monotonic() - agent_started
-                        execution.status = AgentExecutionStatus.FAILED
-                        execution.error = str(exc)
-                        execution.completed_at = self.clock.now()
-                        execution.duration_ms = agent_duration * 1000
-
-                        for pending_idx in range(idx, len(ordered_agents)):
-                            pending_agent = ordered_agents[pending_idx]
-                            state.mark_skipped(pending_agent.name)
-                            pending_exec = AgentExecution(
-                                agent_name=pending_agent.name,
-                                status=AgentExecutionStatus.SKIPPED,
-                                completed_at=self.clock.now(),
-                                error="Cancelled due to authentication failure",
-                            )
-                            state.execution.agents.append(pending_exec)
-
-                        from rich.console import Console
-                        from rich.panel import Panel
-
-                        err_console = Console(stderr=True)
-                        err_console.print(
-                            Panel(
-                                error_panel_text,
-                                title=panel_title,
-                                border_style="red",
-                            )
-                        )
-
-                        review_completed_at = self.clock.now()
-                        review_duration = (
-                            (self.clock.monotonic() - review_started_monotonic)
-                            + restored_duration_s
-                        ) * 1000
-                        state.execution.fail(review_completed_at, review_duration)
-
-                        raise AuthCircuitBreakerError(
-                            error_panel_text, explanation=explanation
-                        ) from exc
-
-                    agent_duration = self.clock.monotonic() - agent_started
-                    execution.status = AgentExecutionStatus.FAILED
-                    execution.error = str(exc)
-                    execution.completed_at = self.clock.now()
-                    execution.duration_ms = agent_duration * 1000
-                    failed_agents += 1
-
-                    debug_details = (
-                        exc.format_debug_details() if hasattr(exc, "format_debug_details") else None
-                    )
-                    if self.progress is not None:
-                        self.progress.on_event(
-                            AgentFailed(
-                                agent_name=agent.name,
-                                index=idx,
-                                total=total_agents,
-                                duration=agent_duration,
-                                error=str(exc),
-                                debug_details=debug_details,
-                            )
-                        )
-
-                    is_foundation = (
-                        getattr(agent, "group", None) == AgentGroup.FOUNDATION
-                        or agent.name == "repository-analyst"
-                    )
-                    if not self.fail_fast and not is_foundation:
-                        failed_specialists.append(
-                            _FailedSpecialistEntry(
-                                idx=idx,
-                                agent=agent,
-                                execution=execution,
-                                error=exc,
-                            )
-                        )
-                        current_agent_execution = None
-                        agent_started = None
-                        continue
-
-                    review_completed_at = self.clock.now()
-                    review_duration = (
-                        (self.clock.monotonic() - review_started_monotonic) + restored_duration_s
-                    ) * 1000
-                    state.execution.fail(
-                        review_completed_at,
-                        review_duration,
-                    )
-                    if active_checkpoint and active_checkpoint.completed_agents:
-                        completed_count = len(active_checkpoint.completed_agents)
-                        sys.stderr.write(
-                            f"\nProgress saved ({completed_count}/{total_agents} agents "
-                            f"completed). Re-run 'erboard review {repository_path}' "
-                            f"to resume from {agent.name}.\n\n"
-                        )
-                        sys.stderr.flush()
-                    raise
-
-                successful_agents += 1
-                is_foundation_agent = (
-                    getattr(agent, "group", None) == AgentGroup.FOUNDATION
-                    or agent.name == "repository-analyst"
-                )
-                if not is_foundation_agent:
-                    last_successful_specialist_idx = idx
-                agent_duration = self.clock.monotonic() - agent_started
-                current_agent_execution = None
-                agent_started = None
-
-                agent_usage = _resolve_agent_usage(result, self.llm)
-
-                if agent_usage is not None:
-                    result.usage = agent_usage
-                    execution.usage = agent_usage
-                    total_usage = (
-                        (total_usage + agent_usage)
-                        if total_usage is not None
-                        else agent_usage.model_copy()
-                    )
-
-                state.add_result(result)
-                execution.result = result
-                execution.finding_count = len(result.findings)
-                execution.completed_at = self.clock.now()
-                execution.duration_ms = agent_duration * 1000
-                execution.status = AgentExecutionStatus.COMPLETED
-
-                if active_checkpoint is None:
-                    active_checkpoint = ReviewCheckpoint(
-                        project_name=project_name,
-                        repository_path=str(repository_path),
-                        agent_plan=[a.name for a in ordered_agents],
-                        provider=self.provider,
-                        model=self.model,
-                    )
-                record_agent_in_checkpoint(
-                    active_checkpoint,
-                    agent_name=agent.name,
-                    result=result,
-                    duration_seconds=agent_duration,
-                    usage=agent_usage,
-                    supplied_evidence_ids=allowed_evidence_ids,
-                    evidence_items=supplied_items,
-                    base_dir=checkpoint_dir,
-                    provider=self.provider,
-                    model=self.model,
-                )
-
-                if self.progress is not None:
-                    self.progress.on_event(
-                        AgentCompleted(
-                            agent_name=agent.name,
-                            index=idx,
-                            total=total_agents,
-                            duration=agent_duration,
-                            finding_count=len(result.findings),
-                            usage=agent_usage,
-                        )
-                    )
 
             recoverable_entries = [
                 entry for entry in failed_specialists if _is_recoverable_agent_failure(entry.error)
@@ -751,6 +896,15 @@ class AgentRunner:
             ]
             if recovery_targets:
                 target_names = tuple(entry.agent.name for entry in recovery_targets)
+                log_event(
+                    _logger,
+                    logging.INFO,
+                    "recovery_pass_start",
+                    f"Starting recovery pass for {len(target_names)} failed agent(s)",
+                    data={"agents": list(target_names)},
+                    provider=self.provider,
+                    model=self.model,
+                )
                 recovery_note = (
                     f"[recovery] retrying {len(recovery_targets)} failed agent(s) "
                     f"before synthesis: {', '.join(target_names)}"
@@ -765,112 +919,147 @@ class AgentRunner:
                     sys.stderr.flush()
 
                 for entry in recovery_targets:
-                    recovery_context = build_agent_context(
-                        repository_path,
-                        review_state=state,
-                        llm=self.llm,
-                    )
-                    current_agent_execution = entry.execution
-                    recovery_started = self.clock.monotonic()
-                    agent_started = recovery_started
-                    try:
-                        (
-                            rec_result,
-                            rec_allowed_ids,
-                            rec_supplied_items,
-                        ) = _execute_and_validate_agent(
-                            entry.agent,
-                            recovery_context,
-                            state,
-                            validator,
-                            self.llm,
+                    with log_context(
+                        agent=entry.agent.name, provider=self.provider, model=self.model
+                    ):
+                        recovery_context = build_agent_context(
+                            repository_path,
+                            review_state=state,
+                            llm=self.llm,
                         )
-                    except Exception as rec_exc:
+                        current_agent_execution = entry.execution
+                        recovery_started = self.clock.monotonic()
+                        agent_started = recovery_started
+                        try:
+                            (
+                                rec_result,
+                                rec_allowed_ids,
+                                rec_supplied_items,
+                            ) = _execute_and_validate_agent(
+                                entry.agent,
+                                recovery_context,
+                                state,
+                                validator,
+                                self.llm,
+                            )
+                        except Exception as rec_exc:
+                            recovery_duration = self.clock.monotonic() - recovery_started
+                            current_agent_execution = None
+                            agent_started = None
+                            entry.execution.error = str(rec_exc)
+                            entry.execution.completed_at = self.clock.now()
+                            entry.execution.duration_ms = (entry.execution.duration_ms or 0.0) + (
+                                recovery_duration * 1000.0
+                            )
+                            log_event(
+                                _logger,
+                                logging.WARNING,
+                                "recovery_agent_failed",
+                                f"Recovery retry failed for {entry.agent.name}: {rec_exc}",
+                                data={
+                                    "error_type": rec_exc.__class__.__name__,
+                                    "error_message": str(rec_exc),
+                                    "duration_seconds": round(float(recovery_duration), 3),
+                                },
+                                exc_info=True,
+                            )
+                            fail_note = f"[recovery] {entry.agent.name} retry failed: {rec_exc}"
+                            if debug_sink is not None:
+                                debug_sink(fail_note)
+                            elif self.progress is None:
+                                sys.stderr.write(f"{fail_note}\n")
+                                sys.stderr.flush()
+                            continue
+
                         recovery_duration = self.clock.monotonic() - recovery_started
                         current_agent_execution = None
                         agent_started = None
-                        entry.execution.error = str(rec_exc)
-                        entry.execution.completed_at = self.clock.now()
-                        entry.execution.duration_ms = (entry.execution.duration_ms or 0.0) + (
+
+                        rec_usage = _resolve_agent_usage(rec_result, self.llm)
+                        prior_usage = entry.execution.usage
+                        if rec_usage is not None:
+                            combined_usage = (
+                                (prior_usage + rec_usage) if prior_usage is not None else rec_usage
+                            )
+                            rec_result.usage = combined_usage
+                            entry.execution.usage = combined_usage
+                            total_usage = (
+                                (total_usage + rec_usage)
+                                if total_usage is not None
+                                else rec_usage.model_copy()
+                            )
+                        else:
+                            combined_usage = prior_usage
+
+                        total_agent_duration_ms = (entry.execution.duration_ms or 0.0) + (
                             recovery_duration * 1000.0
                         )
-                        fail_note = f"[recovery] {entry.agent.name} retry failed: {rec_exc}"
-                        if debug_sink is not None:
-                            debug_sink(fail_note)
-                        elif self.progress is None:
-                            sys.stderr.write(f"{fail_note}\n")
-                            sys.stderr.flush()
-                        continue
+                        total_agent_duration_s = total_agent_duration_ms / 1000.0
 
-                    recovery_duration = self.clock.monotonic() - recovery_started
-                    current_agent_execution = None
-                    agent_started = None
+                        state.add_result(rec_result)
+                        entry.execution.result = rec_result
+                        entry.execution.finding_count = len(rec_result.findings)
+                        entry.execution.error = None
+                        entry.execution.provider = self.provider
+                        entry.execution.model = self.model
+                        entry.execution.completed_at = self.clock.now()
+                        entry.execution.duration_ms = total_agent_duration_ms
+                        entry.execution.status = AgentExecutionStatus.COMPLETED
+                        failed_agents = max(0, failed_agents - 1)
+                        successful_agents += 1
 
-                    rec_usage = _resolve_agent_usage(rec_result, self.llm)
-                    prior_usage = entry.execution.usage
-                    if rec_usage is not None:
-                        combined_usage = (
-                            (prior_usage + rec_usage) if prior_usage is not None else rec_usage
-                        )
-                        rec_result.usage = combined_usage
-                        entry.execution.usage = combined_usage
-                        total_usage = (
-                            (total_usage + rec_usage)
-                            if total_usage is not None
-                            else rec_usage.model_copy()
-                        )
-                    else:
-                        combined_usage = prior_usage
-
-                    total_agent_duration_ms = (entry.execution.duration_ms or 0.0) + (
-                        recovery_duration * 1000.0
-                    )
-                    total_agent_duration_s = total_agent_duration_ms / 1000.0
-
-                    state.add_result(rec_result)
-                    entry.execution.result = rec_result
-                    entry.execution.finding_count = len(rec_result.findings)
-                    entry.execution.error = None
-                    entry.execution.provider = self.provider
-                    entry.execution.model = self.model
-                    entry.execution.completed_at = self.clock.now()
-                    entry.execution.duration_ms = total_agent_duration_ms
-                    entry.execution.status = AgentExecutionStatus.COMPLETED
-                    failed_agents = max(0, failed_agents - 1)
-                    successful_agents += 1
-
-                    if active_checkpoint is None:
-                        active_checkpoint = ReviewCheckpoint(
-                            project_name=project_name,
-                            repository_path=str(repository_path),
-                            agent_plan=[a.name for a in ordered_agents],
+                        if active_checkpoint is None:
+                            active_checkpoint = ReviewCheckpoint(
+                                project_name=project_name,
+                                repository_path=str(repository_path),
+                                agent_plan=[a.name for a in ordered_agents],
+                                provider=self.provider,
+                                model=self.model,
+                            )
+                        record_agent_in_checkpoint(
+                            active_checkpoint,
+                            agent_name=entry.agent.name,
+                            result=rec_result,
+                            duration_seconds=total_agent_duration_s,
+                            usage=combined_usage,
+                            supplied_evidence_ids=rec_allowed_ids,
+                            evidence_items=rec_supplied_items,
+                            base_dir=checkpoint_dir,
                             provider=self.provider,
                             model=self.model,
                         )
-                    record_agent_in_checkpoint(
-                        active_checkpoint,
-                        agent_name=entry.agent.name,
-                        result=rec_result,
-                        duration_seconds=total_agent_duration_s,
-                        usage=combined_usage,
-                        supplied_evidence_ids=rec_allowed_ids,
-                        evidence_items=rec_supplied_items,
-                        base_dir=checkpoint_dir,
-                        provider=self.provider,
-                        model=self.model,
-                    )
-
-                    if self.progress is not None:
-                        self.progress.on_event(
-                            AgentCompleted(
-                                agent_name=entry.agent.name,
-                                index=entry.idx,
-                                total=total_agents,
-                                duration=total_agent_duration_s,
-                                finding_count=len(rec_result.findings),
-                                usage=combined_usage,
-                            )
+                        log_event(
+                            _logger,
+                            logging.INFO,
+                            "recovery_agent_complete",
+                            f"Recovery retry succeeded for {entry.agent.name} "
+                            f"({len(rec_result.findings)} finding(s))",
+                            data={
+                                "duration_seconds": round(float(total_agent_duration_s), 3),
+                                "findings_count": len(rec_result.findings),
+                                "input_tokens": (
+                                    combined_usage.input_tokens if combined_usage else None
+                                ),
+                                "output_tokens": (
+                                    combined_usage.output_tokens if combined_usage else None
+                                ),
+                                "total_tokens": (
+                                    combined_usage.total_tokens if combined_usage else None
+                                ),
+                            },
                         )
+
+                        if self.progress is not None:
+                            self.progress.on_event(
+                                AgentCompleted(
+                                    agent_name=entry.agent.name,
+                                    index=entry.idx,
+                                    total=total_agents,
+                                    duration=total_agent_duration_s,
+                                    finding_count=len(rec_result.findings),
+                                    usage=combined_usage,
+                                )
+                            )
 
             specialist_duration = self.clock.monotonic() - specialist_started_monotonic
             if self.progress is not None:
@@ -899,77 +1088,115 @@ class AgentRunner:
             synthesis_started_monotonic = self.clock.monotonic()
             synthesis_usage: LLMUsage | None = None
 
-            try:
-                source_findings = state.collect_source_findings()
-                state.source_findings = source_findings
-
-                if self.llm is not None:
-                    if hasattr(self.llm, "reset_usage"):
-                        self.llm.reset_usage()
-                    if hasattr(self.llm, "active_agent"):
-                        self.llm.active_agent = "synthesis"
-
-                synthesis_agent = ReviewSynthesisAgent(llm=self.llm)
-                synthesis = synthesis_agent.synthesize(source_findings)
-
-                synthesis_usage = getattr(synthesis, "usage", None)
-                if synthesis_usage is None and self.llm is not None:
-                    if hasattr(self.llm, "get_last_usage"):
-                        synthesis_usage = self.llm.get_last_usage()
-                    else:
-                        synthesis_usage = getattr(self.llm, "last_usage", None)
-
-                if synthesis_usage is not None:
-                    synthesis.usage = synthesis_usage
-                    state.execution.synthesis_usage = synthesis_usage
-                    total_usage = (
-                        (total_usage + synthesis_usage)
-                        if total_usage is not None
-                        else synthesis_usage.model_copy()
-                    )
-
+            with log_context(agent="synthesis", provider=self.provider, model=self.model):
                 try:
-                    synthesis_validator = SynthesisValidator()
-                    synthesis_validator.validate(synthesis, source_findings)
-                    state.synthesis = synthesis
-                except Exception as val_exc:
-                    sys.stderr.write(
-                        f"⚠ [synthesis] Synthesis validation failed ({val_exc}); "
-                        "falling back to deterministic synthesis.\n"
+                    source_findings = state.collect_source_findings()
+                    state.source_findings = source_findings
+                    log_event(
+                        _logger,
+                        logging.INFO,
+                        "synthesis_start",
+                        f"Starting synthesis across {len(source_findings)} source finding(s)",
+                        data={"source_findings_count": len(source_findings)},
                     )
-                    sys.stderr.flush()
-                    from erboard.synthesis.deduplication import synthesize_deterministically
 
-                    synthesis = synthesize_deterministically(source_findings)
-                    synthesis.usage = synthesis_usage
-                    synthesis.used_deterministic_fallback = True
-                    synthesis.fallback_reason = str(val_exc) or val_exc.__class__.__name__
-                    state.synthesis = synthesis
-            except Exception:
-                review_completed_at = self.clock.now()
-                review_duration = (
-                    (self.clock.monotonic() - review_started_monotonic) + restored_duration_s
-                ) * 1000
-                state.execution.fail(
-                    review_completed_at,
-                    review_duration,
+                    if self.llm is not None:
+                        if hasattr(self.llm, "reset_usage"):
+                            self.llm.reset_usage()
+                        if hasattr(self.llm, "active_agent"):
+                            self.llm.active_agent = "synthesis"
+
+                    synthesis_agent = ReviewSynthesisAgent(llm=self.llm)
+                    synthesis = synthesis_agent.synthesize(source_findings)
+
+                    synthesis_usage = getattr(synthesis, "usage", None)
+                    if synthesis_usage is None and self.llm is not None:
+                        if hasattr(self.llm, "get_last_usage"):
+                            synthesis_usage = self.llm.get_last_usage()
+                        else:
+                            synthesis_usage = getattr(self.llm, "last_usage", None)
+
+                    if synthesis_usage is not None:
+                        synthesis.usage = synthesis_usage
+                        state.execution.synthesis_usage = synthesis_usage
+                        total_usage = (
+                            (total_usage + synthesis_usage)
+                            if total_usage is not None
+                            else synthesis_usage.model_copy()
+                        )
+
+                    try:
+                        synthesis_validator = SynthesisValidator()
+                        synthesis_validator.validate(synthesis, source_findings)
+                        state.synthesis = synthesis
+                    except Exception as val_exc:
+                        log_event(
+                            _logger,
+                            logging.WARNING,
+                            "synthesis_fallback",
+                            f"Synthesis validation failed ({val_exc}); "
+                            "falling back to deterministic synthesis",
+                            data={
+                                "reason": str(val_exc) or val_exc.__class__.__name__,
+                                "error_type": val_exc.__class__.__name__,
+                            },
+                            exc_info=True,
+                        )
+                        sys.stderr.write(
+                            f"⚠ [synthesis] Synthesis validation failed ({val_exc}); "
+                            "falling back to deterministic synthesis.\n"
+                        )
+                        sys.stderr.flush()
+                        from erboard.synthesis.deduplication import synthesize_deterministically
+
+                        synthesis = synthesize_deterministically(source_findings)
+                        synthesis.usage = synthesis_usage
+                        synthesis.used_deterministic_fallback = True
+                        synthesis.fallback_reason = str(val_exc) or val_exc.__class__.__name__
+                        state.synthesis = synthesis
+                except Exception:
+                    review_completed_at = self.clock.now()
+                    review_duration = (
+                        (self.clock.monotonic() - review_started_monotonic) + restored_duration_s
+                    ) * 1000
+                    state.execution.fail(
+                        review_completed_at,
+                        review_duration,
+                    )
+                    if active_checkpoint and active_checkpoint.completed_agents:
+                        completed_count = len(active_checkpoint.completed_agents)
+                        sys.stderr.write(
+                            f"\nProgress saved ({completed_count}/{total_agents} agents "
+                            f"completed). Re-run 'erboard review {repository_path}' "
+                            f"to resume.\n\n"
+                        )
+                        sys.stderr.flush()
+                    raise
+
+                synthesis_fallback = bool(getattr(synthesis, "used_deterministic_fallback", False))
+                synthesis_fallback_reason = getattr(synthesis, "fallback_reason", None)
+                if not synthesis_fallback and self.llm is not None:
+                    state.execution.synthesis_provider = self.provider
+                    state.execution.synthesis_model = self.model
+                synthesis_duration = self.clock.monotonic() - synthesis_started_monotonic
+                log_event(
+                    _logger,
+                    logging.INFO,
+                    "synthesis_complete",
+                    f"Synthesis completed ({len(synthesis.findings)} finding(s)) in "
+                    f"{synthesis_duration:.2f}s",
+                    data={
+                        "duration_seconds": round(float(synthesis_duration), 3),
+                        "findings_count": len(synthesis.findings),
+                        "used_deterministic_fallback": synthesis_fallback,
+                        "fallback_reason": synthesis_fallback_reason,
+                        "input_tokens": synthesis_usage.input_tokens if synthesis_usage else None,
+                        "output_tokens": (
+                            synthesis_usage.output_tokens if synthesis_usage else None
+                        ),
+                        "total_tokens": synthesis_usage.total_tokens if synthesis_usage else None,
+                    },
                 )
-                if active_checkpoint and active_checkpoint.completed_agents:
-                    completed_count = len(active_checkpoint.completed_agents)
-                    sys.stderr.write(
-                        f"\nProgress saved ({completed_count}/{total_agents} agents "
-                        f"completed). Re-run 'erboard review {repository_path}' "
-                        f"to resume.\n\n"
-                    )
-                    sys.stderr.flush()
-                raise
-
-            synthesis_fallback = bool(getattr(synthesis, "used_deterministic_fallback", False))
-            synthesis_fallback_reason = getattr(synthesis, "fallback_reason", None)
-            if not synthesis_fallback and self.llm is not None:
-                state.execution.synthesis_provider = self.provider
-                state.execution.synthesis_model = self.model
-            synthesis_duration = self.clock.monotonic() - synthesis_started_monotonic
             if self.progress is not None:
                 self.progress.on_event(
                     SynthesisCompleted(

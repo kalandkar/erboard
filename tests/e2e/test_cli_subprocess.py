@@ -56,6 +56,31 @@ def test_stdout_purity_format_json_with_debug(
     # Verify debug output appeared exclusively on stderr
     assert len(res.stderr) > 0
 
+    # Verify JSONL diagnostic log was written with DEBUG level while stdout stayed pure JSON
+    logs_root = tmp_path / "erb_home" / ".erboard" / "logs"
+    jsonl_files = list(logs_root.rglob("erboard_*.jsonl"))
+    assert len(jsonl_files) == 1
+    log_records = [
+        json.loads(line)
+        for line in jsonl_files[0].read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert log_records[0]["event"] == "run_start"
+    assert log_records[0]["data"]["log_level"] == "DEBUG"
+    assert log_records[-1]["event"] == "run_end"
+    assert log_records[-1]["data"]["exit_code"] == 0
+    assert any(r["level"] == "DEBUG" or r.get("event") == "agent_complete" for r in log_records)
+    assert not list((logs_root / "_live").iterdir())
+
+    # Verify erboard logs --path resolves the written log file cleanly
+    path_res = run_erb_cli(
+        ["logs", str(repo), "--path"],
+        base_dir=tmp_path,
+        fake_llm_url=fake_llm.base_url,
+    )
+    assert path_res.returncode == 0
+    assert path_res.stdout.strip() == str(jsonl_files[0])
+
 
 # ---------------------------------------------------------------------------
 # 2. Exit Code Matrix & Report Persistence
@@ -229,6 +254,22 @@ def test_real_sigint_handling_persists_checkpoint(
         assert chk_file.is_file(), "checkpoint.json was not created on interrupt"
         chk_data = json.loads(chk_file.read_text(encoding="utf-8"))
         assert "repository-analyst" in chk_data.get("completed_agents", {})
+
+        # Verify diagnostic JSONL recorded run_end (130 / cancelled) and removed _live/ marker
+        logs_root = tmp_path / "erb_home" / ".erboard" / "logs"
+        live_dir = logs_root / "_live"
+        assert not live_dir.exists() or list(live_dir.iterdir()) == []
+        jsonl_files = sorted(logs_root.rglob("erboard_*.jsonl"))
+        assert len(jsonl_files) == 1
+        sigint_records = [
+            json.loads(line)
+            for line in jsonl_files[0].read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        assert sigint_records[0]["event"] == "run_start"
+        assert sigint_records[-1]["event"] == "run_end"
+        assert sigint_records[-1]["data"]["exit_code"] == 130
+        assert sigint_records[-1]["data"]["status"] == "cancelled"
 
         # Release hold event and clear overrides
         hold_event.set()

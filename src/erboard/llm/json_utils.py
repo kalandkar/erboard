@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 
 from pydantic import BaseModel
+
+from erboard.logging import get_logger, log_event
+
+_logger = get_logger(__name__)
 
 
 def _remove_trailing_commas(text: str) -> str:
@@ -205,6 +210,17 @@ def _apply_progressive_repairs(text: str) -> str:
     candidate = _remove_trailing_commas(text)
     try:
         json.loads(candidate)
+        log_event(
+            _logger,
+            logging.INFO,
+            "json_repair_applied",
+            "Applied JSON trailing-comma repair",
+            data={
+                "stage": "trailing_commas",
+                "raw_length": len(text),
+                "repaired_length": len(candidate),
+            },
+        )
         return candidate
     except json.JSONDecodeError:
         pass
@@ -213,6 +229,17 @@ def _apply_progressive_repairs(text: str) -> str:
     candidate = _escape_control_chars_in_strings(text)
     try:
         json.loads(candidate)
+        log_event(
+            _logger,
+            logging.INFO,
+            "json_repair_applied",
+            "Applied JSON control-character escape repair",
+            data={
+                "stage": "control_chars",
+                "raw_length": len(text),
+                "repaired_length": len(candidate),
+            },
+        )
         return candidate
     except json.JSONDecodeError:
         pass
@@ -221,6 +248,17 @@ def _apply_progressive_repairs(text: str) -> str:
     candidate = _remove_trailing_commas(_escape_control_chars_in_strings(text))
     try:
         json.loads(candidate)
+        log_event(
+            _logger,
+            logging.INFO,
+            "json_repair_applied",
+            "Applied JSON control-char and trailing-comma repair",
+            data={
+                "stage": "control_chars_and_trailing_commas",
+                "raw_length": len(text),
+                "repaired_length": len(candidate),
+            },
+        )
         return candidate
     except json.JSONDecodeError:
         pass
@@ -228,11 +266,33 @@ def _apply_progressive_repairs(text: str) -> str:
     # 4. Salvage truncated / unbalanced delimiters
     salvaged = _salvage_truncated_json(candidate)
     if salvaged is not None:
+        log_event(
+            _logger,
+            logging.INFO,
+            "json_repair_applied",
+            "Applied truncated JSON delimiter salvage",
+            data={
+                "stage": "salvage_truncated",
+                "raw_length": len(text),
+                "repaired_length": len(salvaged),
+            },
+        )
         return salvaged
 
     if candidate != text:
         salvaged = _salvage_truncated_json(text)
         if salvaged is not None:
+            log_event(
+                _logger,
+                logging.INFO,
+                "json_repair_applied",
+                "Applied truncated JSON delimiter salvage",
+                data={
+                    "stage": "salvage_truncated",
+                    "raw_length": len(text),
+                    "repaired_length": len(salvaged),
+                },
+            )
             return salvaged
 
     return candidate

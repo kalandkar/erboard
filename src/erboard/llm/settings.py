@@ -23,6 +23,12 @@ if TYPE_CHECKING:
 _LOADED_FROM_GLOBAL_ENV: dict[str, str] = {}
 _ENV_SOURCES: dict[str, str] = {}
 _ENV_VALUES: dict[str, str] = {}
+_LOADED_ENV_FILES: list[str] = []
+
+
+def get_loaded_env_files() -> list[str]:
+    """Return the list of .env file paths loaded during layered env resolution."""
+    return list(_LOADED_ENV_FILES)
 
 
 def get_env_source(key: str) -> str | None:
@@ -127,13 +133,16 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
     3. Global ~/.erboard/.env:
        Fallback defaults across all runs.
     """
-    global _LOADED_FROM_GLOBAL_ENV, _ENV_SOURCES, _ENV_VALUES
+    global _LOADED_FROM_GLOBAL_ENV, _ENV_SOURCES, _ENV_VALUES, _LOADED_ENV_FILES
+
+    loaded_files: list[str] = []
 
     # 1. Global ~/.erboard/.env
     global_env_path = get_global_env_path()
     if global_env_path.is_file():
         try:
             global_values = dotenv_values(global_env_path)
+            loaded_files.append(str(global_env_path))
             for key, val in global_values.items():
                 if val is not None and key not in os.environ:
                     os.environ[key] = val
@@ -161,6 +170,7 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
         for candidate in candidates:
             if candidate.is_file():
                 try:
+                    loaded_files.append(str(candidate))
                     for k, v in dotenv_values(candidate).items():
                         if v is not None and k not in repo_values:
                             source_label = (
@@ -178,6 +188,27 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
                 _LOADED_FROM_GLOBAL_ENV.pop(key, None)
                 _ENV_SOURCES[key] = src_label
                 _ENV_VALUES[key] = val
+
+    _LOADED_ENV_FILES = loaded_files
+    try:
+        import logging
+
+        erboard_root = logging.getLogger("erboard")
+        if erboard_root.handlers:
+            from erboard.logging import get_logger, log_event
+
+            log_event(
+                get_logger(__name__),
+                logging.INFO,
+                "env_resolved",
+                f"Layered .env resolution complete ({len(loaded_files)} file(s) loaded)",
+                data={
+                    "loaded_env_files": loaded_files,
+                    "target_repo": str(target_repo) if target_repo is not None else None,
+                },
+            )
+    except Exception:
+        pass
 
 
 def save_global_env_vars(mapping: dict[str, str]) -> Path:

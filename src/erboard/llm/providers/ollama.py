@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 from collections.abc import Callable
@@ -22,6 +23,9 @@ from erboard.llm.models import LLMUsage
 from erboard.llm.provider import LLMProvider
 from erboard.llm.retry import execute_with_retry, is_auth_error
 from erboard.llm.structured import parse_structured_output
+from erboard.logging import get_logger, log_event
+
+_logger = get_logger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -258,6 +262,24 @@ class OllamaProvider(LLMProvider):
         thinking = self._extract_thinking(response)
         self.last_thinking = thinking
 
+        if thinking is not None:
+            if _logger.isEnabledFor(logging.DEBUG):
+                log_event(
+                    _logger,
+                    logging.DEBUG,
+                    "ollama_thinking_trace",
+                    f"{prefix} Ollama thinking trace captured ({len(thinking)} chars)",
+                    data={"thinking_length": len(thinking), "thinking_summary": thinking[:500]},
+                )
+            else:
+                log_event(
+                    _logger,
+                    logging.INFO,
+                    "ollama_thinking_metadata",
+                    f"{prefix} Ollama thinking trace received ({len(thinking)} chars)",
+                    data={"thinking_length": len(thinking)},
+                )
+
         if self.debug:
             self._render_thinking_debug(thinking)
 
@@ -299,6 +321,8 @@ class OllamaProvider(LLMProvider):
                     total_format_attempts,
                     debug=self.debug,
                     debug_sink=self.debug_sink,
+                    reason=str(last_error),
+                    raw_response=getattr(last_error, "raw_response", None),
                 )
 
             current_temp = calculate_retry_temperature(None, attempt)
@@ -371,6 +395,27 @@ class OllamaProvider(LLMProvider):
                 thinking = self._extract_thinking(response)
                 self.last_thinking = thinking
 
+                if thinking is not None:
+                    if _logger.isEnabledFor(logging.DEBUG):
+                        log_event(
+                            _logger,
+                            logging.DEBUG,
+                            "ollama_thinking_trace",
+                            f"{prefix} Ollama thinking trace captured ({len(thinking)} chars)",
+                            data={
+                                "thinking_length": len(thinking),
+                                "thinking_summary": thinking[:500],
+                            },
+                        )
+                    else:
+                        log_event(
+                            _logger,
+                            logging.INFO,
+                            "ollama_thinking_metadata",
+                            f"{prefix} Ollama thinking trace received ({len(thinking)} chars)",
+                            data={"thinking_length": len(thinking)},
+                        )
+
                 if self.debug:
                     self._render_thinking_debug(thinking)
 
@@ -397,10 +442,25 @@ class OllamaProvider(LLMProvider):
             except (StructuredOutputError, ValidationError, json.JSONDecodeError) as exc:
                 last_error = exc
                 if attempt >= total_format_attempts:
+                    raw_c = getattr(exc, "raw_response", None) or (
+                        content if "content" in locals() and content else None
+                    )
+                    err_data: dict[str, Any] = {
+                        "attempt": attempt,
+                        "total_attempts": total_format_attempts,
+                        "error_type": exc.__class__.__name__,
+                        "error_message": str(exc),
+                    }
+                    if raw_c and _logger.isEnabledFor(logging.DEBUG):
+                        err_data["raw_snippet"] = raw_c[:500]
+                    log_event(
+                        _logger,
+                        logging.ERROR,
+                        "format_retry_exhausted",
+                        f"{prefix} structured output validation failed after {attempt} attempt(s)",
+                        data=err_data,
+                    )
                     if self.debug:
-                        raw_c = getattr(exc, "raw_response", None) or (
-                            content if "content" in locals() and content else None
-                        )
                         if raw_c:
                             preview = raw_c[:500] + "... [truncated]" if len(raw_c) > 500 else raw_c
                             self._emit_debug(

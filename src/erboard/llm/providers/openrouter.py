@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from collections.abc import Callable
 from typing import Any, TypeVar
@@ -21,6 +22,9 @@ from erboard.llm.models import LLMUsage
 from erboard.llm.provider import LLMProvider
 from erboard.llm.retry import execute_with_retry, is_auth_error
 from erboard.llm.structured import parse_structured_output
+from erboard.logging import get_logger, log_event
+
+_logger = get_logger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -165,6 +169,8 @@ class OpenRouterProvider(LLMProvider):
                     total_format_attempts,
                     debug=self.debug,
                     debug_sink=self.debug_sink,
+                    reason=str(last_error),
+                    raw_response=getattr(last_error, "raw_response", None),
                 )
 
             current_temp = calculate_retry_temperature(None, attempt)
@@ -288,10 +294,25 @@ class OpenRouterProvider(LLMProvider):
             except (StructuredOutputError, ValidationError, json.JSONDecodeError) as exc:
                 last_error = exc
                 if attempt >= total_format_attempts:
+                    raw_resp = getattr(exc, "raw_response", None) or (
+                        content if "content" in locals() and content else None
+                    )
+                    err_data: dict[str, Any] = {
+                        "attempt": attempt,
+                        "total_attempts": total_format_attempts,
+                        "error_type": exc.__class__.__name__,
+                        "error_message": str(exc),
+                    }
+                    if raw_resp and _logger.isEnabledFor(logging.DEBUG):
+                        err_data["raw_snippet"] = raw_resp[:500]
+                    log_event(
+                        _logger,
+                        logging.ERROR,
+                        "format_retry_exhausted",
+                        f"{prefix} structured output validation failed after {attempt} attempt(s)",
+                        data=err_data,
+                    )
                     if self.debug:
-                        raw_resp = getattr(exc, "raw_response", None) or (
-                            content if "content" in locals() and content else None
-                        )
                         if raw_resp:
                             preview = (
                                 raw_resp[:500] + "... [truncated]"

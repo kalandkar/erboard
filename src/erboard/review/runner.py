@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import logging
+import time
 from typing import TYPE_CHECKING
 
 from erboard.llm.factory import create_llm_provider
+from erboard.logging import get_logger, log_event
 from erboard.progress import CLIProgressReporter
 from erboard.review.config import ReviewConfig
 from erboard.review.dependencies import AgentDependencyResolver
 from erboard.review.profile_resolver import ReviewProfileResolver
+
+_logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from erboard.agents.registry import AgentRegistry
@@ -45,7 +50,25 @@ class ReviewRunner:
         from erboard.review.skip import validate_skip_agents
 
         if intelligence is None:
+            analysis_start = time.monotonic()
             intelligence = RepositoryAnalyzer(self.config.repository).analyze()
+            analysis_duration = time.monotonic() - analysis_start
+            app_ctx = getattr(intelligence, "application_context", None)
+            project_types = list(
+                getattr(app_ctx, "types", None) or getattr(app_ctx, "application_types", None) or []
+            )
+            log_event(
+                _logger,
+                logging.INFO,
+                "repository_analysis_complete",
+                f"Static repository analysis completed in {analysis_duration:.2f}s",
+                data={
+                    "project_types": project_types,
+                    "file_count": len(getattr(intelligence, "files", []) or []),
+                    "languages": list(getattr(intelligence, "languages", {}) or {}),
+                    "duration_seconds": round(analysis_duration, 3),
+                },
+            )
 
         llm_config = self.config.build_llm_config()
         provider_instance = self.llm or create_llm_provider(llm_config)
@@ -70,6 +93,19 @@ class ReviewRunner:
             requested_agents = [name for name in requested_agents if name not in skip_set]
 
         execution_plan = AgentDependencyResolver(agent_registry.all()).resolve(requested_agents)
+        log_event(
+            _logger,
+            logging.INFO,
+            "execution_plan_resolved",
+            f"Resolved execution plan ({len(execution_plan)} agents)",
+            data={
+                "profile": self.config.profile_str,
+                "agents": [a.name for a in execution_plan],
+                "skipped_agents": list(self.config.skip),
+            },
+            provider=str(llm_config.provider),
+            model=llm_config.model,
+        )
 
         progress_reporter = (
             self.progress
@@ -91,6 +127,24 @@ class ReviewRunner:
         """Execute the review and return the resulting ReviewState."""
         from erboard.repository.analyzer import RepositoryAnalyzer
 
+        analysis_start = time.monotonic()
         intelligence = RepositoryAnalyzer(self.config.repository).analyze()
+        analysis_duration = time.monotonic() - analysis_start
+        app_ctx = getattr(intelligence, "application_context", None)
+        project_types = list(
+            getattr(app_ctx, "types", None) or getattr(app_ctx, "application_types", None) or []
+        )
+        log_event(
+            _logger,
+            logging.INFO,
+            "repository_analysis_complete",
+            f"Static repository analysis completed in {analysis_duration:.2f}s",
+            data={
+                "project_types": project_types,
+                "file_count": len(getattr(intelligence, "files", []) or []),
+                "languages": list(getattr(intelligence, "languages", {}) or {}),
+                "duration_seconds": round(analysis_duration, 3),
+            },
+        )
         runner = self.create_agent_runner(intelligence=intelligence)
         return runner.run_review(self.config.repository, intelligence=intelligence)

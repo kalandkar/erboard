@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import collections
+import logging
 import math
 import re
 import sys
@@ -9,6 +10,9 @@ from collections.abc import Callable
 from typing import Any
 
 from erboard.llm.retry import is_rate_limit_error
+from erboard.logging import get_logger, log_event
+
+_logger = get_logger(__name__)
 
 
 def _parse_int_value(val: Any) -> int | None:
@@ -239,13 +243,32 @@ class AdaptiveRatePacer:
 
         if "request" in metric_str and quota_val is not None:
             self.discovered_rpm_limit = quota_val
+            quota_type = "rpm"
+            discovered_limit = self.discovered_rpm_limit
         elif "inputtokens" in metric_str or "token" in metric_str or "tpm" in metric_str:
             self.discovered_tpm_limit = quota_val if quota_val is not None else 250_000
+            quota_type = "tpm"
+            discovered_limit = self.discovered_tpm_limit
         else:
             if quota_val is not None:
                 self.discovered_tpm_limit = quota_val
             elif self.discovered_tpm_limit is None:
                 self.discovered_tpm_limit = 250_000
+            quota_type = "tpm"
+            discovered_limit = self.discovered_tpm_limit
+
+        log_event(
+            _logger,
+            logging.INFO,
+            "rate_pacer_quota_discovered",
+            f"Discovered {quota_type.upper()} quota limit: {discovered_limit}",
+            data={
+                "quota_type": quota_type,
+                "discovered_limit": discovered_limit,
+                "quota_metric": meta.get("quota_metric"),
+                "quota_id": meta.get("quota_id"),
+            },
+        )
 
     def calculate_wait_seconds(
         self,
@@ -307,6 +330,26 @@ class AdaptiveRatePacer:
         now = self.clock()
         tokens_used = self.window_tokens(now)
         tpm_lim = self.discovered_tpm_limit or 250_000
+        quota_type = "tpm" if self.discovered_tpm_limit is not None else "rpm"
+        discovered_limit = (
+            self.discovered_tpm_limit
+            if self.discovered_tpm_limit is not None
+            else self.discovered_rpm_limit
+        )
+        log_event(
+            _logger,
+            logging.INFO,
+            "rate_pacer_wait",
+            f"Adaptive rate pacer waiting {wait_seconds:.1f}s ({quota_type.upper()} limit: "
+            f"{discovered_limit})",
+            data={
+                "wait_seconds": round(float(wait_seconds), 3),
+                "quota_type": quota_type,
+                "discovered_limit": discovered_limit,
+                "estimated_input_tokens": estimated_input_tokens,
+                "window_tokens": tokens_used,
+            },
+        )
 
         if self.sleeper == time.sleep:
             for rem in range(total_wait, 0, -1):

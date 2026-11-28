@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import shlex
 import sys
@@ -46,6 +47,15 @@ from erboard.llm.errors import (
     VertexConfigurationError,
 )
 from erboard.llm.factory import create_llm_provider
+from erboard.logging import (
+    LogSession,
+    find_latest_log,
+    get_logger,
+    log_context,
+    log_event,
+    logging_session,
+    scrub_home_path,
+)
 from erboard.policy import (
     FailureThreshold,
     ReviewPolicy,
@@ -106,6 +116,7 @@ app = typer.Typer(
 )
 
 console = Console()
+_cli_logger = get_logger("erboard.cli")
 
 REPOSITORY_ARGUMENT = typer.Argument(
     ...,
@@ -114,6 +125,21 @@ REPOSITORY_ARGUMENT = typer.Argument(
     dir_okay=True,
     readable=True,
 )
+
+
+def _emit_crash_footer(session: LogSession | None) -> None:
+    """Print diagnostic log path to stderr when a logged command fails unexpectedly."""
+    if session is None or session.log_path is None:
+        return
+    from rich.markup import escape
+
+    display_path = scrub_home_path(str(session.log_path))
+    err_console = Console(stderr=True)
+    err_console.print(
+        f"[dim]Diagnostic log saved to: {escape(display_path)}[/dim]",
+        highlight=False,
+        soft_wrap=True,
+    )
 
 
 def _should_skip_privacy_confirmation(
@@ -401,9 +427,26 @@ def _confirm_data_processing(
     *,
     is_hiring_signals: bool,
     skip_confirmation: bool,
+    log_session: LogSession | None = None,
 ) -> None:
     """Display provider privacy notice and require confirmation on interactive TTYs."""
-    if skip_confirmation or not _is_interactive_stdin():
+    if skip_confirmation:
+        log_event(
+            _cli_logger,
+            logging.INFO,
+            "privacy_confirmation",
+            "Data privacy confirmation skipped via --yes/--no-confirmation or ERB_NO_CONFIRMATION",
+            data={"outcome": "skipped", "reason": "flag_or_env"},
+        )
+        return
+    if not _is_interactive_stdin():
+        log_event(
+            _cli_logger,
+            logging.INFO,
+            "privacy_confirmation",
+            "Data privacy confirmation skipped (non-interactive stdin)",
+            data={"outcome": "skipped", "reason": "non_tty"},
+        )
         return
 
     from rich.panel import Panel
@@ -428,14 +471,49 @@ def _confirm_data_processing(
     except KeyboardInterrupt:
         sys.stderr.write("\n")
         err_console.print("Review cancelled — data processing was not confirmed.")
+        log_event(
+            _cli_logger,
+            logging.WARNING,
+            "privacy_confirmation",
+            "Data privacy confirmation cancelled via KeyboardInterrupt",
+            data={"outcome": "cancelled", "reason": "keyboard_interrupt"},
+        )
+        if log_session is not None:
+            log_session.set_exit_status(130, "cancelled")
         raise typer.Exit(code=130) from None
     except EOFError:
         err_console.print("Review cancelled — data processing was not confirmed.")
+        log_event(
+            _cli_logger,
+            logging.WARNING,
+            "privacy_confirmation",
+            "Data privacy confirmation cancelled due to EOF",
+            data={"outcome": "cancelled", "reason": "eof"},
+        )
+        if log_session is not None:
+            log_session.set_exit_status(1, "cancelled")
         raise typer.Exit(code=1) from None
 
     if response.strip().lower() not in {"y", "yes"}:
         err_console.print("Review cancelled — data processing was not confirmed.")
+        log_event(
+            _cli_logger,
+            logging.WARNING,
+            "privacy_confirmation",
+            "Data privacy confirmation declined by user",
+            data={"outcome": "cancelled", "reason": "declined"},
+        )
+        if log_session is not None:
+            log_session.set_exit_status(1, "cancelled")
         raise typer.Exit(code=1)
+
+    log_event(
+        _cli_logger,
+        logging.INFO,
+        "privacy_confirmation",
+        "Data privacy confirmation accepted by user",
+        data={"outcome": "proceeded"},
+    )
 
 
 @app.callback(invoke_without_command=True)
@@ -772,6 +850,7 @@ def hello(ctx: typer.Context) -> None:
 
 @app.command(name="setup")
 def setup(
+    ctx: typer.Context,
     provider: str | None = typer.Option(
         None,
         "--provider",
@@ -810,6 +889,59 @@ def setup(
     ),
 ) -> None:
     """Interactively configure ~/.erboard/.env with provider credentials and defaults."""
+    root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
+    _run_setup(
+        provider=provider,
+        api_key=api_key,
+        model=model,
+        vertex_project=vertex_project,
+        vertex_location=vertex_location,
+        non_interactive=non_interactive,
+        debug=bool(root_state.get("debug", False)),
+    )
+
+
+def _run_setup(
+    *,
+    provider: str | None,
+    api_key: str | None,
+    model: str | None,
+    vertex_project: str | None,
+    vertex_location: str | None,
+    non_interactive: bool,
+    debug: bool,
+) -> None:
+    with logging_session("setup", repo_path=None, debug=debug) as log_session:
+        try:
+            _execute_setup(
+                provider=provider,
+                api_key=api_key,
+                model=model,
+                vertex_project=vertex_project,
+                vertex_location=vertex_location,
+                non_interactive=non_interactive,
+            )
+        except KeyboardInterrupt:
+            log_session.set_exit_status(130, "cancelled")
+            raise
+        except typer.Exit as exc:
+            if exc.exit_code not in (0, 130):
+                _emit_crash_footer(log_session)
+            raise
+        except Exception:
+            _emit_crash_footer(log_session)
+            raise
+
+
+def _execute_setup(
+    *,
+    provider: str | None,
+    api_key: str | None,
+    model: str | None,
+    vertex_project: str | None,
+    vertex_location: str | None,
+    non_interactive: bool,
+) -> None:
     from erboard.llm.defaults import DEFAULT_MODELS
     from erboard.llm.settings import (
         ensure_vertex_locations_file,
@@ -1127,6 +1259,7 @@ def setup(
 
 @app.command(name="configure", hidden=True)
 def configure(
+    ctx: typer.Context,
     provider: str | None = typer.Option(None, "--provider", "-p"),
     api_key: str | None = typer.Option(None, "--api-key", "-k"),
     model: str | None = typer.Option(None, "--model", "-m"),
@@ -1135,18 +1268,21 @@ def configure(
     non_interactive: bool = typer.Option(False, "--non-interactive"),
 ) -> None:
     """Alias for erboard setup."""
-    setup(
+    root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
+    _run_setup(
         provider=provider,
         api_key=api_key,
         model=model,
         vertex_project=vertex_project,
         vertex_location=vertex_location,
         non_interactive=non_interactive,
+        debug=bool(root_state.get("debug", False)),
     )
 
 
 @app.command(name="models")
 def models_command(
+    ctx: typer.Context,
     refresh: bool = typer.Option(
         False,
         "--refresh",
@@ -1203,6 +1339,75 @@ def models_command(
     from erboard.llm.settings import load_layered_env
 
     load_layered_env()
+    root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
+
+    with logging_session(
+        "models", repo_path=None, debug=bool(root_state.get("debug", False))
+    ) as log_session:
+        try:
+            _execute_models_command(
+                refresh=refresh,
+                gemini=gemini,
+                vertex_ai=vertex_ai,
+                openrouter=openrouter,
+                zdr=zdr,
+                ollama=ollama,
+                Panel=Panel,
+                Table=Table,
+                RECOMMENDED_GEMINI_MODELS=RECOMMENDED_GEMINI_MODELS,
+                RECOMMENDED_OLLAMA_CLOUD_MODELS=RECOMMENDED_OLLAMA_CLOUD_MODELS,
+                RECOMMENDED_OLLAMA_LOCAL_MODELS=RECOMMENDED_OLLAMA_LOCAL_MODELS,
+                RECOMMENDED_OPENROUTER_MODELS=RECOMMENDED_OPENROUTER_MODELS,
+                RECOMMENDED_OPENROUTER_ZDR_MODELS=RECOMMENDED_OPENROUTER_ZDR_MODELS,
+                RECOMMENDED_VERTEX_MODELS=RECOMMENDED_VERTEX_MODELS,
+                get_completions_dir=get_completions_dir,
+                load_gemini_models=load_gemini_models,
+                load_ollama_cloud_models=load_ollama_cloud_models,
+                load_ollama_local_models=load_ollama_local_models,
+                load_openrouter_models=load_openrouter_models,
+                load_openrouter_zdr_models=load_openrouter_zdr_models,
+                load_vertex_models=load_vertex_models,
+                refresh_model_catalogs=refresh_model_catalogs,
+                to_ollama_cloud_tag=to_ollama_cloud_tag,
+            )
+        except KeyboardInterrupt:
+            log_session.set_exit_status(130, "cancelled")
+            raise
+        except typer.Exit as exc:
+            if exc.exit_code not in (0, 130):
+                _emit_crash_footer(log_session)
+            raise
+        except Exception:
+            _emit_crash_footer(log_session)
+            raise
+
+
+def _execute_models_command(
+    *,
+    refresh: bool,
+    gemini: bool,
+    vertex_ai: bool,
+    openrouter: bool,
+    zdr: bool,
+    ollama: bool,
+    Panel: Any,
+    Table: Any,
+    RECOMMENDED_GEMINI_MODELS: Any,
+    RECOMMENDED_OLLAMA_CLOUD_MODELS: Any,
+    RECOMMENDED_OLLAMA_LOCAL_MODELS: Any,
+    RECOMMENDED_OPENROUTER_MODELS: Any,
+    RECOMMENDED_OPENROUTER_ZDR_MODELS: Any,
+    RECOMMENDED_VERTEX_MODELS: Any,
+    get_completions_dir: Any,
+    load_gemini_models: Any,
+    load_ollama_cloud_models: Any,
+    load_ollama_local_models: Any,
+    load_openrouter_models: Any,
+    load_openrouter_zdr_models: Any,
+    load_vertex_models: Any,
+    refresh_model_catalogs: Any,
+    to_ollama_cloud_tag: Any,
+) -> None:
 
     if zdr and not openrouter and not gemini and not vertex_ai and not ollama:
         openrouter = True
@@ -1316,6 +1521,7 @@ def models_command(
 
 @app.command()
 def analyze(
+    ctx: typer.Context,
     repository: Path = REPOSITORY_ARGUMENT,
     output: Path | None = typer.Option(
         None,
@@ -1325,26 +1531,62 @@ def analyze(
     ),
 ) -> None:
     """Analyze repository structure."""
+    from erboard.llm.settings import load_layered_env
 
-    intelligence = RepositoryAnalyzer(
-        repository,
-    ).analyze()
+    load_layered_env(repository)
+    root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
+    with logging_session(
+        "analyze", repo_path=repository, debug=bool(root_state.get("debug", False))
+    ) as log_session:
+        try:
+            analysis_start = time.monotonic()
+            intelligence = RepositoryAnalyzer(
+                repository,
+            ).analyze()
+            analysis_duration = time.monotonic() - analysis_start
+            app_ctx = getattr(intelligence, "application_context", None)
+            project_types = list(
+                getattr(app_ctx, "types", None) or getattr(app_ctx, "application_types", None) or []
+            )
+            log_event(
+                _cli_logger,
+                logging.INFO,
+                "repository_analysis_complete",
+                f"Static repository analysis completed in {analysis_duration:.2f}s",
+                data={
+                    "project_types": project_types,
+                    "file_count": len(getattr(intelligence, "files", []) or []),
+                    "languages": list(getattr(intelligence, "languages", {}) or {}),
+                    "duration_seconds": round(analysis_duration, 3),
+                },
+            )
 
-    json_str = intelligence.model_dump_json(
-        indent=2,
-    )
+            json_str = intelligence.model_dump_json(
+                indent=2,
+            )
 
-    if output is not None:
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json_str + "\n", encoding="utf-8")
-    elif not sys.stdout.isatty():
-        typer.echo(json_str)
-    else:
-        console.print(JSON(json_str))
+            if output is not None:
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(json_str + "\n", encoding="utf-8")
+            elif not sys.stdout.isatty():
+                typer.echo(json_str)
+            else:
+                console.print(JSON(json_str))
+        except KeyboardInterrupt:
+            log_session.set_exit_status(130, "cancelled")
+            raise
+        except typer.Exit as exc:
+            if exc.exit_code not in (0, 130):
+                _emit_crash_footer(log_session)
+            raise
+        except Exception:
+            _emit_crash_footer(log_session)
+            raise
 
 
 @app.command()
 def evidence(
+    ctx: typer.Context,
     repository: Path = REPOSITORY_ARGUMENT,
     output: Path | None = typer.Option(
         None,
@@ -1354,37 +1596,86 @@ def evidence(
     ),
 ) -> None:
     """Display selected repository evidence."""
+    from erboard.llm.settings import load_layered_env
 
-    intelligence = RepositoryAnalyzer(
-        repository,
-    ).analyze()
+    load_layered_env(repository)
+    root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
+    with logging_session(
+        "evidence", repo_path=repository, debug=bool(root_state.get("debug", False))
+    ) as log_session:
+        try:
+            analysis_start = time.monotonic()
+            intelligence = RepositoryAnalyzer(
+                repository,
+            ).analyze()
+            analysis_duration = time.monotonic() - analysis_start
+            app_ctx = getattr(intelligence, "application_context", None)
+            project_types = list(
+                getattr(app_ctx, "types", None) or getattr(app_ctx, "application_types", None) or []
+            )
+            log_event(
+                _cli_logger,
+                logging.INFO,
+                "repository_analysis_complete",
+                f"Static repository analysis completed in {analysis_duration:.2f}s",
+                data={
+                    "project_types": project_types,
+                    "file_count": len(getattr(intelligence, "files", []) or []),
+                    "languages": list(getattr(intelligence, "languages", {}) or {}),
+                    "duration_seconds": round(analysis_duration, 3),
+                },
+            )
 
-    selector = EvidenceSelector(
-        repository,
-    )
-    context = selector.select(
-        intelligence,
-    )
+            selector = EvidenceSelector(
+                repository,
+            )
+            context = selector.select(
+                intelligence,
+            )
 
-    if selector.redacted_files:
-        total_redactions = sum(selector.redacted_files.values())
-        sys.stderr.write(
-            f"Secret scrubber redacted {total_redactions} inline secret(s) "
-            f"across {len(selector.redacted_files)} file(s) before transmission\n"
-        )
-        sys.stderr.flush()
+            total_redactions = (
+                sum(selector.redacted_files.values()) if selector.redacted_files else 0
+            )
+            log_event(
+                _cli_logger,
+                logging.INFO,
+                "evidence_selected",
+                f"Selected {len(getattr(context, 'items', []) or [])} evidence item(s)",
+                data={
+                    "items_count": len(getattr(context, "items", []) or []),
+                    "redacted_files_count": len(selector.redacted_files or {}),
+                    "total_redactions": total_redactions,
+                },
+            )
 
-    json_str = context.model_dump_json(
-        indent=2,
-    )
+            if selector.redacted_files:
+                sys.stderr.write(
+                    f"Secret scrubber redacted {total_redactions} inline secret(s) "
+                    f"across {len(selector.redacted_files)} file(s) before transmission\n"
+                )
+                sys.stderr.flush()
 
-    if output is not None:
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json_str + "\n", encoding="utf-8")
-    elif not sys.stdout.isatty():
-        typer.echo(json_str)
-    else:
-        console.print(JSON(json_str))
+            json_str = context.model_dump_json(
+                indent=2,
+            )
+
+            if output is not None:
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(json_str + "\n", encoding="utf-8")
+            elif not sys.stdout.isatty():
+                typer.echo(json_str)
+            else:
+                console.print(JSON(json_str))
+        except KeyboardInterrupt:
+            log_session.set_exit_status(130, "cancelled")
+            raise
+        except typer.Exit as exc:
+            if exc.exit_code not in (0, 130):
+                _emit_crash_footer(log_session)
+            raise
+        except Exception:
+            _emit_crash_footer(log_session)
+            raise
 
 
 @app.command(
@@ -1563,312 +1854,475 @@ def review(
     selected_debug = debug or bool(root_state.get("debug", False))
     selected_format = format or root_state.get("format") or OutputFormat.TERMINAL
 
-    try:
-        review_config = resolve_review_config(
-            repository=repository,
-            format=selected_format,
-            fail_on=fail_on,
-            output=output,
-            provider=selected_provider,
-            vertex_project=vertex_project,
-            vertex_location=vertex_location,
-            zdr=selected_zdr,
-            model=selected_model,
-            profile=profile,
-            progress=True,
-            debug=selected_debug,
-            skip=skip,
-            agent_config=agent_config,
-            serve=serve,
-            refresh_ui=refresh_ui,
-            include_hiring_signals=hiring_signals,
-        )
-    except LLMConfigurationError as exc:
-        err_console = Console(stderr=True)
-        err_console.print(f"Error: {exc}", highlight=False, soft_wrap=True)
-        raise typer.Exit(code=2) from None
-    except ValueError as exc:
-        raise typer.BadParameter(str(exc)) from exc
+    from erboard.llm.settings import get_loaded_env_files, load_layered_env
 
-    try:
-        skip_confirmation = _should_skip_privacy_confirmation(
-            no_confirmation=no_confirmation,
-            root_state=root_state,
-        )
-        config = review_config.build_llm_config()
-        is_hiring_signals = (
-            hiring_signals is True
-            or review_config.include_hiring_signals is True
-            or ReviewProfile.HIRING_SIGNALS in review_config.profiles
-        )
-        _confirm_data_processing(
-            config,
-            is_hiring_signals=is_hiring_signals,
-            skip_confirmation=skip_confirmation,
+    load_layered_env(repository)
+
+    with logging_session("review", repo_path=repository, debug=selected_debug) as log_session:
+        log_event(
+            _cli_logger,
+            logging.INFO,
+            "env_resolved",
+            f"Layered .env resolution complete ({len(get_loaded_env_files())} file(s) loaded)",
+            data={"loaded_env_files": get_loaded_env_files()},
         )
 
-        analysis_start = time.monotonic()
-        intelligence = RepositoryAnalyzer(
-            review_config.repository,
-        ).analyze()
-        analysis_duration = time.monotonic() - analysis_start
+        try:
+            review_config = resolve_review_config(
+                repository=repository,
+                format=selected_format,
+                fail_on=fail_on,
+                output=output,
+                provider=selected_provider,
+                vertex_project=vertex_project,
+                vertex_location=vertex_location,
+                zdr=selected_zdr,
+                model=selected_model,
+                profile=profile,
+                progress=True,
+                debug=selected_debug,
+                skip=skip,
+                agent_config=agent_config,
+                serve=serve,
+                refresh_ui=refresh_ui,
+                include_hiring_signals=hiring_signals,
+            )
+        except LLMConfigurationError as exc:
+            log_event(
+                _cli_logger,
+                logging.ERROR,
+                "config_error",
+                f"LLM configuration error: {exc}",
+                data={"error_type": exc.__class__.__name__},
+            )
+            err_console = Console(stderr=True)
+            err_console.print(f"Error: {exc}", highlight=False, soft_wrap=True)
+            _emit_crash_footer(log_session)
+            raise typer.Exit(code=2) from None
+        except ValueError as exc:
+            log_event(
+                _cli_logger,
+                logging.ERROR,
+                "config_error",
+                f"Invalid review parameter: {exc}",
+                data={"error_type": exc.__class__.__name__},
+            )
+            _emit_crash_footer(log_session)
+            raise typer.BadParameter(str(exc)) from exc
 
-        loaded_agent_config = AgentConfigLoader().load(
-            target_repo=review_config.repository,
-            config_path=review_config.agent_config,
-        )
-
-        if config.provider == LLMProviderName.VERTEX_AI:
-            from erboard.llm.vertex_diagnostics import (
-                format_vertex_unconfigured_panel,
-                resolve_vertex_auth,
+        try:
+            skip_confirmation = _should_skip_privacy_confirmation(
+                no_confirmation=no_confirmation,
+                root_state=root_state,
+            )
+            config = review_config.build_llm_config()
+            is_hiring_signals = (
+                hiring_signals is True
+                or review_config.include_hiring_signals is True
+                or ReviewProfile.HIRING_SIGNALS in review_config.profiles
             )
 
-            v_state = resolve_vertex_auth(config)
-            if v_state.mode == "none":
-                is_interactive = (
-                    sys.stdin.isatty()
+            log_event(
+                _cli_logger,
+                logging.INFO,
+                "settings_resolved",
+                f"Resolved review settings (provider={config.provider}, model={config.model}, "
+                f"profile={review_config.profile_str})",
+                data={
+                    "provider": str(config.provider),
+                    "model": config.model,
+                    "profile": review_config.profile_str,
+                    "fail_on": str(review_config.fail_on.value),
+                    "zdr": bool(config.openrouter_zdr),
+                    "output_format": str(review_config.output_format.value),
+                    "hiring_signals": is_hiring_signals,
+                    "fresh": fresh,
+                    "fail_fast": fail_fast,
+                },
+                provider=str(config.provider),
+                model=config.model,
+            )
+
+            with log_context(provider=str(config.provider), model=config.model):
+                _confirm_data_processing(
+                    config,
+                    is_hiring_signals=is_hiring_signals,
+                    skip_confirmation=skip_confirmation,
+                    log_session=log_session,
+                )
+
+                analysis_start = time.monotonic()
+                intelligence = RepositoryAnalyzer(
+                    review_config.repository,
+                ).analyze()
+                analysis_duration = time.monotonic() - analysis_start
+                app_ctx = getattr(intelligence, "application_context", None)
+                analyzed_types = list(
+                    getattr(app_ctx, "types", None)
+                    or getattr(app_ctx, "application_types", None)
+                    or []
+                )
+                log_event(
+                    _cli_logger,
+                    logging.INFO,
+                    "repository_analysis_complete",
+                    f"Static repository analysis completed in {analysis_duration:.2f}s",
+                    data={
+                        "project_types": analyzed_types,
+                        "file_count": len(getattr(intelligence, "files", []) or []),
+                        "languages": list(getattr(intelligence, "languages", {}) or {}),
+                        "duration_seconds": round(analysis_duration, 3),
+                    },
+                )
+
+                loaded_agent_config = AgentConfigLoader().load(
+                    target_repo=review_config.repository,
+                    config_path=review_config.agent_config,
+                )
+
+                if config.provider == LLMProviderName.VERTEX_AI:
+                    from erboard.llm.vertex_diagnostics import (
+                        format_vertex_unconfigured_panel,
+                        resolve_vertex_auth,
+                    )
+
+                    v_state = resolve_vertex_auth(config)
+                    if v_state.mode == "none":
+                        is_interactive = (
+                            sys.stdin.isatty()
+                            and sys.stdout.isatty()
+                            and "CI" not in os.environ
+                            and "PYTEST_CURRENT_TEST" not in os.environ
+                        )
+                        if is_interactive:
+                            from erboard.llm.settings import prompt_and_save_api_key
+
+                            config = prompt_and_save_api_key(config)
+                            v_state = resolve_vertex_auth(config)
+
+                        if v_state.mode == "none":
+                            msg = format_vertex_unconfigured_panel(
+                                v_state,
+                                target_repo=str(review_config.repository),
+                            )
+                            raise VertexConfigurationError(msg)
+                elif (
+                    config.provider in (LLMProviderName.GEMINI, LLMProviderName.OPENROUTER)
+                    and not config.api_key
+                    and sys.stdin.isatty()
                     and sys.stdout.isatty()
                     and "CI" not in os.environ
                     and "PYTEST_CURRENT_TEST" not in os.environ
-                )
-                if is_interactive:
+                ):
                     from erboard.llm.settings import prompt_and_save_api_key
 
                     config = prompt_and_save_api_key(config)
-                    v_state = resolve_vertex_auth(config)
 
-                if v_state.mode == "none":
-                    msg = format_vertex_unconfigured_panel(
-                        v_state,
-                        target_repo=str(review_config.repository),
+                provider_instance = create_llm_provider(config)
+
+                # Isolated Hiring Signals workflow
+                if is_hiring_signals:
+                    _run_hiring_signals_workflow(
+                        review_config=review_config,
+                        intelligence=intelligence,
+                        config=config,
+                        provider_instance=provider_instance,
+                        serve=serve,
+                        fresh=fresh,
+                        analysis_duration=analysis_duration,
+                        log_session=log_session,
                     )
-                    raise VertexConfigurationError(msg)
-        elif (
-            config.provider in (LLMProviderName.GEMINI, LLMProviderName.OPENROUTER)
-            and not config.api_key
-            and sys.stdin.isatty()
-            and sys.stdout.isatty()
-            and "CI" not in os.environ
-            and "PYTEST_CURRENT_TEST" not in os.environ
-        ):
-            from erboard.llm.settings import prompt_and_save_api_key
+                    return
 
-            config = prompt_and_save_api_key(config)
+                registry = create_default_agent_registry(
+                    provider_instance,
+                )
 
-        provider_instance = create_llm_provider(config)
+                parsed_skip = parse_skip_agents(review_config.skip)
+                validate_skip_agents(parsed_skip, registry)
 
-        # Isolated Hiring Signals workflow
-        if is_hiring_signals:
-            _run_hiring_signals_workflow(
-                review_config=review_config,
-                intelligence=intelligence,
-                config=config,
-                provider_instance=provider_instance,
-                serve=serve,
-                fresh=fresh,
-                analysis_duration=analysis_duration,
+                profile_resolver = ReviewProfileResolver(registry)
+                requested_agents = profile_resolver.resolve(
+                    review_config.profiles,
+                    intelligence=intelligence,
+                    agent_config=loaded_agent_config,
+                )
+
+                # Standard engineering review: never run hiring-signals
+                requested_agents = [name for name in requested_agents if name != "hiring-signals"]
+                if parsed_skip:
+                    skip_set = set(parsed_skip)
+                    requested_agents = [name for name in requested_agents if name not in skip_set]
+
+                execution_plan = AgentDependencyResolver(
+                    registry.all(),
+                ).resolve(
+                    requested_agents,
+                )
+                log_event(
+                    _cli_logger,
+                    logging.INFO,
+                    "execution_plan_resolved",
+                    f"Resolved execution plan ({len(execution_plan)} agents)",
+                    data={
+                        "profile": review_config.profile_str,
+                        "agents": [a.name for a in execution_plan],
+                        "skipped_agents": list(parsed_skip),
+                    },
+                )
+
+                should_resume = True
+                if fresh:
+                    should_resume = False
+                elif "PYTEST_CURRENT_TEST" in os.environ:
+                    should_resume = False
+
+                repo_name = Path(review_config.repository).resolve().name
+                from erboard.reporting.html_dashboard import sanitize_project_name
+
+                proj_name = sanitize_project_name(
+                    intelligence.repository_name if intelligence else repo_name
+                )
+
+                if fresh:
+                    from erboard.review.checkpoint import delete_checkpoint
+
+                    delete_checkpoint(proj_name)
+
+                progress_reporter = (
+                    CLIProgressReporter(debug=review_config.debug)
+                    if review_config.progress
+                    else None
+                )
+
+                runner = AgentRunner(
+                    agents=execution_plan,
+                    llm=provider_instance,
+                    provider=str(config.provider),
+                    model=config.model,
+                    profile=review_config.profile_str,
+                    progress=progress_reporter,
+                    fail_fast=fail_fast,
+                    zdr=config.openrouter_zdr,
+                )
+
+                state = runner.run_review(
+                    review_config.repository,
+                    intelligence=intelligence,
+                    resume=should_resume,
+                    cleanup_checkpoint=False,
+                )
+        except KeyboardInterrupt:
+            log_session.set_exit_status(130, "cancelled")
+            raise typer.Exit(code=130) from None
+        except (typer.Exit, typer.BadParameter):
+            raise
+        except AuthCircuitBreakerError as exc:
+            log_event(
+                _cli_logger,
+                logging.ERROR,
+                "review_failed",
+                f"Review aborted due to auth/configuration failure: {exc}",
+                data={"error_type": exc.__class__.__name__, "exit_code": 2},
             )
-            return
-
-        registry = create_default_agent_registry(
-            provider_instance,
-        )
-
-        parsed_skip = parse_skip_agents(review_config.skip)
-        validate_skip_agents(parsed_skip, registry)
-
-        profile_resolver = ReviewProfileResolver(registry)
-        requested_agents = profile_resolver.resolve(
-            review_config.profiles,
-            intelligence=intelligence,
-            agent_config=loaded_agent_config,
-        )
-
-        # Standard engineering review: never run hiring-signals
-        requested_agents = [name for name in requested_agents if name != "hiring-signals"]
-        if parsed_skip:
-            skip_set = set(parsed_skip)
-            requested_agents = [name for name in requested_agents if name not in skip_set]
-
-        execution_plan = AgentDependencyResolver(
-            registry.all(),
-        ).resolve(
-            requested_agents,
-        )
-
-        should_resume = True
-        if fresh:
-            should_resume = False
-        elif "PYTEST_CURRENT_TEST" in os.environ:
-            should_resume = False
-
-        repo_name = Path(review_config.repository).resolve().name
-        from erboard.reporting.html_dashboard import sanitize_project_name
-
-        proj_name = sanitize_project_name(
-            intelligence.repository_name if intelligence else repo_name
-        )
-
-        if fresh:
-            from erboard.review.checkpoint import delete_checkpoint
-
-            delete_checkpoint(proj_name)
-
-        progress_reporter = (
-            CLIProgressReporter(debug=review_config.debug) if review_config.progress else None
-        )
-
-        runner = AgentRunner(
-            agents=execution_plan,
-            llm=provider_instance,
-            provider=str(config.provider),
-            model=config.model,
-            profile=review_config.profile_str,
-            progress=progress_reporter,
-            fail_fast=fail_fast,
-            zdr=config.openrouter_zdr,
-        )
-
-        state = runner.run_review(
-            review_config.repository,
-            intelligence=intelligence,
-            resume=should_resume,
-            cleanup_checkpoint=False,
-        )
-    except KeyboardInterrupt:
-        raise typer.Exit(code=130) from None
-    except (typer.Exit, typer.BadParameter):
-        raise
-    except AuthCircuitBreakerError:
-        raise typer.Exit(code=2) from None
-    except VertexConfigurationError as exc:
-        err_console = Console(stderr=True)
-        from rich.panel import Panel
-
-        err_console.print(
-            Panel(
-                str(exc),
-                title="[bold red]Vertex AI Configuration Error[/bold red]",
-                border_style="red",
+            _emit_crash_footer(log_session)
+            raise typer.Exit(code=2) from None
+        except VertexConfigurationError as exc:
+            log_event(
+                _cli_logger,
+                logging.ERROR,
+                "config_error",
+                f"Vertex AI configuration error: {exc}",
+                data={"error_type": exc.__class__.__name__, "exit_code": 2},
             )
-        )
-        raise typer.Exit(code=2) from None
-    except LLMConfigurationError as exc:
-        err_console = Console(stderr=True)
-        err_console.print(f"Error: {exc}")
-        raise typer.Exit(code=2) from None
-    except ValueError as exc:
-        err_console = Console(stderr=True)
-        err_console.print(f"Error: {exc}")
-        raise typer.Exit(code=2) from None
-    except Exception as exc:
-        err_console = Console(stderr=True)
-        first_line = str(exc).strip().splitlines()[0]
-        err_console.print(f"Error: {first_line}")
-        if selected_debug and hasattr(exc, "format_debug_details"):
-            details = exc.format_debug_details()
-            if details:
-                err_console.print(f"[dim]{details}[/dim]")
-        raise typer.Exit(code=2) from None
-
-    final_report = FinalReviewReport.from_review_state(state)
-    policy = ReviewPolicy(fail_on=review_config.fail_on)
-    evaluator = ReviewPolicyEvaluator()
-    policy_result = evaluator.evaluate(final_report.findings, policy)
-    final_report.policy = policy_result
-
-    raw_repo_path = str(
-        getattr(getattr(state, "execution", None), "repository_path", None)
-        or getattr(review_config, "repository", None)
-        or "."
-    )
-    review_target_arg = _format_cli_review_target(raw_repo_path)
-    recovery_command = f"erboard review {review_target_arg}"
-    is_clean_completion = not final_report.incomplete_review
-    if final_report.incomplete_review:
-        final_report.recovery_command = recovery_command
-        try:
-            from erboard.review.checkpoint import get_checkpoint_path
-
-            has_chk = get_checkpoint_path(proj_name).is_file()
-        except Exception:
-            has_chk = False
-        final_report.checkpoint_retained = bool(
-            has_chk
-            or final_report.checkpoint_retained
-            or bool(getattr(state, "agent_results", None))
-        )
-
-    # 1. Per-project report persistence in ~/.erboard/reports/<project-name>/
-    report_dir: Path | None = None
-    try:
-        from erboard.reporting.html_dashboard import persist_html_dashboard
-
-        report_dir, _ = persist_html_dashboard(
-            report=final_report,
-            review_config=review_config,
-            refresh_ui=review_config.refresh_ui,
-        )
-        # Checkpoint is only deleted when all agents and primary synthesis succeed cleanly
-        if is_clean_completion:
-            from erboard.review.checkpoint import delete_checkpoint
-
-            delete_checkpoint(proj_name)
-    except (OSError, PermissionError):
-        pass
-    except Exception as exc:
-        if review_config.debug:
             err_console = Console(stderr=True)
-            err_console.print(f"[debug] Failed to persist dashboard: {exc}")
+            from rich.panel import Panel
 
-    # 2. Render and output report
-    formatter = ReportFormatter()
-
-    if review_config.output_format == OutputFormat.JSON:
-        rendered = formatter.format_json(final_report)
-    else:
-        rendered = formatter.format_terminal(final_report)
-
-    if review_config.output is None:
-        if review_config.output_format == OutputFormat.JSON:
-            typer.echo(rendered)
-        else:
-            console.print(rendered, highlight=False, markup=False)
-    else:
-        review_config.output.parent.mkdir(parents=True, exist_ok=True)
-        review_config.output.write_text(
-            rendered + "\n",
-            encoding="utf-8",
-        )
-
-    # 3. Local HTTP Server & Auto-Opening Browser
-    should_serve = False
-    if review_config.output_format != OutputFormat.JSON:
-        if serve is True:
-            should_serve = True
-        elif serve is None:
-            # Auto-start only in interactive terminal outside pytest without output file redirect
-            is_interactive = (
-                sys.stdout.isatty()
-                and sys.stdin.isatty()
-                and "PYTEST_CURRENT_TEST" not in os.environ
-                and review_config.output is None
-                and review_config.output_format == OutputFormat.TERMINAL
+            err_console.print(
+                Panel(
+                    str(exc),
+                    title="[bold red]Vertex AI Configuration Error[/bold red]",
+                    border_style="red",
+                )
             )
-            if is_interactive:
-                should_serve = True
+            _emit_crash_footer(log_session)
+            raise typer.Exit(code=2) from None
+        except LLMConfigurationError as exc:
+            log_event(
+                _cli_logger,
+                logging.ERROR,
+                "config_error",
+                f"LLM configuration error: {exc}",
+                data={"error_type": exc.__class__.__name__, "exit_code": 2},
+            )
+            err_console = Console(stderr=True)
+            err_console.print(f"Error: {exc}")
+            _emit_crash_footer(log_session)
+            raise typer.Exit(code=2) from None
+        except ValueError as exc:
+            log_event(
+                _cli_logger,
+                logging.ERROR,
+                "review_failed",
+                f"Review failed with ValueError: {exc}",
+                data={"error_type": exc.__class__.__name__, "exit_code": 2},
+                exc_info=True,
+            )
+            err_console = Console(stderr=True)
+            err_console.print(f"Error: {exc}")
+            _emit_crash_footer(log_session)
+            raise typer.Exit(code=2) from None
+        except Exception as exc:
+            log_event(
+                _cli_logger,
+                logging.ERROR,
+                "review_failed",
+                f"Review failed unexpectedly ({exc.__class__.__name__}): {exc}",
+                data={"error_type": exc.__class__.__name__, "exit_code": 2},
+                exc_info=True,
+            )
+            err_console = Console(stderr=True)
+            stripped_exc = str(exc).strip()
+            first_line = stripped_exc.splitlines()[0] if stripped_exc else exc.__class__.__name__
+            err_console.print(f"Error: {first_line}")
+            if selected_debug and hasattr(exc, "format_debug_details"):
+                details = exc.format_debug_details()
+                if details:
+                    err_console.print(f"[dim]{details}[/dim]")
+            _emit_crash_footer(log_session)
+            raise typer.Exit(code=2) from None
 
-    if final_report.incomplete_review:
-        _emit_partial_review_warnings(final_report, state, recovery_command=recovery_command)
+        try:
+            final_report = FinalReviewReport.from_review_state(state)
+            policy = ReviewPolicy(fail_on=review_config.fail_on)
+            evaluator = ReviewPolicyEvaluator()
+            policy_result = evaluator.evaluate(final_report.findings, policy)
+            final_report.policy = policy_result
 
-    if should_serve and report_dir is not None and report_dir.is_dir():
-        from erboard.reporting.server import run_dashboard_server
+            exit_code_for_gate = 0 if policy_result.passed else 1
+            log_event(
+                _cli_logger,
+                logging.INFO,
+                "policy_gate_evaluated",
+                f"Policy gate evaluated (fail_on={review_config.fail_on.value}, "
+                f"passed={policy_result.passed})",
+                data={
+                    "fail_on": str(review_config.fail_on.value),
+                    "passed": bool(policy_result.passed),
+                    "matching_finding_count": len(policy_result.matching_finding_ids),
+                    "exit_code": exit_code_for_gate,
+                },
+            )
 
-        run_dashboard_server(report_dir, open_browser=True, block=True)
+            raw_repo_path = str(
+                getattr(getattr(state, "execution", None), "repository_path", None)
+                or getattr(review_config, "repository", None)
+                or "."
+            )
+            review_target_arg = _format_cli_review_target(raw_repo_path)
+            recovery_command = f"erboard review {review_target_arg}"
+            is_clean_completion = not final_report.incomplete_review
+            if final_report.incomplete_review:
+                final_report.recovery_command = recovery_command
+                try:
+                    from erboard.review.checkpoint import get_checkpoint_path
 
-    if not policy_result.passed:
-        raise typer.Exit(code=1)
+                    has_chk = get_checkpoint_path(proj_name).is_file()
+                except Exception:
+                    has_chk = False
+                final_report.checkpoint_retained = bool(
+                    has_chk
+                    or final_report.checkpoint_retained
+                    or bool(getattr(state, "agent_results", None))
+                )
+
+            # 1. Per-project report persistence in ~/.erboard/reports/<project-name>/
+            report_dir: Path | None = None
+            try:
+                from erboard.reporting.html_dashboard import persist_html_dashboard
+
+                report_dir, _ = persist_html_dashboard(
+                    report=final_report,
+                    review_config=review_config,
+                    refresh_ui=review_config.refresh_ui,
+                )
+                # Checkpoint is only deleted when all agents and primary synthesis succeed cleanly
+                if is_clean_completion:
+                    from erboard.review.checkpoint import delete_checkpoint
+
+                    delete_checkpoint(proj_name)
+            except (OSError, PermissionError):
+                pass
+            except Exception as exc:
+                if review_config.debug:
+                    err_console = Console(stderr=True)
+                    err_console.print(f"[debug] Failed to persist dashboard: {exc}")
+
+            # 2. Render and output report
+            formatter = ReportFormatter()
+
+            if review_config.output_format == OutputFormat.JSON:
+                rendered = formatter.format_json(final_report)
+            else:
+                rendered = formatter.format_terminal(final_report)
+
+            if review_config.output is None:
+                if review_config.output_format == OutputFormat.JSON:
+                    typer.echo(rendered)
+                else:
+                    console.print(rendered, highlight=False, markup=False)
+            else:
+                review_config.output.parent.mkdir(parents=True, exist_ok=True)
+                review_config.output.write_text(
+                    rendered + "\n",
+                    encoding="utf-8",
+                )
+
+            # 3. Local HTTP Server & Auto-Opening Browser
+            should_serve = False
+            if review_config.output_format != OutputFormat.JSON:
+                if serve is True:
+                    should_serve = True
+                elif serve is None:
+                    # Auto-start only in interactive terminal outside pytest without output redirect
+                    is_interactive = (
+                        sys.stdout.isatty()
+                        and sys.stdin.isatty()
+                        and "PYTEST_CURRENT_TEST" not in os.environ
+                        and review_config.output is None
+                        and review_config.output_format == OutputFormat.TERMINAL
+                    )
+                    if is_interactive:
+                        should_serve = True
+
+            if final_report.incomplete_review:
+                _emit_partial_review_warnings(
+                    final_report, state, recovery_command=recovery_command
+                )
+
+            if should_serve and report_dir is not None and report_dir.is_dir():
+                from erboard.reporting.server import run_dashboard_server
+
+                run_dashboard_server(report_dir, open_browser=True, block=True)
+
+            if not policy_result.passed:
+                log_session.set_exit_status(1, "policy_failed")
+                raise typer.Exit(code=1)
+        except typer.Exit:
+            raise
+        except KeyboardInterrupt:
+            log_session.set_exit_status(130, "cancelled")
+            raise typer.Exit(code=130) from None
+        except Exception as exc:
+            log_event(
+                _cli_logger,
+                logging.ERROR,
+                "report_output_failed",
+                f"Failed while generating or writing report: {exc}",
+                exc_info=True,
+            )
+            _emit_crash_footer(log_session)
+            raise
 
 
 def _format_cli_review_target(repo_path: str) -> str:
@@ -2057,6 +2511,7 @@ def _run_hiring_signals_workflow(
     serve: bool | None,
     fresh: bool = False,
     analysis_duration: float = 0.42,
+    log_session: LogSession | None = None,
 ) -> None:
     from erboard.agents.hiring_signals.agent import HiringSignalAgent
     from erboard.core.agent import AgentContext
@@ -2274,6 +2729,21 @@ def _run_hiring_signals_workflow(
     policy_result = evaluator.evaluate(final_report.findings, policy)
     final_report.policy = policy_result
 
+    exit_code_for_gate = 0 if policy_result.passed else 1
+    log_event(
+        _cli_logger,
+        logging.INFO,
+        "policy_gate_evaluated",
+        f"Policy gate evaluated (fail_on={review_config.fail_on.value}, "
+        f"passed={policy_result.passed})",
+        data={
+            "fail_on": str(review_config.fail_on.value),
+            "passed": bool(policy_result.passed),
+            "matching_finding_count": len(policy_result.matching_finding_ids),
+            "exit_code": exit_code_for_gate,
+        },
+    )
+
     # 1. Persist hiring signals dashboard
     report_dir: Path | None = None
     try:
@@ -2335,11 +2805,37 @@ def _run_hiring_signals_workflow(
         )
 
     if not policy_result.passed:
+        if log_session is not None:
+            log_session.set_exit_status(1, "policy_failed")
         raise typer.Exit(code=1)
+
+
+@app.command("logs")
+def logs_command(
+    target: str | None = typer.Argument(
+        None,
+        help="Optional repository path or project name (e.g., '.').",
+    ),
+    path_only: bool = typer.Option(
+        False,
+        "--path",
+        help="Print the path to the most recent log file and exit.",
+    ),
+) -> None:
+    """Locate and inspect ERBoard diagnostic log files."""
+    _ = path_only  # Phase 1 prints the latest log path cleanly without interactive browser
+    latest = find_latest_log(target)
+    if latest is None:
+        sys.stderr.write("No ERBoard log files found.\n")
+        sys.stderr.flush()
+        raise typer.Exit(code=1)
+    sys.stdout.write(f"{latest}\n")
+    sys.stdout.flush()
 
 
 @app.command(name="dashboard")
 def dashboard(
+    ctx: typer.Context,
     repository_or_project: str | None = typer.Argument(
         None,
         help=(
@@ -2385,6 +2881,91 @@ def dashboard(
     ),
 ) -> None:
     """Open or refresh the engineering review report dashboard."""
+    root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
+    _run_dashboard(
+        repository_or_project=repository_or_project,
+        hiring_signals=hiring_signals,
+        refresh_ui=refresh_ui,
+        host=host,
+        port=port,
+        open_browser=open_browser,
+        serve=serve,
+        all_projects=all_projects,
+        debug=bool(root_state.get("debug", False)),
+    )
+
+
+def _run_dashboard(
+    *,
+    repository_or_project: str | None,
+    hiring_signals: bool,
+    refresh_ui: bool,
+    host: str,
+    port: int,
+    open_browser: bool,
+    serve: bool,
+    all_projects: bool,
+    debug: bool,
+) -> None:
+    repo_path: Path | None = None
+    pre_resolved: tuple[Path, str] | None = None
+
+    if all_projects or repository_or_project in ("all", "--all"):
+        repo_path = None
+    elif repository_or_project and Path(repository_or_project).is_dir():
+        repo_path = Path(repository_or_project).resolve()
+    else:
+        pre_resolved = _resolve_dashboard_target(repository_or_project)
+        candidate_dir, _ = pre_resolved
+        report_json = candidate_dir / "report.json"
+        if report_json.is_file():
+            try:
+                import json as _json
+
+                rdata = _json.loads(report_json.read_text(encoding="utf-8"))
+                rpath = rdata.get("repository_path") or rdata.get("repository")
+                if rpath and Path(rpath).is_dir():
+                    repo_path = Path(rpath).resolve()
+            except Exception:
+                pass
+
+    with logging_session("dashboard", repo_path=repo_path, debug=debug) as log_session:
+        try:
+            _execute_dashboard(
+                repository_or_project=repository_or_project,
+                hiring_signals=hiring_signals,
+                refresh_ui=refresh_ui,
+                host=host,
+                port=port,
+                open_browser=open_browser,
+                serve=serve,
+                all_projects=all_projects,
+                pre_resolved=pre_resolved,
+            )
+        except KeyboardInterrupt:
+            log_session.set_exit_status(130, "cancelled")
+            raise
+        except typer.Exit as exc:
+            if exc.exit_code not in (0, 130):
+                _emit_crash_footer(log_session)
+            raise
+        except Exception:
+            _emit_crash_footer(log_session)
+            raise
+
+
+def _execute_dashboard(
+    *,
+    repository_or_project: str | None,
+    hiring_signals: bool,
+    refresh_ui: bool,
+    host: str,
+    port: int,
+    open_browser: bool,
+    serve: bool,
+    all_projects: bool,
+    pre_resolved: tuple[Path, str] | None = None,
+) -> None:
     if all_projects or repository_or_project in ("all", "--all"):
         from erboard.reporting.html_dashboard import refresh_all_dashboards_ui
 
@@ -2400,7 +2981,11 @@ def dashboard(
         if not repository_or_project or repository_or_project in ("all", "--all"):
             return
 
-    target_dir, project_name = _resolve_dashboard_target(repository_or_project)
+    target_dir, project_name = (
+        pre_resolved
+        if pre_resolved is not None
+        else _resolve_dashboard_target(repository_or_project)
+    )
 
     if not _dir_has_reports(target_dir):
         err_console = Console(stderr=True)
@@ -2460,6 +3045,7 @@ def dashboard(
 
 @app.command(name="reports")
 def reports(
+    ctx: typer.Context,
     repository_or_project: str | None = typer.Argument(
         None,
         help=(
@@ -2505,7 +3091,8 @@ def reports(
     ),
 ) -> None:
     """View and compare historical engineering review reports."""
-    dashboard(
+    root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
+    _run_dashboard(
         repository_or_project=repository_or_project,
         hiring_signals=hiring_signals,
         refresh_ui=refresh_ui,
@@ -2514,6 +3101,7 @@ def reports(
         open_browser=open_browser,
         serve=serve,
         all_projects=all_projects,
+        debug=bool(root_state.get("debug", False)),
     )
 
 

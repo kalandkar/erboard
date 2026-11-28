@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections.abc import Callable
 from copy import deepcopy
@@ -34,6 +35,9 @@ from erboard.llm.models import (
 from erboard.llm.provider import LLMProvider
 from erboard.llm.retry import execute_with_retry
 from erboard.llm.structured import parse_structured_output
+from erboard.logging import get_logger, log_event
+
+_logger = get_logger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -287,6 +291,8 @@ class GeminiProvider(LLMProvider):
                     total_format_attempts,
                     debug=self.debug,
                     debug_sink=self.debug_sink,
+                    reason=str(last_error),
+                    raw_response=getattr(last_error, "raw_response", None),
                 )
 
             current_temp = calculate_retry_temperature(base_temp, attempt)
@@ -334,7 +340,19 @@ class GeminiProvider(LLMProvider):
                 except ValidationError as exc:
                     # Attempt salvage via parse_structured_output and hardened extract_json_payload
                     try:
-                        return parse_structured_output(content, target_model)
+                        parsed_res = parse_structured_output(content, target_model)
+                        log_event(
+                            _logger,
+                            logging.INFO,
+                            "json_repair_applied",
+                            f"{prefix} salvaged Gemini structured output via "
+                            "parse_structured_output",
+                            data={
+                                "target_model": target_model.__name__,
+                                "raw_length": len(content),
+                            },
+                        )
+                        return parsed_res
                     except Exception:
                         raise StructuredOutputError(
                             f"Gemini response failed {target_model.__name__} validation.",
@@ -349,6 +367,22 @@ class GeminiProvider(LLMProvider):
             ) as exc:
                 last_error = exc
                 if attempt >= total_format_attempts:
+                    err_data: dict[str, Any] = {
+                        "attempt": attempt,
+                        "total_attempts": total_format_attempts,
+                        "error_type": exc.__class__.__name__,
+                        "error_message": str(exc),
+                    }
+                    raw_resp = getattr(exc, "raw_response", None) or content
+                    if raw_resp and _logger.isEnabledFor(logging.DEBUG):
+                        err_data["raw_snippet"] = raw_resp[:500]
+                    log_event(
+                        _logger,
+                        logging.ERROR,
+                        "format_retry_exhausted",
+                        f"{prefix} structured output validation failed after {attempt} attempt(s)",
+                        data=err_data,
+                    )
                     if isinstance(exc, StructuredOutputError):
                         raise
                     raise StructuredOutputError(

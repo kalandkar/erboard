@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import math
 import os
 import re
@@ -23,6 +24,7 @@ from erboard.llm.models import LLMUsage
 from erboard.llm.provider import LLMProvider
 from erboard.llm.rate_pacer import AdaptiveRatePacer, get_global_rate_pacer
 from erboard.llm.service import LLMService
+from erboard.logging import get_logger, log_context, log_event
 from erboard.progress import (
     AgentCompleted,
     AgentStarted,
@@ -40,9 +42,12 @@ from erboard.repository.context_dump import (
 from erboard.review.checkpoint import (
     HiringSignalsCheckpoint,
     delete_hiring_signals_checkpoint,
+    get_hiring_signals_checkpoint_path,
     load_hiring_signals_checkpoint,
     record_hiring_signals_chunk_in_checkpoint,
 )
+
+_logger = get_logger(__name__)
 
 
 def _resolve_provider_and_model(
@@ -558,307 +563,405 @@ class HiringSignalAgent(Agent):
         chunk_models: list[str] = []
 
         total_chunks = len(dump.chunks)
+        hs_chk_path = get_hiring_signals_checkpoint_path(proj_name, base_dir=checkpoint_dir)
 
-        for chunk_idx, chunk in enumerate(dump.chunks, 1):
-            chunk_key = str(chunk_idx)
-            chunk_tokens_formatted = _format_token_count(chunk.estimated_tokens)
-            chunk_provider: str | None = None
-            chunk_model: str | None = None
-
-            # Check if this chunk was already completed in the checkpoint
-            if chunk_key in checkpoint.completed_chunks:
-                saved_entry = checkpoint.completed_chunks[chunk_key]
-                chunk_result = AgentResult.model_validate(saved_entry.result)
-                if saved_entry.usage:
-                    chunk_result.usage = LLMUsage.model_validate(saved_entry.usage)
-                chunk_provider = saved_entry.provider or (checkpoint.provider or None)
-                chunk_model = saved_entry.model or (checkpoint.model or None)
-                restored_duration_seconds += float(saved_entry.duration_seconds or 0.0)
-
-                if progress is not None:
-                    sig_cnt = len(chunk_result.findings)
-                    lbl = f"{sig_cnt} signals (resumed)"
-                    progress.on_event(
-                        AgentCompleted(
-                            agent_name=f"hiring-signals (Chunk {chunk_idx}/{total_chunks})",
-                            index=chunk_idx,
-                            total=total_chunks,
-                            duration=saved_entry.duration_seconds,
-                            finding_count=sig_cnt,
-                            usage=chunk_result.usage,
-                            finding_label=lbl,
-                        )
-                    )
-            else:
-                # LLM call needed: dynamic adaptive sliding-window pacing
-                wait_sec = (
-                    chunk_wait_seconds
-                    if chunk_wait_seconds is not None
-                    else self.chunk_wait_seconds
-                )
-                if wait_sec > 0 and not is_mock:
-                    # Explicit manual override if specified
-                    total_wait = int(math.ceil(wait_sec))
-                    for rem in range(total_wait, 0, -1):
-                        msg = f"⏳ Waiting {rem}s before chunk {chunk_idx}/{total_chunks}..."
-                        if progress is not None and hasattr(progress, "update_status"):
-                            progress.update_status(msg)
-                        else:
-                            sys.stderr.write(f"\r{msg}")
-                            sys.stderr.flush()
-                        time.sleep(1.0)
-                    if progress is not None and hasattr(progress, "_stop_status"):
-                        progress._stop_status()
-                    else:
-                        sys.stderr.write(" " * 110 + "\r")
-                        sys.stderr.flush()
-                elif not is_mock:
-                    # Zero-config adaptive rate pacing: 0s for Paid keys;
-                    # exact needed wait for Free Tier
-                    self.rate_pacer.wait_before_request(
-                        estimated_input_tokens=chunk.estimated_tokens,
-                        progress=progress,
-                    )
-
-                if progress is not None:
-                    progress.on_event(
-                        AgentStarted(
-                            agent_name=(
-                                f"hiring-signals (Chunk {chunk_idx}/{total_chunks}, "
-                                f"{chunk_tokens_formatted} tokens)"
-                            ),
-                            index=chunk_idx,
-                            total=total_chunks,
-                        )
-                    )
-
-                chunk_start_monotonic = time.monotonic()
-
-                # Build chunk prompt
-                prompt_parts: list[str] = []
-                types_str = ", ".join(detected_types) or "general software engineering"
-                prompt_parts.append(
-                    f"Repository: {context.repository_name}\n"
-                    f"Detected Project Types: {types_str}\n"
-                    f"Analyzing Context Chunk {chunk_idx} of {total_chunks} "
-                    f"({chunk.estimated_tokens:,} tokens, "
-                    f"{len(chunk.file_paths)} files in this part)\n"
-                )
-
-                evidence_mappings: list[str] = []
-                for path_str in chunk.file_paths:
-                    ev_id = dump.evidence_map.get(path_str, "")
-                    if ev_id:
-                        evidence_mappings.append(f"Evidence ID: {ev_id} | Path: {path_str}")
-                if evidence_mappings:
-                    prompt_parts.append(
-                        "FILE EVIDENCE MAPPINGS (Reference these Evidence IDs in your findings):\n"
-                        + "\n".join(evidence_mappings[:80])
-                        + "\n"
-                    )
-
-                if previous_signal_summaries:
-                    compact_list = "\n".join(f"- {s}" for s in previous_signal_summaries[-30:])
-                    prompt_parts.append(
-                        "PREVIOUSLY IDENTIFIED SIGNALS IN EARLIER CHUNKS:\n"
-                        f"{compact_list}\n\n"
-                        "INSTRUCTION: Do not repeat identical findings already listed "
-                        "above unless\n"
-                        "you are adding new concrete file evidence from this chunk; focus on\n"
-                        "uncovering new demonstrated strengths, potential signals, and actionable\n"
-                        "gaps in the files below.\n"
-                    )
-
-                prompt_parts.append(
-                    f"REPOSITORY CONTEXT (Part {chunk_idx}/{total_chunks}):\n"
-                    f"{chunk.formatted_text}\n"
-                )
-                prompt_parts.append(f"\n{USER_INSTRUCTIONS}")
-
-                chunk_user_prompt = "\n\n".join(prompt_parts)
-
-                chunk_result = self.llm.generate_structured(
-                    system_prompt=SYSTEM_PROMPT,
-                    user_prompt=chunk_user_prompt,
-                    response_model=AgentResult,
-                )
-
-                chunk_call_time = time.time()
-                chunk_duration = time.monotonic() - chunk_start_monotonic
-                live_duration_seconds += chunk_duration
-                chunk_provider = active_provider
-                chunk_model = active_model
-
-                chunk_usage = getattr(chunk_result, "usage", None)
-                if chunk_usage is None and hasattr(self.llm, "get_last_usage"):
-                    chunk_usage = self.llm.get_last_usage()
-                elif chunk_usage is None and hasattr(self.llm, "last_usage"):
-                    chunk_usage = getattr(self.llm, "last_usage", None)
-
-                # Record request usage in adaptive rate pacer
-                actual_input_tokens = (
-                    chunk_usage.input_tokens
-                    if chunk_usage and getattr(chunk_usage, "input_tokens", None)
-                    else chunk.estimated_tokens
-                )
-                self.rate_pacer.record_request(
-                    call_start_time=chunk_start_monotonic,
-                    call_end_time=time.monotonic(),
-                    actual_input_tokens=actual_input_tokens,
-                )
-
-                # Save checkpoint immediately
-                record_hiring_signals_chunk_in_checkpoint(
-                    checkpoint=checkpoint,
-                    chunk_index=chunk_idx,
-                    result=chunk_result,
-                    duration_seconds=chunk_duration,
-                    usage=chunk_usage,
-                    call_timestamp=chunk_call_time,
-                    base_dir=checkpoint_dir,
-                    provider=chunk_provider,
-                    model=chunk_model,
-                )
-
-                if progress is not None:
-                    sig_cnt = len(chunk_result.findings)
-                    lbl = "1 signal" if sig_cnt == 1 else f"{sig_cnt} signals"
-                    progress.on_event(
-                        AgentCompleted(
-                            agent_name=f"hiring-signals (Chunk {chunk_idx}/{total_chunks})",
-                            index=chunk_idx,
-                            total=total_chunks,
-                            duration=chunk_duration,
-                            finding_count=sig_cnt,
-                            usage=chunk_usage,
-                            finding_label=lbl,
-                        )
-                    )
-
-            if chunk_provider and chunk_provider not in chunk_providers:
-                chunk_providers.append(chunk_provider)
-            if chunk_model and chunk_model not in chunk_models:
-                chunk_models.append(chunk_model)
-
-            # Accumulate chunk outputs
-            if getattr(chunk_result, "usage", None):
-                u = chunk_result.usage
-                total_usage = (total_usage + u) if total_usage is not None else u.model_copy()
-
-            if chunk_result.summary:
-                chunk_summaries.append(chunk_result.summary)
-            if chunk_result.strengths:
-                all_strengths.extend(chunk_result.strengths)
-            if chunk_result.limitations:
-                all_limitations.extend(chunk_result.limitations)
-
-            fallback_ev = (
-                chunk.evidence_ids[0]
-                if chunk.evidence_ids
-                else (dump.evidence_items[0].evidence_id if dump.evidence_items else None)
+        with log_context(agent=self.name, provider=active_provider, model=active_model):
+            log_event(
+                _logger,
+                logging.INFO,
+                "hiring_signals_chunk_plan",
+                f"Prepared {total_chunks} hiring-signals chunk(s) "
+                f"({dump.total_files} files, {dump.total_tokens} est. tokens)",
+                data={
+                    "total_chunks": total_chunks,
+                    "total_files": dump.total_files,
+                    "total_tokens": dump.total_tokens,
+                    "resumed_chunks": sorted(checkpoint.completed_chunks.keys()),
+                    "checkpoint_path": str(hs_chk_path),
+                },
             )
 
-            for finding in chunk_result.findings:
-                coerced = coerce_finding_evidence_ids(
-                    finding=finding,
-                    evidence_map=dump.evidence_map,
-                    allowed_evidence_ids=all_evidence_ids,
-                    fallback_ev_id=fallback_ev,
+            try:
+                for chunk_idx, chunk in enumerate(dump.chunks, 1):
+                    chunk_key = str(chunk_idx)
+                    chunk_tokens_formatted = _format_token_count(chunk.estimated_tokens)
+                    chunk_provider: str | None = None
+                    chunk_model: str | None = None
+                    chunk_duration = 0.0
+                    chunk_usage: LLMUsage | None = None
+                    was_resumed = False
+
+                    # Check if this chunk was already completed in the checkpoint
+                    if chunk_key in checkpoint.completed_chunks:
+                        was_resumed = True
+                        saved_entry = checkpoint.completed_chunks[chunk_key]
+                        chunk_result = AgentResult.model_validate(saved_entry.result)
+                        if saved_entry.usage:
+                            chunk_result.usage = LLMUsage.model_validate(saved_entry.usage)
+                        chunk_usage = chunk_result.usage
+                        chunk_provider = saved_entry.provider or (checkpoint.provider or None)
+                        chunk_model = saved_entry.model or (checkpoint.model or None)
+                        chunk_duration = float(saved_entry.duration_seconds or 0.0)
+                        restored_duration_seconds += chunk_duration
+
+                        if progress is not None:
+                            sig_cnt = len(chunk_result.findings)
+                            lbl = f"{sig_cnt} signals (resumed)"
+                            progress.on_event(
+                                AgentCompleted(
+                                    agent_name=f"hiring-signals (Chunk {chunk_idx}/{total_chunks})",
+                                    index=chunk_idx,
+                                    total=total_chunks,
+                                    duration=saved_entry.duration_seconds,
+                                    finding_count=sig_cnt,
+                                    usage=chunk_result.usage,
+                                    finding_label=lbl,
+                                )
+                            )
+                    else:
+                        # LLM call needed: dynamic adaptive sliding-window pacing
+                        wait_sec = (
+                            chunk_wait_seconds
+                            if chunk_wait_seconds is not None
+                            else self.chunk_wait_seconds
+                        )
+                        if wait_sec > 0 and not is_mock:
+                            # Explicit manual override if specified
+                            total_wait = int(math.ceil(wait_sec))
+                            for rem in range(total_wait, 0, -1):
+                                msg = (
+                                    f"⏳ Waiting {rem}s before chunk {chunk_idx}/{total_chunks}..."
+                                )
+                                if progress is not None and hasattr(progress, "update_status"):
+                                    progress.update_status(msg)
+                                else:
+                                    sys.stderr.write(f"\r{msg}")
+                                    sys.stderr.flush()
+                                time.sleep(1.0)
+                            if progress is not None and hasattr(progress, "_stop_status"):
+                                progress._stop_status()
+                            else:
+                                sys.stderr.write(" " * 110 + "\r")
+                                sys.stderr.flush()
+                        elif not is_mock:
+                            # Zero-config adaptive rate pacing: 0s for Paid keys;
+                            # exact needed wait for Free Tier
+                            self.rate_pacer.wait_before_request(
+                                estimated_input_tokens=chunk.estimated_tokens,
+                                progress=progress,
+                            )
+
+                        log_event(
+                            _logger,
+                            logging.INFO,
+                            "hiring_signals_chunk_start",
+                            f"Starting hiring-signals chunk {chunk_idx}/{total_chunks}",
+                            data={
+                                "chunk_index": chunk_idx,
+                                "total_chunks": total_chunks,
+                                "estimated_tokens": chunk.estimated_tokens,
+                                "files_count": len(chunk.file_paths),
+                            },
+                        )
+
+                        if progress is not None:
+                            progress.on_event(
+                                AgentStarted(
+                                    agent_name=(
+                                        f"hiring-signals (Chunk {chunk_idx}/{total_chunks}, "
+                                        f"{chunk_tokens_formatted} tokens)"
+                                    ),
+                                    index=chunk_idx,
+                                    total=total_chunks,
+                                )
+                            )
+
+                        chunk_start_monotonic = time.monotonic()
+
+                        # Build chunk prompt
+                        prompt_parts: list[str] = []
+                        types_str = ", ".join(detected_types) or "general software engineering"
+                        prompt_parts.append(
+                            f"Repository: {context.repository_name}\n"
+                            f"Detected Project Types: {types_str}\n"
+                            f"Analyzing Context Chunk {chunk_idx} of {total_chunks} "
+                            f"({chunk.estimated_tokens:,} tokens, "
+                            f"{len(chunk.file_paths)} files in this part)\n"
+                        )
+
+                        evidence_mappings: list[str] = []
+                        for path_str in chunk.file_paths:
+                            ev_id = dump.evidence_map.get(path_str, "")
+                            if ev_id:
+                                evidence_mappings.append(f"Evidence ID: {ev_id} | Path: {path_str}")
+                        if evidence_mappings:
+                            prompt_parts.append(
+                                "FILE EVIDENCE MAPPINGS (Reference these Evidence IDs in your "
+                                "findings):\n" + "\n".join(evidence_mappings[:80]) + "\n"
+                            )
+
+                        if previous_signal_summaries:
+                            compact_list = "\n".join(
+                                f"- {s}" for s in previous_signal_summaries[-30:]
+                            )
+                            prompt_parts.append(
+                                "PREVIOUSLY IDENTIFIED SIGNALS IN EARLIER CHUNKS:\n"
+                                f"{compact_list}\n\n"
+                                "INSTRUCTION: Do not repeat identical findings already listed "
+                                "above unless\n"
+                                "you are adding new concrete file evidence from this chunk; "
+                                "focus on\n"
+                                "uncovering new demonstrated strengths, potential signals, and "
+                                "actionable\n"
+                                "gaps in the files below.\n"
+                            )
+
+                        prompt_parts.append(
+                            f"REPOSITORY CONTEXT (Part {chunk_idx}/{total_chunks}):\n"
+                            f"{chunk.formatted_text}\n"
+                        )
+                        prompt_parts.append(f"\n{USER_INSTRUCTIONS}")
+
+                        chunk_user_prompt = "\n\n".join(prompt_parts)
+
+                        chunk_result = self.llm.generate_structured(
+                            system_prompt=SYSTEM_PROMPT,
+                            user_prompt=chunk_user_prompt,
+                            response_model=AgentResult,
+                        )
+
+                        chunk_call_time = time.time()
+                        chunk_duration = time.monotonic() - chunk_start_monotonic
+                        live_duration_seconds += chunk_duration
+                        chunk_provider = active_provider
+                        chunk_model = active_model
+
+                        chunk_usage = getattr(chunk_result, "usage", None)
+                        if chunk_usage is None and hasattr(self.llm, "get_last_usage"):
+                            chunk_usage = self.llm.get_last_usage()
+                        elif chunk_usage is None and hasattr(self.llm, "last_usage"):
+                            chunk_usage = getattr(self.llm, "last_usage", None)
+
+                        # Record request usage in adaptive rate pacer
+                        actual_input_tokens = (
+                            chunk_usage.input_tokens
+                            if chunk_usage and getattr(chunk_usage, "input_tokens", None)
+                            else chunk.estimated_tokens
+                        )
+                        self.rate_pacer.record_request(
+                            call_start_time=chunk_start_monotonic,
+                            call_end_time=time.monotonic(),
+                            actual_input_tokens=actual_input_tokens,
+                        )
+
+                        # Save checkpoint immediately
+                        record_hiring_signals_chunk_in_checkpoint(
+                            checkpoint=checkpoint,
+                            chunk_index=chunk_idx,
+                            result=chunk_result,
+                            duration_seconds=chunk_duration,
+                            usage=chunk_usage,
+                            call_timestamp=chunk_call_time,
+                            base_dir=checkpoint_dir,
+                            provider=chunk_provider,
+                            model=chunk_model,
+                        )
+                        log_event(
+                            _logger,
+                            logging.INFO,
+                            "checkpoint_saved",
+                            f"Saved hiring-signals checkpoint after chunk "
+                            f"{chunk_idx}/{total_chunks}",
+                            data={
+                                "checkpoint_path": str(hs_chk_path),
+                                "chunk_index": chunk_idx,
+                                "completed_chunks": len(checkpoint.completed_chunks),
+                            },
+                        )
+
+                        if progress is not None:
+                            sig_cnt = len(chunk_result.findings)
+                            lbl = "1 signal" if sig_cnt == 1 else f"{sig_cnt} signals"
+                            progress.on_event(
+                                AgentCompleted(
+                                    agent_name=f"hiring-signals (Chunk {chunk_idx}/{total_chunks})",
+                                    index=chunk_idx,
+                                    total=total_chunks,
+                                    duration=chunk_duration,
+                                    finding_count=sig_cnt,
+                                    usage=chunk_usage,
+                                    finding_label=lbl,
+                                )
+                            )
+
+                    if chunk_provider and chunk_provider not in chunk_providers:
+                        chunk_providers.append(chunk_provider)
+                    if chunk_model and chunk_model not in chunk_models:
+                        chunk_models.append(chunk_model)
+
+                    # Accumulate chunk outputs
+                    if getattr(chunk_result, "usage", None):
+                        u = chunk_result.usage
+                        total_usage = (
+                            (total_usage + u) if total_usage is not None else u.model_copy()
+                        )
+
+                    if chunk_result.summary:
+                        chunk_summaries.append(chunk_result.summary)
+                    if chunk_result.strengths:
+                        all_strengths.extend(chunk_result.strengths)
+                    if chunk_result.limitations:
+                        all_limitations.extend(chunk_result.limitations)
+
+                    fallback_ev = (
+                        chunk.evidence_ids[0]
+                        if chunk.evidence_ids
+                        else (dump.evidence_items[0].evidence_id if dump.evidence_items else None)
+                    )
+
+                    chunk_dedup_count = 0
+                    chunk_added_count = 0
+                    for finding in chunk_result.findings:
+                        coerced = coerce_finding_evidence_ids(
+                            finding=finding,
+                            evidence_map=dump.evidence_map,
+                            allowed_evidence_ids=all_evidence_ids,
+                            fallback_ev_id=fallback_ev,
+                        )
+                        finding_providers = list(getattr(coerced, "providers", []) or [])
+                        if chunk_provider and chunk_provider not in finding_providers:
+                            finding_providers.append(chunk_provider)
+                        finding_models = list(getattr(coerced, "models", []) or [])
+                        if chunk_model and chunk_model not in finding_models:
+                            finding_models.append(chunk_model)
+                        if finding_providers or finding_models:
+                            coerced = coerced.model_copy(
+                                update={
+                                    "providers": finding_providers,
+                                    "models": finding_models,
+                                }
+                            )
+
+                        coerced_status = _extract_finding_status(coerced)
+                        clean_title = re.sub(
+                            r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*",
+                            "",
+                            coerced.title,
+                            flags=re.IGNORECASE,
+                        ).strip()
+
+                        # Find any existing finding in all_findings with same status & similar title
+                        matched_idx: int | None = None
+                        for idx, existing_f in enumerate(all_findings):
+                            existing_status = _extract_finding_status(existing_f)
+                            if existing_status == coerced_status and are_similar_signals(
+                                existing_f.title, coerced.title
+                            ):
+                                matched_idx = idx
+                                break
+
+                        if matched_idx is not None:
+                            chunk_dedup_count += 1
+                            existing = all_findings[matched_idx]
+                            combined_ids = list(
+                                dict.fromkeys(existing.evidence_ids + coerced.evidence_ids)
+                            )[:6]
+                            max_conf = max(
+                                float(getattr(existing, "confidence", 1.0)),
+                                float(getattr(coerced, "confidence", 1.0)),
+                            )
+                            rich_desc = (
+                                coerced.description
+                                if len(coerced.description or "") > len(existing.description or "")
+                                else existing.description
+                            )
+                            rich_impact = (
+                                coerced.impact
+                                if len(coerced.impact or "") > len(existing.impact or "")
+                                else existing.impact
+                            )
+                            rich_rec = (
+                                coerced.recommendation
+                                if len(getattr(coerced, "recommendation", "") or "")
+                                > len(getattr(existing, "recommendation", "") or "")
+                                else getattr(existing, "recommendation", None)
+                            )
+                            merged_providers = list(
+                                dict.fromkeys(
+                                    list(getattr(existing, "providers", []) or [])
+                                    + list(getattr(coerced, "providers", []) or [])
+                                )
+                            )
+                            merged_models = list(
+                                dict.fromkeys(
+                                    list(getattr(existing, "models", []) or [])
+                                    + list(getattr(coerced, "models", []) or [])
+                                )
+                            )
+
+                            all_findings[matched_idx] = existing.model_copy(
+                                update={
+                                    "evidence_ids": combined_ids,
+                                    "evidence_citations": [
+                                        EvidenceCitation(evidence_id=eid) for eid in combined_ids
+                                    ],
+                                    "confidence": max_conf,
+                                    "description": rich_desc,
+                                    "impact": rich_impact,
+                                    "recommendation": rich_rec,
+                                    "providers": merged_providers,
+                                    "models": merged_models,
+                                }
+                            )
+                        else:
+                            chunk_added_count += 1
+                            all_findings.append(coerced)
+
+                            status_match = re.match(
+                                r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]",
+                                coerced.title,
+                                flags=re.IGNORECASE,
+                            )
+                            status_label = (
+                                status_match.group(1).upper() if status_match else "SIGNAL"
+                            )
+                            previous_signal_summaries.append(f"[{status_label}] {clean_title}")
+
+                    log_event(
+                        _logger,
+                        logging.INFO,
+                        "hiring_signals_chunk_resumed"
+                        if was_resumed
+                        else "hiring_signals_chunk_complete",
+                        f"Chunk {chunk_idx}/{total_chunks} processed "
+                        f"({chunk_added_count} added, {chunk_dedup_count} deduplicated)",
+                        data={
+                            "chunk_index": chunk_idx,
+                            "total_chunks": total_chunks,
+                            "resumed": was_resumed,
+                            "duration_seconds": round(float(chunk_duration), 3),
+                            "raw_signals_count": len(chunk_result.findings),
+                            "deduplicated_count": chunk_dedup_count,
+                            "added_count": chunk_added_count,
+                            "input_tokens": chunk_usage.input_tokens if chunk_usage else None,
+                            "output_tokens": chunk_usage.output_tokens if chunk_usage else None,
+                            "total_tokens": chunk_usage.total_tokens if chunk_usage else None,
+                        },
+                        provider=chunk_provider or active_provider,
+                        model=chunk_model or active_model,
+                    )
+            except KeyboardInterrupt:
+                log_event(
+                    _logger,
+                    logging.WARNING,
+                    "hiring_signals_cancelled",
+                    "Hiring signals chunked review cancelled via KeyboardInterrupt (SIGINT)",
+                    data={
+                        "completed_chunks": len(checkpoint.completed_chunks),
+                        "total_chunks": total_chunks,
+                    },
                 )
-                finding_providers = list(getattr(coerced, "providers", []) or [])
-                if chunk_provider and chunk_provider not in finding_providers:
-                    finding_providers.append(chunk_provider)
-                finding_models = list(getattr(coerced, "models", []) or [])
-                if chunk_model and chunk_model not in finding_models:
-                    finding_models.append(chunk_model)
-                if finding_providers or finding_models:
-                    coerced = coerced.model_copy(
-                        update={
-                            "providers": finding_providers,
-                            "models": finding_models,
-                        }
-                    )
-
-                coerced_status = _extract_finding_status(coerced)
-                clean_title = re.sub(
-                    r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]\s*",
-                    "",
-                    coerced.title,
-                    flags=re.IGNORECASE,
-                ).strip()
-
-                # Find any existing finding in all_findings with same status and similar title
-                matched_idx: int | None = None
-                for idx, existing_f in enumerate(all_findings):
-                    existing_status = _extract_finding_status(existing_f)
-                    if existing_status == coerced_status and are_similar_signals(
-                        existing_f.title, coerced.title
-                    ):
-                        matched_idx = idx
-                        break
-
-                if matched_idx is not None:
-                    existing = all_findings[matched_idx]
-                    combined_ids = list(
-                        dict.fromkeys(existing.evidence_ids + coerced.evidence_ids)
-                    )[:6]
-                    max_conf = max(
-                        float(getattr(existing, "confidence", 1.0)),
-                        float(getattr(coerced, "confidence", 1.0)),
-                    )
-                    rich_desc = (
-                        coerced.description
-                        if len(coerced.description or "") > len(existing.description or "")
-                        else existing.description
-                    )
-                    rich_impact = (
-                        coerced.impact
-                        if len(coerced.impact or "") > len(existing.impact or "")
-                        else existing.impact
-                    )
-                    rich_rec = (
-                        coerced.recommendation
-                        if len(getattr(coerced, "recommendation", "") or "")
-                        > len(getattr(existing, "recommendation", "") or "")
-                        else getattr(existing, "recommendation", None)
-                    )
-                    merged_providers = list(
-                        dict.fromkeys(
-                            list(getattr(existing, "providers", []) or [])
-                            + list(getattr(coerced, "providers", []) or [])
-                        )
-                    )
-                    merged_models = list(
-                        dict.fromkeys(
-                            list(getattr(existing, "models", []) or [])
-                            + list(getattr(coerced, "models", []) or [])
-                        )
-                    )
-
-                    all_findings[matched_idx] = existing.model_copy(
-                        update={
-                            "evidence_ids": combined_ids,
-                            "evidence_citations": [
-                                EvidenceCitation(evidence_id=eid) for eid in combined_ids
-                            ],
-                            "confidence": max_conf,
-                            "description": rich_desc,
-                            "impact": rich_impact,
-                            "recommendation": rich_rec,
-                            "providers": merged_providers,
-                            "models": merged_models,
-                        }
-                    )
-                else:
-                    all_findings.append(coerced)
-
-                    status_match = re.match(
-                        r"^\[(DEMONSTRATED|POTENTIAL|GAP|UNKNOWN)\]",
-                        coerced.title,
-                        flags=re.IGNORECASE,
-                    )
-                    status_label = status_match.group(1).upper() if status_match else "SIGNAL"
-                    previous_signal_summaries.append(f"[{status_label}] {clean_title}")
+                raise
 
         # All chunks completed successfully! Delete checkpoint
         delete_hiring_signals_checkpoint(proj_name, base_dir=checkpoint_dir)

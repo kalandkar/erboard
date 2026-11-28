@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import math
 import re
 import sys
@@ -8,6 +9,9 @@ from collections.abc import Callable
 from typing import Any
 
 from erboard.llm.errors import LLMConfigurationError
+from erboard.logging import get_logger, log_event
+
+_logger = get_logger(__name__)
 
 NON_RETRYABLE_EXCEPTIONS = (
     KeyboardInterrupt,
@@ -157,6 +161,22 @@ def execute_with_retry[T](
                 total_attempts = standard_total_attempts
 
             if attempt >= total_attempts:
+                status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+                log_event(
+                    _logger,
+                    logging.ERROR,
+                    "llm_retry_exhausted",
+                    f"{prefix} retry attempts exhausted after {attempt}/{total_attempts} "
+                    f"({error_class})",
+                    data={
+                        "attempt": attempt,
+                        "total_attempts": total_attempts,
+                        "status_code": status_code,
+                        "error_type": error_class,
+                        "error_message": str(exc),
+                        "duration_seconds": round(float(duration), 3),
+                    },
+                )
                 raise
 
             suggested_delay = _extract_retry_delay(exc)
@@ -190,6 +210,23 @@ def execute_with_retry[T](
                 delay = min(base_delay * (2 ** (attempt - 1)), max_delay)
 
             delay_str = f"{int(delay)}s" if float(delay).is_integer() else f"{delay:.1f}s"
+
+            status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+            log_event(
+                _logger,
+                logging.WARNING,
+                "llm_retry_scheduled",
+                f"{prefix} attempt {attempt} failed ({error_class}); "
+                f"backing off {delay_str} before attempt {attempt + 1}",
+                data={
+                    "attempt": attempt,
+                    "total_attempts": total_attempts,
+                    "status_code": status_code,
+                    "delay_seconds": round(float(delay), 3),
+                    "error_type": error_class,
+                    "duration_seconds": round(float(duration), 3),
+                },
+            )
 
             if debug:
                 msg = (

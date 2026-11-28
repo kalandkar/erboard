@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import sys
 from collections.abc import Sequence
 from typing import Any
@@ -8,6 +9,7 @@ from erboard.core.agent import AgentResult
 from erboard.core.findings import Finding
 from erboard.llm.provider import LLMProvider
 from erboard.llm.service import LLMService
+from erboard.logging import get_logger, log_event
 from erboard.synthesis.deduplication import (
     SEVERITY_ORDER,
     deduplicate_findings,
@@ -16,6 +18,8 @@ from erboard.synthesis.deduplication import (
 )
 from erboard.synthesis.models import ReviewSynthesis, SourceFinding, SynthesizedFinding
 from erboard.synthesis.prompt import SYNTHESIS_PROMPT
+
+_logger = get_logger(__name__)
 
 
 class ReviewSynthesisAgent:
@@ -76,6 +80,18 @@ class ReviewSynthesisAgent:
 
             return self._post_process(raw_synthesis, source_findings, alias_map)
         except Exception as exc:
+            log_event(
+                _logger,
+                logging.WARNING,
+                "synthesis_fallback",
+                f"LLM synthesis failed ({exc}); falling back to deterministic synthesis",
+                data={
+                    "reason": str(exc) or exc.__class__.__name__,
+                    "error_type": exc.__class__.__name__,
+                    "source_findings_count": len(source_findings),
+                },
+                exc_info=True,
+            )
             warn_msg = (
                 f"⚠ [synthesis] Synthesis LLM failed ({exc}); "
                 "falling back to deterministic synthesis to preserve all findings."
