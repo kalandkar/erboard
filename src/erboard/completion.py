@@ -2026,12 +2026,11 @@ AUTOCOMPLETE_HEADER = "# ERBOARD CLI Autocomplete"
 _POWERSHELL_PROFILE_HOOK = "\n".join(
     [
         AUTOCOMPLETE_HEADER,
-        "$_erboardComp = Join-Path "
-        "(if ($env:ERB_HOME) { Join-Path $env:ERB_HOME '.erboard' } "
-        "else { Join-Path $HOME '.erboard' }) "
-        "'completions\\erboard.ps1'",
+        "$_erboardBase = if ($env:ERB_HOME) { Join-Path $env:ERB_HOME '.erboard' } "
+        "else { Join-Path $HOME '.erboard' }",
+        "$_erboardComp = Join-Path (Join-Path $_erboardBase 'completions') 'erboard.ps1'",
         "if (Test-Path -LiteralPath $_erboardComp) { . $_erboardComp }",
-        "Remove-Variable -Name _erboardComp -ErrorAction SilentlyContinue",
+        "Remove-Variable -Name _erboardBase, _erboardComp -ErrorAction SilentlyContinue",
     ]
 )
 
@@ -2115,14 +2114,18 @@ def _strip_powershell_autocomplete_lines(lines: list[str]) -> tuple[list[str], b
     removed_any = False
 
     for line in lines:
+        is_remove_var = "Remove-Variable" in line and (
+            "_erboardBase" in line or "_erboardComp" in line
+        )
         if AUTOCOMPLETE_HEADER in line:
             in_erb_block = True
             removed_any = True
             continue
         if in_erb_block:
             if (
-                "$_erboardComp" in line
-                or "Remove-Variable -Name _erboardComp" in line
+                "$_erboardBase" in line
+                or "$_erboardComp" in line
+                or is_remove_var
                 or "erboard.ps1" in line
             ):
                 removed_any = True
@@ -2131,6 +2134,9 @@ def _strip_powershell_autocomplete_lines(lines: list[str]) -> tuple[list[str], b
         if (
             ".erboard/completions/erboard.ps1" in line
             or ".erboard\\completions\\erboard.ps1" in line
+            or "$_erboardBase" in line
+            or "$_erboardComp" in line
+            or is_remove_var
         ):
             removed_any = True
             continue

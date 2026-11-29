@@ -225,7 +225,12 @@ try {
                 }
                 if ($skip) {
                     if ($Mode -eq 'powershell') {
-                        if ($line -match '\$_erboardComp' -or $line -match 'Remove-Variable\s+-Name\s+_erboardComp' -or $line -match 'erboard\.ps1') {
+                        if (
+                            $line -match '\$_erboardBase' -or
+                            $line -match '\$_erboardComp' -or
+                            $line -match 'Remove-Variable\s+-Name\s+.*_erboard(?:Base|Comp)' -or
+                            $line -match 'erboard\.ps1'
+                        ) {
                             $modified = $true
                             continue
                         }
@@ -239,7 +244,12 @@ try {
                     $skip = $false
                 }
                 if ($Mode -eq 'powershell') {
-                    if ($line -match '\.erboard[/\\]completions[/\\]erboard\.ps1') {
+                    if (
+                        $line -match '\.erboard[/\\]completions[/\\]erboard\.ps1' -or
+                        $line -match '\$_erboardBase' -or
+                        $line -match '\$_erboardComp' -or
+                        $line -match 'Remove-Variable\s+-Name\s+.*_erboard(?:Base|Comp)'
+                    ) {
                         $modified = $true
                         continue
                     }

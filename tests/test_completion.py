@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -1121,18 +1124,96 @@ def test_powershell_completion_install_and_uninstall_idempotent(
         (explicit_profile, "# Custom VSCode host profile"),
     ]:
         content = profile_file.read_text(encoding="utf-8")
+        assert content.isascii(), f"{profile_file.name} must be 100% pure ASCII"
+        assert "Join-Path (if" not in content
         assert content.count("# ERBOARD CLI Autocomplete") == 1
+        assert "$_erboardBase" in content
+        assert "$_erboardComp" in content
         assert "erboard.ps1" in content
+        assert "Remove-Variable -Name _erboardBase, _erboardComp" in content
         assert expected_user_line in content
 
     # 2. Re-install using "pwsh" alias is idempotent (no duplicate blocks)
     install_completion(shell="pwsh", home=tmp_path)
     for profile_file in (ps7_profile, ps51_profile, explicit_profile):
         content_2 = profile_file.read_text(encoding="utf-8")
+        assert content_2.isascii()
+        assert "Join-Path (if" not in content_2
         assert content_2.count("# ERBOARD CLI Autocomplete") == 1
-        assert content_2.count("Remove-Variable -Name _erboardComp") == 1
+        assert content_2.count("Remove-Variable -Name _erboardBase, _erboardComp") == 1
 
-    # 3. Uninstall removes script and strips blocks cleanly without touching user lines
+    # 3. Verify pwsh AST parse and sandboxed execution when pwsh is available
+    if shutil.which("pwsh"):
+        installed_ps7 = ps7_profile.read_text(encoding="utf-8")
+        parse_cmd = (
+            "$code = [Console]::In.ReadToEnd(); "
+            "$tokens = $null; $errors = $null; "
+            "[System.Management.Automation.Language.Parser]::ParseInput("
+            "$code, [ref]$tokens, [ref]$errors) | Out-Null; "
+            "if ($errors.Count -gt 0) { "
+            "  $errors | ForEach-Object { Write-Error $_.ToString() }; "
+            "  exit 1 "
+            "}"
+        )
+        proc_parse = subprocess.run(
+            ["pwsh", "-NoProfile", "-Command", parse_cmd],
+            input=installed_ps7,
+            text=True,
+            capture_output=True,
+        )
+        assert proc_parse.returncode == 0, f"Profile AST parse error:\n{proc_parse.stderr}"
+
+        # Execute installed profile in sandboxed pwsh -NoProfile subprocess (ERB_HOME & HOME paths)
+        for use_erb_home in (True, False):
+            env = os.environ.copy()
+            env["HOME"] = str(tmp_path)
+            if use_erb_home:
+                env["ERB_HOME"] = str(tmp_path)
+            else:
+                env.pop("ERB_HOME", None)
+            exec_cmd = (
+                "Set-StrictMode -Version Latest; "
+                "$ErrorActionPreference = 'Stop'; "
+                "function Set-Alias { param($Name, $Value) }; "
+                f". '{ps7_profile}'; "
+                "if (-not (Get-Command Test-ERBoardSpaceTrigger -ErrorAction SilentlyContinue)) { "
+                "  Write-Error 'erboard.ps1 was not dot-sourced'; exit 1 "
+                "}; "
+                "if (Get-Variable -Name _erboardBase,_erboardComp -ErrorAction SilentlyContinue) { "
+                "  Write-Error 'Temporary profile hook variables leaked'; exit 1 "
+                "}"
+            )
+            proc_exec = subprocess.run(
+                ["pwsh", "-NoProfile", "-Command", exec_cmd],
+                env=env,
+                text=True,
+                capture_output=True,
+            )
+            assert proc_exec.returncode == 0, (
+                f"Profile execution failed (use_erb_home={use_erb_home}):\n"
+                f"Stdout: {proc_exec.stdout}\nStderr: {proc_exec.stderr}"
+            )
+
+    # 4. Pre-existing legacy broken hook is cleanly replaced on reinstall and stripped on uninstall
+    legacy_broken_hook = (
+        "# ERBOARD CLI Autocomplete\n"
+        "$_erboardComp = Join-Path (if ($env:ERB_HOME) { Join-Path $env:ERB_HOME '.erboard' } "
+        "else { Join-Path $HOME '.erboard' }) 'completions\\erboard.ps1'\n"
+        "if (Test-Path -LiteralPath $_erboardComp) { . $_erboardComp }\n"
+        "Remove-Variable -Name _erboardComp -ErrorAction SilentlyContinue\n"
+    )
+    ps51_profile.write_text(f"{initial_ps51}\n{legacy_broken_hook}", encoding="utf-8")
+    install_completion(shell="powershell", home=tmp_path)
+    upgraded_ps51 = ps51_profile.read_text(encoding="utf-8")
+    assert "Join-Path (if" not in upgraded_ps51
+    assert upgraded_ps51.count("# ERBOARD CLI Autocomplete") == 1
+    assert "$_erboardBase" in upgraded_ps51
+    assert "$ErrorActionPreference = 'Continue'" in upgraded_ps51
+
+    # Put legacy broken hook back in ps51_profile to verify uninstall strips BOTH new & legacy
+    ps51_profile.write_text(f"{initial_ps51}\n{legacy_broken_hook}", encoding="utf-8")
+
+    # 5. Uninstall removes script and strips both new and legacy blocks without touching user lines
     removed = uninstall_completion(home=tmp_path)
     assert len(removed) >= 4
     assert not ps_script.exists()
@@ -1146,10 +1227,13 @@ def test_powershell_completion_install_and_uninstall_idempotent(
         cleaned = profile_file.read_text(encoding="utf-8")
         assert "# ERBOARD CLI Autocomplete" not in cleaned
         assert "erboard.ps1" not in cleaned
+        assert "_erboardBase" not in cleaned
         assert "_erboardComp" not in cleaned
+        assert "Join-Path (if" not in cleaned
+        assert "Remove-Variable" not in cleaned
         assert expected_user_line in cleaned
 
-    # 4. Second uninstall is safe and idempotent
+    # 6. Second uninstall is safe and idempotent
     uninstall_completion(home=tmp_path)
 
 

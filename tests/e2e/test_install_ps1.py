@@ -304,24 +304,32 @@ def test_powershell_uninstall_cleans_ps_profiles_safely(tmp_path: Path) -> None:
     ps7_profile.parent.mkdir(parents=True)
     ps51_profile.parent.mkdir(parents=True)
 
-    hook_block = (
+    legacy_hook_block = (
         "# ERBOARD CLI Autocomplete\n"
         "$_erboardComp = Join-Path (if ($env:ERB_HOME) { Join-Path $env:ERB_HOME '.erboard' } "
         "else { Join-Path $HOME '.erboard' }) 'completions\\erboard.ps1'\n"
         "if (Test-Path -LiteralPath $_erboardComp) { . $_erboardComp }\n"
         "Remove-Variable -Name _erboardComp -ErrorAction SilentlyContinue\n"
     )
+    new_hook_block = (
+        "# ERBOARD CLI Autocomplete\n"
+        "$_erboardBase = if ($env:ERB_HOME) { Join-Path $env:ERB_HOME '.erboard' } "
+        "else { Join-Path $HOME '.erboard' }\n"
+        "$_erboardComp = Join-Path (Join-Path $_erboardBase 'completions') 'erboard.ps1'\n"
+        "if (Test-Path -LiteralPath $_erboardComp) { . $_erboardComp }\n"
+        "Remove-Variable -Name _erboardBase, _erboardComp -ErrorAction SilentlyContinue\n"
+    )
 
     ps7_profile.write_text(
-        f"# PS7 Header\nSet-Alias ll Get-ChildItem\n\n{hook_block}\nWrite-Host 'PS7 Ready'\n",
+        f"# PS7 Header\nSet-Alias ll Get-ChildItem\n\n{new_hook_block}\nWrite-Host 'PS7 Ready'\n",
         encoding="utf-8",
     )
     ps51_profile.write_text(
-        f"# PS51 Header\n\n{hook_block}",
+        f"# PS51 Header\n\n{legacy_hook_block}",
         encoding="utf-8",
     )
     explicit_profile.write_text(
-        f"# Explicit Host Profile\n{hook_block}# Tail Comment\n",
+        f"# Explicit Host Profile\n{new_hook_block}# Tail Comment\n",
         encoding="utf-8",
     )
 
@@ -352,14 +360,114 @@ def test_powershell_uninstall_cleans_ps_profiles_safely(tmp_path: Path) -> None:
     assert "Write-Host 'PS7 Ready'" in ps7_after
     assert "# ERBOARD CLI Autocomplete" not in ps7_after
     assert "erboard.ps1" not in ps7_after
+    assert "_erboardBase" not in ps7_after
+    assert "_erboardComp" not in ps7_after
+    assert "Remove-Variable" not in ps7_after
 
     ps51_after = ps51_profile.read_text(encoding="utf-8")
     assert "# PS51 Header" in ps51_after
     assert "# ERBOARD CLI Autocomplete" not in ps51_after
+    assert "_erboardBase" not in ps51_after
     assert "_erboardComp" not in ps51_after
+    assert "Join-Path (if" not in ps51_after
+    assert "erboard.ps1" not in ps51_after
+    assert "Remove-Variable" not in ps51_after
 
     explicit_after = explicit_profile.read_text(encoding="utf-8")
     assert "# Explicit Host Profile" in explicit_after
     assert "# Tail Comment" in explicit_after
     assert "# ERBOARD CLI Autocomplete" not in explicit_after
     assert "erboard.ps1" not in explicit_after
+    assert "_erboardBase" not in explicit_after
+    assert "_erboardComp" not in explicit_after
+    assert "Remove-Variable" not in explicit_after
+
+
+@pytest.mark.skipif(not pwsh_available, reason="PowerShell (pwsh) is not installed on PATH")
+@pytest.mark.e2e
+def test_powershell_installed_profile_hook_ast_and_runtime(tmp_path: Path) -> None:
+    """Verify installed Microsoft.PowerShell_profile.ps1 parses and runs cleanly."""
+    from tests.support.cli import run_erb_cli
+
+    fake_home = tmp_path / "ps_profile_home"
+    ps7_dir = fake_home / "Documents" / "PowerShell"
+    ps7_dir.mkdir(parents=True)
+    ps7_profile = ps7_dir / "Microsoft.PowerShell_profile.ps1"
+    ps7_profile.write_text(
+        "# Existing user profile\n$global:ERBUserLoaded = $true\n",
+        encoding="utf-8",
+    )
+
+    env = os.environ.copy()
+    env["HOME"] = str(fake_home)
+    env["USERPROFILE"] = str(fake_home)
+    env["ERB_HOME"] = str(fake_home)
+    env.pop("ERB_PWSH_PROFILE", None)
+
+    res = run_erb_cli(["completion", "install", "powershell"], base_dir=fake_home, env=env)
+    assert res.returncode == 0, f"completion install powershell failed:\n{res.stderr}"
+
+    assert ps7_profile.is_file()
+    profile_content = ps7_profile.read_text(encoding="utf-8")
+    assert profile_content.isascii(), "Installed profile must be pure ASCII"
+    assert "Join-Path (if" not in profile_content
+    assert "# ERBOARD CLI Autocomplete" in profile_content
+    assert "$_erboardBase" in profile_content
+    assert "$_erboardComp" in profile_content
+    assert "Remove-Variable -Name _erboardBase, _erboardComp" in profile_content
+    assert "$global:ERBUserLoaded = $true" in profile_content
+
+    # 1. Parse installed profile via PowerShell AST Parser
+    parse_cmd = (
+        "$code = [Console]::In.ReadToEnd(); "
+        "$tokens = $null; $errors = $null; "
+        "[System.Management.Automation.Language.Parser]::ParseInput("
+        "$code, [ref]$tokens, [ref]$errors) | Out-Null; "
+        "if ($errors.Count -gt 0) { "
+        "  $errors | ForEach-Object { Write-Error $_.ToString() }; "
+        "  exit 1 "
+        "}"
+    )
+    proc_parse = subprocess.run(
+        ["pwsh", "-NoProfile", "-Command", parse_cmd],
+        input=profile_content,
+        text=True,
+        capture_output=True,
+    )
+    assert proc_parse.returncode == 0, (
+        f"AST parse error in installed Microsoft.PowerShell_profile.ps1:\n{proc_parse.stderr}"
+    )
+
+    # 2. Execute installed profile in sandboxed pwsh -NoProfile subprocess (ERB_HOME set and unset)
+    for use_erb_home in (True, False):
+        run_env = os.environ.copy()
+        run_env["HOME"] = str(fake_home)
+        if use_erb_home:
+            run_env["ERB_HOME"] = str(fake_home)
+        else:
+            run_env.pop("ERB_HOME", None)
+
+        exec_cmd = (
+            "Set-StrictMode -Version Latest; "
+            "$ErrorActionPreference = 'Stop'; "
+            f". '{ps7_profile}'; "
+            "if (-not $global:ERBUserLoaded) { "
+            "  Write-Error 'User profile line did not run'; exit 1 "
+            "}; "
+            "if (-not (Get-Command Test-ERBoardSpaceTrigger -ErrorAction SilentlyContinue)) { "
+            "  Write-Error 'erboard.ps1 was not dot-sourced'; exit 1 "
+            "}; "
+            "if (Get-Variable -Name _erboardBase,_erboardComp -ErrorAction SilentlyContinue) { "
+            "  Write-Error 'Temporary profile hook variables leaked'; exit 1 "
+            "}"
+        )
+        proc_exec = subprocess.run(
+            ["pwsh", "-NoProfile", "-Command", exec_cmd],
+            env=run_env,
+            text=True,
+            capture_output=True,
+        )
+        assert proc_exec.returncode == 0, (
+            f"Profile execution failed (use_erb_home={use_erb_home}):\n"
+            f"Stdout: {proc_exec.stdout}\nStderr: {proc_exec.stderr}"
+        )
