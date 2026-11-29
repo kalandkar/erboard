@@ -24,6 +24,7 @@ from erboard.agents.defaults import (
 )
 from erboard.agents.runner import AgentRunner
 from erboard.completion import (
+    SUPPORTED_SHELLS,
     complete_dashboard_target,
     complete_fail_on,
     complete_log_agent,
@@ -35,10 +36,10 @@ from erboard.completion import (
     complete_provider,
     complete_skip_agents,
     complete_vertex_location,
-    generate_bash_completion,
-    generate_fish_completion,
-    generate_zsh_completion,
+    detect_shell,
+    generate_completion_script,
     install_completion,
+    normalize_shell_name,
     resolve_cli_completions,
     uninstall_completion,
 )
@@ -3217,7 +3218,7 @@ def reports(
 
 completion_app = typer.Typer(
     name="completion",
-    help="Install or manage terminal autocomplete scripts (bash, zsh, fish).",
+    help="Install or manage terminal autocomplete scripts (bash, zsh, fish, powershell).",
 )
 app.add_typer(completion_app)
 
@@ -3226,34 +3227,57 @@ app.add_typer(completion_app)
 def completion_install(
     shell: str | None = typer.Argument(
         None,
-        help="Target shell (bash, zsh, fish). Auto-detected if omitted.",
+        help=(
+            "Target shell (bash, zsh, fish, powershell; pwsh alias accepted). "
+            "Auto-detected if omitted."
+        ),
+    ),
+    profile_path: Path | None = typer.Option(
+        None,
+        "--profile-path",
+        help="Explicit PowerShell profile file path to update.",
+        hidden=True,
     ),
 ) -> None:
     """Install ERBoard terminal autocomplete scripts."""
-    installed = install_completion(shell=shell)
-    target = shell or "detected shell(s)"
+    norm_shell = normalize_shell_name(shell)
+    if norm_shell is not None and norm_shell not in SUPPORTED_SHELLS:
+        err_console = Console(stderr=True)
+        err_console.print(
+            f"[red]Unsupported shell:[/red] {shell}. Choose one of: {', '.join(SUPPORTED_SHELLS)}."
+        )
+        raise typer.Exit(code=2)
+
+    installed = install_completion(shell=norm_shell, explicit_profile=profile_path)
+    effective_shell = norm_shell or detect_shell()
+    target = norm_shell or "detected shell(s)"
     console.print(
         f"[green]✓[/green] Installed blue-themed autocomplete for {target} "
         f"({len(installed)} files written)."
     )
-    console.print("Run 'source ~/.<shell>rc' or open a new terminal session to activate.")
+    if effective_shell == "powershell":
+        console.print("Restart PowerShell or run '. $PROFILE' to activate.")
+    else:
+        console.print("Run 'source ~/.<shell>rc' or open a new terminal session to activate.")
 
 
 @completion_app.command(name="show")
 def completion_show(
     shell: str = typer.Argument(
         "bash",
-        help="Shell script to display (bash, zsh, fish).",
+        help="Shell script to display (bash, zsh, fish, powershell; pwsh alias accepted).",
     ),
 ) -> None:
     """Display generated ERBoard terminal autocomplete script on stdout."""
-    sh = shell.lower()
-    if sh == "zsh":
-        sys.stdout.write(generate_zsh_completion())
-    elif sh == "fish":
-        sys.stdout.write(generate_fish_completion())
-    else:
-        sys.stdout.write(generate_bash_completion())
+    norm_shell = normalize_shell_name(shell) or "bash"
+    if norm_shell not in SUPPORTED_SHELLS:
+        err_console = Console(stderr=True)
+        err_console.print(
+            f"[red]Unsupported shell:[/red] {shell}. Choose one of: {', '.join(SUPPORTED_SHELLS)}."
+        )
+        raise typer.Exit(code=2)
+
+    sys.stdout.write(generate_completion_script(norm_shell))
     sys.stdout.flush()
 
 

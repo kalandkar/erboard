@@ -34,6 +34,7 @@ from erboard.completion import (
     SETUP_OPTION_SPECS,
     SPECIALIST_AGENT_SPECS,
     SUBCOMMAND_SPECS,
+    SUPPORTED_SHELLS,
     complete_dashboard_target,
     complete_fail_on,
     complete_log_agent,
@@ -45,13 +46,16 @@ from erboard.completion import (
     complete_provider,
     complete_skip_agents,
     complete_vertex_location,
+    detect_shell,
     generate_bash_completion,
     generate_fish_completion,
+    generate_powershell_completion,
     generate_zsh_completion,
     install_completion,
     load_gemini_models,
     load_openrouter_models,
     load_vertex_models,
+    normalize_shell_name,
     refresh_gemini_catalog,
     refresh_openrouter_catalog,
     refresh_vertex_catalog,
@@ -1017,3 +1021,178 @@ def test_logs_autocomplete_subcommand_options_and_targets(
     all_agents = [v for v, _ in complete_log_agent(None, "")]
     assert "repository-analyst" in all_agents
     assert "review-synthesis" in all_agents
+
+
+def test_powershell_completion_script_syntax_and_ps51_safety() -> None:
+    """Verifies generated PowerShell completion script is pure ASCII and PS 5.1 compatible."""
+    import re
+
+    script = generate_powershell_completion()
+    assert script.isascii(), "Generated erboard.ps1 must be 100% pure 7-bit ASCII"
+
+    required_tokens = [
+        "Register-ArgumentCompleter -Native",
+        "@('erboard', 'erboard.exe', 'erboard.cmd')",
+        "CompletionResult",
+        "Set-PSReadLineKeyHandler",
+        "Spacebar",
+        "MenuComplete",
+        "Test-ERBoardSpaceTrigger",
+        "Get-Module -Name PSReadLine",
+    ]
+    for token in required_tokens:
+        assert token in script, f"Missing expected PowerShell token: {token}"
+
+    # Must NOT contain PowerShell 7-only constructs
+    assert "`e" not in script
+    assert "??" not in script
+    assert "&&" not in script
+    assert "||" not in script
+
+    # Must NOT pass 3+ positional arguments to Join-Path (PS 5.1 supports only 2)
+    for line in script.splitlines():
+        if "Join-Path" in line:
+            assert not re.search(r"Join-Path\s+\S+\s+\S+\s+\S+", line), (
+                f"3-arg Join-Path is incompatible with PS 5.1: {line}"
+            )
+
+
+def test_powershell_shell_normalization_and_detection(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verifies normalize_shell_name and detect_shell across POSIX, Windows, and pwsh."""
+    assert "powershell" in SUPPORTED_SHELLS
+    assert normalize_shell_name("pwsh") == "powershell"
+    assert normalize_shell_name("PWSH.EXE") == "powershell"
+    assert normalize_shell_name("PowerShell") == "powershell"
+    assert normalize_shell_name("zsh") == "zsh"
+
+    # POSIX SHELL takes precedence
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+    monkeypatch.delenv("PSModulePath", raising=False)
+    assert detect_shell() == "zsh"
+
+    # Unset SHELL + PSModulePath -> powershell
+    monkeypatch.delenv("SHELL", raising=False)
+    monkeypatch.setenv("PSModulePath", "/usr/local/share/powershell/Modules")
+    monkeypatch.setattr("erboard.completion.sys.platform", "linux")
+    assert detect_shell() == "powershell"
+
+    # Native Windows without bash/zsh/fish SHELL -> powershell
+    monkeypatch.setattr("erboard.completion.sys.platform", "win32")
+    monkeypatch.delenv("PSModulePath", raising=False)
+    assert detect_shell() == "powershell"
+
+    # Git Bash on Windows with SHELL -> bash
+    monkeypatch.setenv("SHELL", "/usr/bin/bash")
+    assert detect_shell() == "bash"
+
+
+def test_powershell_completion_install_and_uninstall_idempotent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies install_completion and uninstall_completion for powershell/pwsh in sandbox."""
+    ps7_profile = tmp_path / "Documents" / "PowerShell" / "Microsoft.PowerShell_profile.ps1"
+    ps51_profile = tmp_path / "Documents" / "WindowsPowerShell" / "Microsoft.PowerShell_profile.ps1"
+    explicit_profile = tmp_path / "custom" / "Microsoft.VSCode_profile.ps1"
+
+    ps7_profile.parent.mkdir(parents=True)
+    ps51_profile.parent.mkdir(parents=True)
+
+    initial_ps7 = "# Custom PS7 config\nSet-Alias grep Select-String\n"
+    initial_ps51 = "# Custom PS5.1 config\n$ErrorActionPreference = 'Continue'\n"
+    initial_explicit = "# Custom VSCode host profile\n"
+
+    ps7_profile.write_text(initial_ps7, encoding="utf-8")
+    ps51_profile.write_text(initial_ps51, encoding="utf-8")
+    explicit_profile.parent.mkdir(parents=True)
+    explicit_profile.write_text(initial_explicit, encoding="utf-8")
+
+    monkeypatch.setenv("ERB_PWSH_PROFILE", str(explicit_profile))
+
+    # 1. Install with "powershell"
+    installed = install_completion(shell="powershell", home=tmp_path)
+    ps_script = tmp_path / ".erboard" / "completions" / "erboard.ps1"
+    assert ps_script.is_file()
+    assert ps_script in installed
+
+    for profile_file, expected_user_line in [
+        (ps7_profile, "Set-Alias grep Select-String"),
+        (ps51_profile, "$ErrorActionPreference = 'Continue'"),
+        (explicit_profile, "# Custom VSCode host profile"),
+    ]:
+        content = profile_file.read_text(encoding="utf-8")
+        assert content.count("# ERBOARD CLI Autocomplete") == 1
+        assert "erboard.ps1" in content
+        assert expected_user_line in content
+
+    # 2. Re-install using "pwsh" alias is idempotent (no duplicate blocks)
+    install_completion(shell="pwsh", home=tmp_path)
+    for profile_file in (ps7_profile, ps51_profile, explicit_profile):
+        content_2 = profile_file.read_text(encoding="utf-8")
+        assert content_2.count("# ERBOARD CLI Autocomplete") == 1
+        assert content_2.count("Remove-Variable -Name _erboardComp") == 1
+
+    # 3. Uninstall removes script and strips blocks cleanly without touching user lines
+    removed = uninstall_completion(home=tmp_path)
+    assert len(removed) >= 4
+    assert not ps_script.exists()
+    assert not (tmp_path / ".erboard" / "completions").exists()
+
+    for profile_file, expected_user_line in [
+        (ps7_profile, "Set-Alias grep Select-String"),
+        (ps51_profile, "$ErrorActionPreference = 'Continue'"),
+        (explicit_profile, "# Custom VSCode host profile"),
+    ]:
+        cleaned = profile_file.read_text(encoding="utf-8")
+        assert "# ERBOARD CLI Autocomplete" not in cleaned
+        assert "erboard.ps1" not in cleaned
+        assert "_erboardComp" not in cleaned
+        assert expected_user_line in cleaned
+
+    # 4. Second uninstall is safe and idempotent
+    uninstall_completion(home=tmp_path)
+
+
+def test_cli_completion_commands_powershell(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies erboard completion show/install for powershell/pwsh and pure-ASCII metadata."""
+    runner = CliRunner()
+
+    for arg in ("powershell", "pwsh"):
+        res = runner.invoke(app, ["completion", "show", arg])
+        assert res.exit_code == 0
+        assert res.stdout.isascii()
+        assert "Register-ArgumentCompleter -Native" in res.stdout
+        assert "Test-ERBoardSpaceTrigger" in res.stdout
+
+    # Completion self-listing suggests powershell with pure-ASCII description
+    for action in ("install", "show"):
+        shell_completions = resolve_cli_completions(["erboard", "completion", action, ""], 3, "")
+        shell_map = dict(shell_completions)
+        assert "powershell" in shell_map
+        assert shell_map["powershell"].isascii()
+
+    # Check SUBCOMMAND_SPECS completion description is pure ASCII and mentions powershell
+    sub_map = dict(SUBCOMMAND_SPECS)
+    assert "powershell" in sub_map["completion"]
+    assert sub_map["completion"].isascii()
+
+    # Install via CLI in sandboxed home
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    explicit_profile = tmp_path / "pwsh_profile.ps1"
+    monkeypatch.setenv("ERB_PWSH_PROFILE", str(explicit_profile))
+
+    res_install = runner.invoke(app, ["completion", "install", "powershell"])
+    assert res_install.exit_code == 0
+    assert (tmp_path / ".erboard" / "completions" / "erboard.ps1").is_file()
+    assert explicit_profile.is_file()
+    assert "# ERBOARD CLI Autocomplete" in explicit_profile.read_text(encoding="utf-8")
+
+    res_uninstall = runner.invoke(app, ["completion", "uninstall"])
+    assert res_uninstall.exit_code == 0
+    assert not (tmp_path / ".erboard" / "completions").exists()
+    assert "# ERBOARD CLI Autocomplete" not in explicit_profile.read_text(encoding="utf-8")

@@ -9,6 +9,7 @@ from pathlib import Path
 from erboard.completion import (
     generate_bash_completion,
     generate_fish_completion,
+    generate_powershell_completion,
     generate_zsh_completion,
     install_completion,
     load_openrouter_zdr_models,
@@ -186,6 +187,29 @@ def test_completion_generation_and_shell_syntax() -> None:
             capture_output=True,
         )
         assert proc_fish.returncode == 0, f"Fish script syntax error: {proc_fish.stderr}"
+
+    # 4. PowerShell completion syntax
+    ps_code = generate_powershell_completion()
+    assert ps_code.isascii()
+    assert "Register-ArgumentCompleter -Native" in ps_code
+    if shutil.which("pwsh"):
+        parse_cmd = (
+            "$code = [Console]::In.ReadToEnd(); "
+            "$tokens = $null; $errors = $null; "
+            "[System.Management.Automation.Language.Parser]::ParseInput("
+            "$code, [ref]$tokens, [ref]$errors) | Out-Null; "
+            "if ($errors.Count -gt 0) { "
+            "  $errors | ForEach-Object { Write-Error $_.ToString() }; "
+            "  exit 1 "
+            "}"
+        )
+        proc_pwsh = subprocess.run(
+            ["pwsh", "-NoProfile", "-Command", parse_cmd],
+            input=ps_code,
+            text=True,
+            capture_output=True,
+        )
+        assert proc_pwsh.returncode == 0, f"PowerShell script syntax error: {proc_pwsh.stderr}"
 
 
 def test_completion_install_and_uninstall_lifecycle(tmp_path: Path) -> None:

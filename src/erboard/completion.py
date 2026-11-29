@@ -12,6 +12,36 @@ from typing import Any
 # Relevance-Ordered Subcommands & Options Specifications
 # ---------------------------------------------------------------------------
 
+SUPPORTED_SHELLS: tuple[str, ...] = ("bash", "zsh", "fish", "powershell")
+
+
+def normalize_shell_name(shell: str | None) -> str | None:
+    """Normalize shell name and map aliases (e.g. pwsh -> powershell)."""
+    if shell is None:
+        return None
+    cleaned = shell.strip().lower()
+    if not cleaned:
+        return None
+    cleaned_no_ext = cleaned.removesuffix(".exe")
+    if cleaned_no_ext in ("pwsh", "powershell"):
+        return "powershell"
+    return cleaned_no_ext
+
+
+def detect_shell() -> str:
+    """Detect the active terminal shell (bash, zsh, fish, or powershell)."""
+    env_shell = os.environ.get("SHELL", "").strip()
+    if env_shell:
+        shell_name = normalize_shell_name(Path(env_shell).name)
+        if shell_name in SUPPORTED_SHELLS:
+            return shell_name
+    if sys.platform == "win32":
+        return "powershell"
+    if not env_shell and os.environ.get("PSModulePath"):
+        return "powershell"
+    return "bash"
+
+
 SUBCOMMAND_SPECS: list[tuple[str, str]] = [
     ("review", "Execute an AI engineering review on the target directory"),
     ("dashboard", "Open or serve the local HTML report dashboard"),
@@ -22,7 +52,7 @@ SUBCOMMAND_SPECS: list[tuple[str, str]] = [
     ("logs", "Browse, copy, and follow ERBoard diagnostic logs"),
     ("analyze", "Perform static repository analysis and output intelligence as JSON"),
     ("evidence", "Extract and display structured repository evidence items as JSON"),
-    ("completion", "Install or display shell autocomplete scripts (bash, zsh, fish)"),
+    ("completion", "Install or display shell autocomplete scripts (bash, zsh, fish, powershell)"),
     ("version", "Display the installed ERBoard version"),
     ("hello", "Verify CLI availability and configuration"),
 ]
@@ -1487,6 +1517,7 @@ def resolve_cli_completions(
                 ("bash", "Bash completion script"),
                 ("zsh", "Zsh completion script"),
                 ("fish", "Fish completion script"),
+                ("powershell", "PowerShell 5.1 and PowerShell 7+ (pwsh) completion script"),
             ]
             return [(v, d) for v, d in shells if v.startswith(inc)]
         return []
@@ -1537,7 +1568,7 @@ def run_cli_completion(args: list[str]) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Shell Script Generators (Zsh, Bash, Fish)
+# Shell Script Generators (Zsh, Bash, Fish, PowerShell)
 # ---------------------------------------------------------------------------
 
 
@@ -1823,48 +1854,344 @@ bind ' ' _erboard_magic_space
 """
 
 
+def generate_powershell_completion() -> str:
+    """Generate pure-ASCII PowerShell 5.1+ and 7+ completion script (Tab and Space)."""
+    return r"""# ==============================================================================
+#  ERBOARD PowerShell Autocompletion Script (PowerShell 5.1 & PowerShell 7+)
+#  Order: Strict relevance ordering preserved via CompletionResult emission
+#  Trigger: <Tab> / Ctrl+Space (Native completer) and <Space> (MenuComplete)
+# ==============================================================================
+
+function Test-ERBoardSpaceTrigger {
+    param([string]$Line)
+    if ([string]::IsNullOrEmpty($Line)) { return $false }
+    if ($Line -notmatch ' $' -or $Line -match '\s{2,}$') { return $false }
+    $prefix = '^\s*(?:&\s*)?erboard(?:\.exe|\.cmd)?'
+    if ($Line -notmatch ($prefix + '\s+')) { return $false }
+
+    if ($Line -match ($prefix + '\s$')) { return $true }
+    $subcmds = 'review|analyze|evidence|dashboard|reports|logs|setup|configure|models|completion'
+    if ($Line -match ($prefix + '\s+(?:' + $subcmds + ')\s$')) { return $true }
+    if ($Line -match ($prefix + '\s+completion\s+(?:install|show)\s$')) { return $true }
+    $targetCmds = 'review|analyze|evidence|dashboard|reports|logs'
+    if ($Line -match ($prefix + '\s+(?:' + $targetCmds + ')\s+(?!-)\S+\s$')) { return $true }
+    $flags = (
+        '--profile|--skip|--fail-on|--format|--output-format|--provider|-p|' +
+        '--model|-m|--vertex-location|--level|--agent|--gemini|--vertex-ai|' +
+        '--vertex|--openrouter|--ollama|--zdr'
+    )
+    if ($Line -match ('(?:^|\s)(?:' + $flags + ')\s$')) { return $true }
+
+    return $false
+}
+
+$__erboardCompleter = {
+    param($wordToComplete, $commandAst, $cursorPosition)
+
+    $words = [System.Collections.Generic.List[string]]::new()
+    if ($null -ne $commandAst -and $null -ne $commandAst.CommandElements) {
+        foreach ($elem in $commandAst.CommandElements) {
+            if ($elem.Extent.StartOffset -lt $cursorPosition) {
+                $text = $elem.Extent.Text
+                if ($text.Length -ge 2) {
+                    $sq = $text.StartsWith("'") -and $text.EndsWith("'")
+                    $dq = $text.StartsWith('"') -and $text.EndsWith('"')
+                    if ($sq -or $dq) {
+                        $text = $text.Substring(1, $text.Length - 2)
+                    }
+                }
+                $words.Add($text)
+            }
+        }
+    }
+
+    if ($words.Count -eq 0) {
+        $words.Add('erboard')
+    } else {
+        $words[0] = 'erboard'
+    }
+
+    $cword = 0
+    if ([string]::IsNullOrEmpty($wordToComplete)) {
+        $words.Add('')
+        $cword = $words.Count - 1
+    } else {
+        $cword = $words.Count - 1
+        if ($null -ne $commandAst -and $null -ne $commandAst.CommandElements) {
+            $idx = 0
+            foreach ($elem in $commandAst.CommandElements) {
+                if ($elem.Extent.StartOffset -lt $cursorPosition) {
+                    if ($elem.Extent.EndOffset -ge $cursorPosition) {
+                        $cword = $idx
+                        break
+                    }
+                    $idx++
+                }
+            }
+        }
+        if ($cword -lt $words.Count) {
+            $words[$cword] = $wordToComplete
+        }
+    }
+
+    $cmdToRun = 'erboard'
+    if ($null -ne $commandAst) {
+        try {
+            $astCmd = $commandAst.GetCommandName()
+            if (-not [string]::IsNullOrWhiteSpace($astCmd)) {
+                $cmdToRun = $astCmd
+            }
+        } catch {
+            $cmdToRun = 'erboard'
+        }
+    }
+
+    $invokeArgs = @('_complete', '--cword', "$cword", '--') + $words.ToArray()
+    $rawLines = @()
+    try {
+        $rawLines = @( & $cmdToRun @invokeArgs 2>$null )
+    } catch {
+        return
+    }
+
+    foreach ($line in $rawLines) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        $parts = $line -split "`t", 2
+        $value = $parts[0]
+        if ([string]::IsNullOrEmpty($value)) { continue }
+        $desc = if ($parts.Count -gt 1) { $parts[1] } else { '' }
+        $completionText = if ($value -match '\s') { "'$value'" } else { $value }
+        $listItemText = $value
+        $toolTip = if ([string]::IsNullOrWhiteSpace($desc)) { $value } else { $desc }
+        [System.Management.Automation.CompletionResult]::new(
+            $completionText,
+            $listItemText,
+            [System.Management.Automation.CompletionResultType]::ParameterValue,
+            $toolTip
+        )
+    }
+}
+
+$__erboardCmds = @('erboard', 'erboard.exe', 'erboard.cmd')
+Register-ArgumentCompleter -Native -CommandName $__erboardCmds -ScriptBlock $__erboardCompleter
+
+if (Get-Module -Name PSReadLine -ErrorAction SilentlyContinue) {
+    try {
+        Set-PSReadLineKeyHandler `
+            -Chord Spacebar `
+            -BriefDescription 'ERBoardMagicSpace' `
+            -LongDescription 'Show ERBoard interactive completion menu on Space' `
+            -ScriptBlock {
+            param($key, $arg)
+            $null = $key
+            $null = $arg
+            [Microsoft.PowerShell.PSConsoleReadLine]::Insert(' ')
+            $line = $null
+            $cursor = $null
+            [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
+            $atEnd = ($null -ne $line) -and ($cursor -eq $line.Length)
+            if ($atEnd -and (Test-ERBoardSpaceTrigger $line)) {
+                [Microsoft.PowerShell.PSConsoleReadLine]::MenuComplete()
+            }
+        }
+    } catch {
+        # Ignore in non-interactive or restricted hosts
+    }
+}
+"""
+
+
+def generate_completion_script(shell: str) -> str:
+    """Generate completion script for the given shell (bash, zsh, fish, or powershell)."""
+    norm = normalize_shell_name(shell)
+    if norm == "zsh":
+        return generate_zsh_completion()
+    if norm == "fish":
+        return generate_fish_completion()
+    if norm == "powershell":
+        return generate_powershell_completion()
+    if norm == "bash":
+        return generate_bash_completion()
+    raise ValueError(
+        f"Unsupported shell: {shell!r}. Expected one of: {', '.join(SUPPORTED_SHELLS)}."
+    )
+
+
 # ---------------------------------------------------------------------------
 # Installation and Uninstallation Logic
 # ---------------------------------------------------------------------------
 
 AUTOCOMPLETE_HEADER = "# ERBOARD CLI Autocomplete"
 
+_POWERSHELL_PROFILE_HOOK = "\n".join(
+    [
+        AUTOCOMPLETE_HEADER,
+        "$_erboardComp = Join-Path "
+        "(if ($env:ERB_HOME) { Join-Path $env:ERB_HOME '.erboard' } "
+        "else { Join-Path $HOME '.erboard' }) "
+        "'completions\\erboard.ps1'",
+        "if (Test-Path -LiteralPath $_erboardComp) { . $_erboardComp }",
+        "Remove-Variable -Name _erboardComp -ErrorAction SilentlyContinue",
+    ]
+)
+
 
 def _get_home_dir(home: Path | None = None) -> Path:
     if home is not None:
         return home
-    env_home = os.environ.get("HOME")
+    env_home = os.environ.get("HOME") or os.environ.get("USERPROFILE")
     if env_home:
         return Path(env_home)
     return Path.home()
 
 
+def _get_completions_dir_for_install(home: Path | None = None) -> Path:
+    if home is not None:
+        return home / ".erboard" / "completions"
+    erb_home = os.environ.get("ERB_HOME", "").strip()
+    if erb_home:
+        return Path(erb_home) / ".erboard" / "completions"
+    return _get_home_dir(home) / ".erboard" / "completions"
+
+
+def get_powershell_profile_paths(
+    home_dir: Path,
+    *,
+    explicit_profile: Path | None = None,
+) -> list[Path]:
+    """Resolve PowerShell 7+ and Windows PowerShell 5.1 profile paths under home_dir."""
+    candidates: list[Path] = []
+
+    if explicit_profile is not None:
+        candidates.append(explicit_profile)
+    else:
+        env_profile = os.environ.get("ERB_PWSH_PROFILE", "").strip()
+        if env_profile:
+            candidates.append(Path(env_profile))
+
+    docs_dir = home_dir / "Documents"
+    has_windows_docs_layout = (
+        sys.platform == "win32"
+        or docs_dir.exists()
+        or (docs_dir / "PowerShell").exists()
+        or (docs_dir / "WindowsPowerShell").exists()
+    )
+    if has_windows_docs_layout:
+        candidates.append(docs_dir / "PowerShell" / "Microsoft.PowerShell_profile.ps1")
+        candidates.append(docs_dir / "WindowsPowerShell" / "Microsoft.PowerShell_profile.ps1")
+
+    try:
+        is_real_home = home_dir.resolve() == Path.home().resolve()
+    except OSError:
+        is_real_home = False
+
+    if is_real_home and sys.platform == "win32":
+        for env_key in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+            onedrive_root = os.environ.get(env_key, "").strip()
+            if not onedrive_root:
+                continue
+            od_docs = Path(onedrive_root) / "Documents"
+            for ps_folder in ("PowerShell", "WindowsPowerShell"):
+                if (od_docs / ps_folder).exists():
+                    candidates.append(od_docs / ps_folder / "Microsoft.PowerShell_profile.ps1")
+
+    if sys.platform != "win32":
+        candidates.append(home_dir / ".config" / "powershell" / "Microsoft.PowerShell_profile.ps1")
+
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for p in candidates:
+        key = os.path.normcase(str(p))
+        if key not in seen:
+            seen.add(key)
+            unique.append(p)
+    return unique
+
+
+def _strip_powershell_autocomplete_lines(lines: list[str]) -> tuple[list[str], bool]:
+    """Strip any ERBOARD CLI Autocomplete block or erboard.ps1 hook lines from a PS profile."""
+    cleaned: list[str] = []
+    in_erb_block = False
+    removed_any = False
+
+    for line in lines:
+        if AUTOCOMPLETE_HEADER in line:
+            in_erb_block = True
+            removed_any = True
+            continue
+        if in_erb_block:
+            if (
+                "$_erboardComp" in line
+                or "Remove-Variable -Name _erboardComp" in line
+                or "erboard.ps1" in line
+            ):
+                removed_any = True
+                continue
+            in_erb_block = False
+        if (
+            ".erboard/completions/erboard.ps1" in line
+            or ".erboard\\completions\\erboard.ps1" in line
+        ):
+            removed_any = True
+            continue
+        cleaned.append(line)
+
+    return cleaned, removed_any
+
+
+def _upsert_powershell_profile(profile_path: Path) -> None:
+    profile_path.parent.mkdir(parents=True, exist_ok=True)
+    content = profile_path.read_text(encoding="utf-8") if profile_path.is_file() else ""
+    lines, _ = _strip_powershell_autocomplete_lines(content.splitlines())
+    prefix = "\n".join(lines).rstrip()
+    if prefix:
+        new_content = f"{prefix}\n\n{_POWERSHELL_PROFILE_HOOK}\n"
+    else:
+        new_content = f"{_POWERSHELL_PROFILE_HOOK}\n"
+    profile_path.write_text(new_content, encoding="utf-8")
+
+
 def install_completion(
     shell: str | None = None,
     home: Path | None = None,
+    *,
+    explicit_profile: Path | None = None,
 ) -> list[Path]:
-    """Install shell autocomplete script to ~/.erboard/completions/ and update shell rc files."""
+    """Install shell autocomplete script to ~/.erboard/completions/ and update shell rc/profile."""
     home_dir = _get_home_dir(home)
-    completions_dir = home_dir / ".erboard" / "completions"
+    completions_dir = _get_completions_dir_for_install(home)
     completions_dir.mkdir(parents=True, exist_ok=True)
 
     installed_files: list[Path] = []
     target_shells: set[str] = set()
 
     if shell:
-        target_shells.add(shell.lower())
+        norm = normalize_shell_name(shell)
+        if norm not in SUPPORTED_SHELLS:
+            raise ValueError(
+                f"Unsupported shell: {shell!r}. Expected one of: {', '.join(SUPPORTED_SHELLS)}."
+            )
+        target_shells.add(norm)
     else:
-        # Detect login shell
-        login_shell = Path(os.environ.get("SHELL", "bash")).name.lower()
-        if login_shell in ("bash", "zsh", "fish"):
-            target_shells.add(login_shell)
-        # Also check existing rc files
+        # Detect active shell
+        detected = detect_shell()
+        if detected in SUPPORTED_SHELLS:
+            target_shells.add(detected)
+        # Also check existing rc / profile directories
         if (home_dir / ".bashrc").exists():
             target_shells.add("bash")
         if (home_dir / ".zshrc").exists():
             target_shells.add("zsh")
         if (home_dir / ".config" / "fish").exists():
             target_shells.add("fish")
+        if (
+            (home_dir / "Documents" / "PowerShell").exists()
+            or (home_dir / "Documents" / "WindowsPowerShell").exists()
+            or (home_dir / ".config" / "powershell").exists()
+            or explicit_profile is not None
+            or bool(os.environ.get("ERB_PWSH_PROFILE", "").strip())
+        ):
+            target_shells.add("powershell")
         if not target_shells:
             target_shells.update(["bash", "zsh"])
 
@@ -1923,16 +2250,32 @@ def install_completion(
         fish_user_file.write_text(fish_content, encoding="utf-8")
         installed_files.append(fish_user_file)
 
+    # 4. PowerShell (5.1 & 7+)
+    if "powershell" in target_shells:
+        ps_script = completions_dir / "erboard.ps1"
+        ps_script.write_text(generate_powershell_completion(), encoding="utf-8")
+        installed_files.append(ps_script)
+
+        for profile_path in get_powershell_profile_paths(
+            home_dir, explicit_profile=explicit_profile
+        ):
+            _upsert_powershell_profile(profile_path)
+            installed_files.append(profile_path)
+
     return installed_files
 
 
-def uninstall_completion(home: Path | None = None) -> list[Path]:
-    """Uninstall shell autocomplete scripts and remove configuration hooks from rc files."""
+def uninstall_completion(
+    home: Path | None = None,
+    *,
+    explicit_profile: Path | None = None,
+) -> list[Path]:
+    """Uninstall shell autocomplete scripts and remove configuration hooks from rc/profile."""
     home_dir = _get_home_dir(home)
     removed_paths: list[Path] = []
 
     # 1. Remove completions directory
-    c_dir = home_dir / ".erboard" / "completions"
+    c_dir = _get_completions_dir_for_install(home)
     if c_dir.exists():
         shutil.rmtree(c_dir, ignore_errors=True)
         removed_paths.append(c_dir)
@@ -1973,6 +2316,20 @@ def uninstall_completion(home: Path | None = None) -> list[Path]:
                 cleaned_content = "\n".join(new_lines).rstrip() + "\n"
                 rc_path.write_text(cleaned_content, encoding="utf-8")
                 removed_paths.append(rc_path)
+            except OSError:
+                pass
+
+    # 4. Clean PowerShell profiles (PS 7+, PS 5.1, and ERB_PWSH_PROFILE)
+    for profile_path in get_powershell_profile_paths(home_dir, explicit_profile=explicit_profile):
+        if profile_path.is_file():
+            try:
+                raw_text = profile_path.read_text(encoding="utf-8")
+                cleaned_lines, changed = _strip_powershell_autocomplete_lines(raw_text.splitlines())
+                if changed:
+                    stripped = "\n".join(cleaned_lines).rstrip()
+                    cleaned_content = f"{stripped}\n" if stripped else ""
+                    profile_path.write_text(cleaned_content, encoding="utf-8")
+                    removed_paths.append(profile_path)
             except OSError:
                 pass
 

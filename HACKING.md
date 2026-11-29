@@ -50,7 +50,8 @@ uv run playwright install --with-deps chromium
 
 ### Windows
 
-- **PowerShell**: PowerShell 5.1+ or PowerShell 7+ (`pwsh`) is required for `install.ps1` and `uninstall.ps1`.
+- **PowerShell**: PowerShell 5.1+ or PowerShell 7+ (`pwsh`) is required for `install.ps1`, `uninstall.ps1`, and native PowerShell `<Tab>` / `<Space>` completions.
+- **PowerShell Completion Testing**: `tests/test_completion.py` and `tests/e2e/test_install_ps1.py` validate PowerShell completion script generation, AST syntax, `Test-ERBoardSpaceTrigger` behavior (when `pwsh` is available), and sandboxed profile installation/cleanup.
 - **PSScriptAnalyzer (Optional)**: If installed, `tests/e2e/test_install_ps1.py` runs static analysis on PowerShell installer scripts.
 
 ### Local Inference (Optional)
@@ -160,8 +161,8 @@ ERBoard's ecosystem—including `--profile auto` archetype mapping (`agent_confi
 
 ### Installer & Shell Autocomplete Scripts
 
-- Changes to `install.sh`, `uninstall.sh`, or `src/erboard/completion.py` (`bash`, `zsh`, `fish`) must pass `tests/e2e/test_install_and_completion.py`.
-- Changes to `install.ps1` or `uninstall.ps1` must pass `tests/e2e/test_install_ps1.py`.
+- Changes to `install.sh`, `uninstall.sh`, or `src/erboard/completion.py` (`bash`, `zsh`, `fish`, `powershell`) must pass `tests/e2e/test_install_and_completion.py` and `tests/test_completion.py`.
+- Changes to `install.ps1`, `uninstall.ps1`, or PowerShell completion must pass `tests/e2e/test_install_ps1.py`.
 
 
 ## Project Structure
@@ -177,7 +178,7 @@ erboard/
 │   │   ├── code_quality/
 │   │   └── ...
 │   ├── cli.py                # Typer CLI entrypoint and commands
-│   ├── completion.py         # Zero-latency terminal autocomplete (bash, zsh, fish)
+│   ├── completion.py         # Zero-latency terminal autocomplete (bash, zsh, fish, powershell)
 │   ├── context/              # Context assembly for agent execution
 │   ├── core/                 # Findings, priorities, severities, agent contracts
 │   ├── evidence/             # Evidence selector and models

@@ -121,6 +121,8 @@ jobs:
         run: |
           erboard --help
           erboard review --help
+          erboard completion show powershell | Out-Null
+          erboard _complete --cword 1 '--' erboard ''
 
       - name: Run Windows native uninstaller with -Purge
         shell: pwsh

@@ -41,7 +41,7 @@ evals/results/
 # Temporary files
 tmp/
 .cache/
-context.md
+context*.md
 saveToMd.py
 
 # Local test runner configs & logs

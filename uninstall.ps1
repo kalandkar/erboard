@@ -169,11 +169,31 @@ try {
     $erbHome = if ($env:ERB_HOME) { Join-Path $env:ERB_HOME ".erboard" } else { Join-Path $userProfile ".erboard" }
 
     # 1. Shell autocomplete cleanup
-    if ($null -ne (Get-Command erboard -ErrorAction SilentlyContinue)) {
-        try {
-            & erboard completion uninstall 2>$null | Out-Null
-        } catch {
-            Write-Verbose "Completion uninstall ignored error: $($_.Exception.Message)"
+    $prevPwshProfileEnv = $env:ERB_PWSH_PROFILE
+    $hostProfile = $null
+    if (Get-Variable -Name 'PROFILE' -ErrorAction SilentlyContinue) {
+        if ($null -ne $PROFILE -and $null -ne $PROFILE.PSObject.Properties['CurrentUserCurrentHost']) {
+            $hostProfile = [string]$PROFILE.CurrentUserCurrentHost
+        } elseif ($PROFILE -is [string]) {
+            $hostProfile = $PROFILE
+        }
+    }
+    try {
+        if (-not [string]::IsNullOrWhiteSpace($hostProfile) -and [string]::IsNullOrWhiteSpace($prevPwshProfileEnv)) {
+            $env:ERB_PWSH_PROFILE = $hostProfile
+        }
+        if ($null -ne (Get-Command erboard -ErrorAction SilentlyContinue)) {
+            try {
+                & erboard completion uninstall 2>$null | Out-Null
+            } catch {
+                Write-Verbose "Completion uninstall ignored error: $($_.Exception.Message)"
+            }
+        }
+    } finally {
+        if ($null -eq $prevPwshProfileEnv) {
+            Remove-Item Env:ERB_PWSH_PROFILE -ErrorAction SilentlyContinue
+        } else {
+            $env:ERB_PWSH_PROFILE = $prevPwshProfileEnv
         }
     }
 
@@ -182,39 +202,88 @@ try {
         Remove-Item -LiteralPath $completionsDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    # Clean Git-Bash .bashrc safely with backup copy
-    $bashrc = Join-Path $userProfile ".bashrc"
-    if (Test-Path -LiteralPath $bashrc) {
-        $bashrcBak = Join-Path $userProfile ".bashrc.bak"
+    function Remove-ERBoardProfileHook {
+        param(
+            [string]$FilePath,
+            [string]$Mode
+        )
+        if ([string]::IsNullOrWhiteSpace($FilePath) -or (-not (Test-Path -LiteralPath $FilePath))) {
+            return
+        }
+        $bakPath = "$FilePath.bak"
         try {
-            Copy-Item -LiteralPath $bashrc -Destination $bashrcBak -Force -ErrorAction Stop
-            $lines = Get-Content -LiteralPath $bashrc -ErrorAction Stop
+            Copy-Item -LiteralPath $FilePath -Destination $bakPath -Force -ErrorAction Stop
+            $lines = Get-Content -LiteralPath $FilePath -ErrorAction Stop
             $newLines = [System.Collections.Generic.List[string]]::new()
             $skip = $false
+            $modified = $false
             foreach ($line in $lines) {
                 if ($line -match '#\s*ERBOARD\s+CLI\s+Autocomplete') {
                     $skip = $true
+                    $modified = $true
                     continue
                 }
                 if ($skip) {
-                    if ($line -match '\.erboard/completions/erboard\.' -or $line -match '^\s*source\s+') {
-                        $skip = $false
-                        continue
+                    if ($Mode -eq 'powershell') {
+                        if ($line -match '\$_erboardComp' -or $line -match 'Remove-Variable\s+-Name\s+_erboardComp' -or $line -match 'erboard\.ps1') {
+                            $modified = $true
+                            continue
+                        }
+                    } else {
+                        if ($line -match '\.erboard/completions/erboard\.' -or $line -match '^\s*source\s+') {
+                            $skip = $false
+                            $modified = $true
+                            continue
+                        }
                     }
                     $skip = $false
                 }
-                if ($line -match '\.erboard/completions/erboard\.') {
-                    continue
+                if ($Mode -eq 'powershell') {
+                    if ($line -match '\.erboard[/\\]completions[/\\]erboard\.ps1') {
+                        $modified = $true
+                        continue
+                    }
+                } else {
+                    if ($line -match '\.erboard/completions/erboard\.') {
+                        $modified = $true
+                        continue
+                    }
                 }
                 $newLines.Add($line)
             }
-            [System.IO.File]::WriteAllLines($bashrc, $newLines)
-            Remove-Item -LiteralPath $bashrcBak -Force -ErrorAction SilentlyContinue
-        } catch {
-            if (Test-Path -LiteralPath $bashrcBak) {
-                Copy-Item -LiteralPath $bashrcBak -Destination $bashrc -Force -ErrorAction SilentlyContinue
-                Remove-Item -LiteralPath $bashrcBak -Force -ErrorAction SilentlyContinue
+            if ($modified) {
+                [System.IO.File]::WriteAllLines($FilePath, $newLines)
             }
+            Remove-Item -LiteralPath $bakPath -Force -ErrorAction SilentlyContinue
+        } catch {
+            if (Test-Path -LiteralPath $bakPath) {
+                Copy-Item -LiteralPath $bakPath -Destination $FilePath -Force -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath $bakPath -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
+    # Clean Git-Bash .bashrc safely with backup copy
+    $bashrc = Join-Path $userProfile ".bashrc"
+    Remove-ERBoardProfileHook -FilePath $bashrc -Mode 'bash'
+
+    # Defensive cleanup of PowerShell profiles (host $PROFILE, PS 7+, PS 5.1)
+    $psDocsDir = Join-Path $userProfile "Documents"
+    $psProfiles = [System.Collections.Generic.List[string]]::new()
+    if (-not [string]::IsNullOrWhiteSpace($env:ERB_PWSH_PROFILE)) {
+        $psProfiles.Add($env:ERB_PWSH_PROFILE)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($hostProfile)) {
+        $psProfiles.Add($hostProfile)
+    }
+    $psProfiles.Add((Join-Path (Join-Path $psDocsDir "PowerShell") "Microsoft.PowerShell_profile.ps1"))
+    $psProfiles.Add((Join-Path (Join-Path $psDocsDir "WindowsPowerShell") "Microsoft.PowerShell_profile.ps1"))
+
+    $seenPsProfiles = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($psProfilePath in $psProfiles) {
+        if ([string]::IsNullOrWhiteSpace($psProfilePath)) { continue }
+        if ($seenPsProfiles.Add($psProfilePath)) {
+            Remove-ERBoardProfileHook -FilePath $psProfilePath -Mode 'powershell'
         }
     }
 

@@ -9,19 +9,19 @@
   Install in editable mode from a local cloned repository (uv tool install --editable).
 
 .PARAMETER InstallUv
-  Automatically install astral-sh/uv if missing, without interactive prompting.
+  Automatically install astral-sh/uv if missing, without interactive prompting (or set ERB_INSTALL_UV=1).
 
 .PARAMETER NoSetup
-  Skip the interactive 'erboard setup' credentials prompt.
+  Skip the interactive 'erboard setup' credentials prompt (or set ERB_NO_SETUP=1).
 
 .PARAMETER NoCompletion
-  Skip shell autocompletion configuration.
+  Skip shell autocompletion configuration (or set ERB_NO_COMPLETION=1).
 
 .PARAMETER Help
   Show usage instructions and exit.
 
 .EXAMPLE
-  irm https://raw.githubusercontent.com/kalandkar/erboard/main/install.ps1 | iex
+  powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/kalandkar/erboard/main/install.ps1 | iex"
 
 .EXAMPLE
   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/kalandkar/erboard/main/install.ps1))) -NoSetup
@@ -59,7 +59,32 @@ function Exit-Script {
     }
 }
 
-# Configuration
+function Test-TruthyEnvVar {
+    param([string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) {
+        return $false
+    }
+    return ($Value.Trim() -match '^(1|true|yes|on)$')
+}
+
+function Get-PersistentExecutionPolicy {
+    # Inspect persistent scopes only (skip transient Process scope set by -ExecutionPolicy ByPass)
+    $scopes = @('MachinePolicy', 'UserPolicy', 'CurrentUser', 'LocalMachine')
+    foreach ($scope in $scopes) {
+        try {
+            $policy = [string](Get-ExecutionPolicy -Scope $scope)
+            if (-not [string]::IsNullOrWhiteSpace($policy) -and $policy -ne 'Undefined') {
+                return $policy
+            }
+        } catch {
+            continue
+        }
+    }
+    # Default on Windows client when all persistent scopes are Undefined
+    return 'Restricted'
+}
+
+# Configuration & optional env overrides (allows customizing one-line installs without scriptblock syntax)
 $script:RepoOwner = "kalandkar"
 $script:PackageName = "erboard"
 $script:InstallSourceOverride = if (-not [string]::IsNullOrWhiteSpace($env:ERB_INSTALL_SOURCE)) {
@@ -69,6 +94,10 @@ $script:InstallSourceOverride = if (-not [string]::IsNullOrWhiteSpace($env:ERB_I
 } else {
     $null
 }
+
+$effectiveInstallUv = [bool]$InstallUv -or (Test-TruthyEnvVar $env:ERB_INSTALL_UV)
+$effectiveNoSetup = [bool]$NoSetup -or (Test-TruthyEnvVar $env:ERB_NO_SETUP)
+$effectiveNoCompletion = [bool]$NoCompletion -or (Test-TruthyEnvVar $env:ERB_NO_COMPLETION)
 
 # Terminal ANSI color detection (ASCII-only fallback)
 $script:SupportsAnsi = $false
@@ -116,14 +145,14 @@ function Show-InstallHelp {
     Write-Host ""
     Write-Host "Install ERBoard (Engineering Review Board) globally as a standalone CLI tool on Windows."
     Write-Host ""
-    Write-Host "One-liner with switches:"
-    Write-Host "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/$script:RepoOwner/erboard/main/install.ps1))) -NoSetup"
+    Write-Host "One-liner:"
+    Write-Host "  powershell -ExecutionPolicy ByPass -c `"irm https://raw.githubusercontent.com/$script:RepoOwner/erboard/main/install.ps1 | iex`""
     Write-Host ""
     Write-Host "Options:"
     Write-Host "  -Editable         Install in editable mode (uv tool install --editable; local clone only)"
-    Write-Host "  -InstallUv        Automatically install astral-sh/uv if missing, without prompting"
-    Write-Host "  -NoSetup          Skip interactive 'erboard setup' credential configuration prompt"
-    Write-Host "  -NoCompletion     Skip shell autocomplete configuration"
+    Write-Host "  -InstallUv        Automatically install astral-sh/uv if missing (or ERB_INSTALL_UV=1)"
+    Write-Host "  -NoSetup          Skip interactive 'erboard setup' credential prompt (or ERB_NO_SETUP=1)"
+    Write-Host "  -NoCompletion     Skip shell autocomplete configuration (or ERB_NO_COMPLETION=1)"
     Write-Host "  -Help             Show this help message and exit"
 }
 
@@ -199,8 +228,11 @@ try {
 
     if (-not [string]::IsNullOrEmpty($PSCommandPath)) {
         $scriptDirCandidate = Split-Path -Parent $PSCommandPath
-    } elseif ($null -ne $MyInvocation -and $null -ne $MyInvocation.MyCommand -and (-not [string]::IsNullOrEmpty($MyInvocation.MyCommand.Path))) {
-        $scriptDirCandidate = Split-Path -Parent $MyInvocation.MyCommand.Path
+    } elseif ($null -ne $MyInvocation -and $null -ne $MyInvocation.MyCommand) {
+        $cmdPathProp = $MyInvocation.MyCommand.PSObject.Properties['Path']
+        if ($null -ne $cmdPathProp -and (-not [string]::IsNullOrEmpty($cmdPathProp.Value))) {
+            $scriptDirCandidate = Split-Path -Parent $cmdPathProp.Value
+        }
     }
 
     if (-not [string]::IsNullOrEmpty($scriptDirCandidate)) {
@@ -279,7 +311,7 @@ try {
 
     if ($null -eq $installer) {
         $shouldInstallUv = $false
-        if ($InstallUv) {
+        if ($effectiveInstallUv) {
             $shouldInstallUv = $true
         } else {
             $isInteractive = $false
@@ -338,7 +370,7 @@ try {
             Write-ErrorMessage "No suitable installer found. ERBoard requires uv, pipx, or Python >= 3.13."
             Write-Host ""
             Write-InfoMessage "Recommended: Install uv (fast Python package and tool manager):"
-            Write-Host "  irm https://astral.sh/uv/install.ps1 | iex"
+            Write-Host "  powershell -ExecutionPolicy ByPass -c `"irm https://astral.sh/uv/install.ps1 | iex`""
             Write-Host ""
             Exit-Script 1
             return
@@ -464,8 +496,9 @@ try {
     if ($installer -eq "uv") {
         try {
             $uvBinOutput = & uv tool dir --bin 2>$null
-            if ($LASTEXITCODE -eq 0 -and (-not [string]::IsNullOrWhiteSpace($uvBinOutput))) {
-                $toolBinDir = ($uvBinOutput.Trim() -split "`r?`n")[0].Trim()
+            $uvBinText = (($uvBinOutput | ForEach-Object { "$_" }) -join "`n").Trim()
+            if ($LASTEXITCODE -eq 0 -and (-not [string]::IsNullOrWhiteSpace($uvBinText))) {
+                $toolBinDir = ($uvBinText -split "`r?`n")[0].Trim()
             }
         } catch {
             Write-Verbose "uv tool dir --bin failed: $($_.Exception.Message)"
@@ -534,12 +567,13 @@ try {
     $resolvedExe = $erboardCmd.Source
     try {
         $versionOutput = & erboard version 2>&1
+        $versionText = (($versionOutput | ForEach-Object { "$_" }) -join "`n").Trim()
         if ($LASTEXITCODE -eq 0) {
-            Write-OkMessage "$($versionOutput.Trim()) successfully installed and verified!"
+            Write-OkMessage "$versionText successfully installed and verified!"
         } else {
             Write-WarnMessage "Resolved executable at: $resolvedExe"
             Write-ErrorMessage "Verification command 'erboard version' failed with exit code $LASTEXITCODE."
-            if ($versionOutput) { Write-Host "$versionOutput" }
+            if (-not [string]::IsNullOrWhiteSpace($versionText)) { Write-Host $versionText }
             Exit-Script 1
             return
         }
@@ -567,12 +601,8 @@ try {
                 $toolPython = Join-Path $localAppData "erboard\venv\Scripts\python.exe"
             } elseif (Test-Path (Join-Path $localAppData "uv\tools\erboard\Scripts\python.exe")) {
                 $toolPython = Join-Path $localAppData "uv\tools\erboard\Scripts\python.exe"
-            } elseif (Test-Path (Join-Path $localAppData "uv\tools\engineering-review-board\Scripts\python.exe")) {
-                $toolPython = Join-Path $localAppData "uv\tools\engineering-review-board\Scripts\python.exe"
             } elseif (Test-Path (Join-Path $localAppData "pipx\venvs\erboard\Scripts\python.exe")) {
                 $toolPython = Join-Path $localAppData "pipx\venvs\erboard\Scripts\python.exe"
-            } elseif (Test-Path (Join-Path $localAppData "pipx\venvs\engineering-review-board\Scripts\python.exe")) {
-                $toolPython = Join-Path $localAppData "pipx\venvs\engineering-review-board\Scripts\python.exe"
             }
 
             if ($null -ne $toolPython) {
@@ -596,7 +626,7 @@ try {
     # 9. Interactive setup prompt if .erboard\.env is missing
     $envFile = Join-Path $erbHome ".env"
     if (-not (Test-Path -LiteralPath $envFile)) {
-        if (-not $NoSetup) {
+        if (-not $effectiveNoSetup) {
             $isInteractive = $false
             try {
                 $isInteractive = [Environment]::UserInteractive -and (-not [Console]::IsInputRedirected)
@@ -629,8 +659,52 @@ try {
         Write-Verbose "Model refresh notice: $($_.Exception.Message)"
     }
 
-    # 11. Completion notice & Git Bash hook
-    if (-not $NoCompletion) {
+    # 11. PowerShell & Git Bash autocompletion setup
+    if (-not $effectiveNoCompletion) {
+        $persistentPolicy = Get-PersistentExecutionPolicy
+        $allowsLocalScripts = $persistentPolicy -in @('RemoteSigned', 'Unrestricted', 'Bypass')
+
+        if ($allowsLocalScripts) {
+            $prevPwshProfileEnv = $env:ERB_PWSH_PROFILE
+            $pwshProfileInstalled = $false
+            try {
+                $hostProfile = $null
+                if (Get-Variable -Name 'PROFILE' -ErrorAction SilentlyContinue) {
+                    if ($null -ne $PROFILE -and $null -ne $PROFILE.PSObject.Properties['CurrentUserCurrentHost']) {
+                        $hostProfile = [string]$PROFILE.CurrentUserCurrentHost
+                    } elseif ($PROFILE -is [string]) {
+                        $hostProfile = $PROFILE
+                    }
+                }
+                if (-not [string]::IsNullOrWhiteSpace($hostProfile)) {
+                    $env:ERB_PWSH_PROFILE = $hostProfile
+                }
+                & erboard completion install powershell 2>$null | Out-Null
+                if ($LASTEXITCODE -eq 0) {
+                    $pwshProfileInstalled = $true
+                }
+            } catch {
+                Write-Verbose "PowerShell completion notice: $($_.Exception.Message)"
+            } finally {
+                if ($null -eq $prevPwshProfileEnv) {
+                    Remove-Item Env:ERB_PWSH_PROFILE -ErrorAction SilentlyContinue
+                } else {
+                    $env:ERB_PWSH_PROFILE = $prevPwshProfileEnv
+                }
+            }
+
+            if ($pwshProfileInstalled) {
+                Write-OkMessage "Installed interactive PowerShell Tab/Space autocomplete (restart PowerShell or run '. `$PROFILE' to activate)."
+            }
+        } else {
+            Write-WarnMessage "Skipped PowerShell autocomplete: Windows execution policy is currently '$persistentPolicy'."
+            Write-InfoMessage "ERBoard itself works without changing this. To enable <Tab>/<Space> autocomplete in PowerShell:"
+            Write-Host "  Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned"
+            Write-Host "  erboard completion install powershell"
+            Write-InfoMessage "Or load completions for the current session only (no policy change):"
+            Write-Host "  erboard completion show powershell | Out-String | Invoke-Expression"
+        }
+
         $bashrc = Join-Path $userProfile ".bashrc"
         if (Test-Path -LiteralPath $bashrc) {
             try {
@@ -640,7 +714,6 @@ try {
                 Write-Verbose "Git Bash completion notice: $($_.Exception.Message)"
             }
         }
-        Write-InfoMessage "PowerShell Tab completion is not yet supported."
     }
 
     # 12. Final message mirroring install.sh

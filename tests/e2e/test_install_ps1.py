@@ -184,3 +184,182 @@ def test_powershell_uninstall_lifecycle(tmp_path: Path) -> None:
     assert (
         "already uninstalled" in res_second.stdout or "uninstallation complete" in res_second.stdout
     )
+
+
+@pytest.mark.skipif(not pwsh_available, reason="PowerShell (pwsh) is not installed on PATH")
+@pytest.mark.e2e
+def test_powershell_completion_ast_and_space_trigger(tmp_path: Path) -> None:
+    """Verify completion show powershell parses with 0 AST errors and triggers accurately."""
+    from tests.support.cli import run_erb_cli
+
+    res_show = run_erb_cli(["completion", "show", "powershell"], base_dir=tmp_path)
+    assert res_show.returncode == 0, f"completion show powershell failed: {res_show.stderr}"
+    ps_script = res_show.stdout
+    assert ps_script.isascii()
+
+    script_file = tmp_path / "erboard.ps1"
+    script_file.write_text(ps_script, encoding="utf-8")
+
+    # 1. Verify 0 AST parse errors on exact stdout of `erboard completion show powershell`
+    parse_cmd = (
+        "$code = [Console]::In.ReadToEnd(); "
+        "$tokens = $null; $errors = $null; "
+        "[System.Management.Automation.Language.Parser]::ParseInput("
+        "$code, [ref]$tokens, [ref]$errors) | Out-Null; "
+        "if ($errors.Count -gt 0) { "
+        "  $errors | ForEach-Object { Write-Error $_.ToString() }; "
+        "  exit 1 "
+        "}"
+    )
+    proc_parse = subprocess.run(
+        ["pwsh", "-NoProfile", "-Command", parse_cmd],
+        input=ps_script,
+        text=True,
+        capture_output=True,
+    )
+    assert proc_parse.returncode == 0, f"PowerShell AST parse errors:\n{proc_parse.stderr}"
+
+    # 2. Dot-source erboard.ps1 under StrictMode and test Test-ERBoardSpaceTrigger positive/negative
+    trigger_cmd = (
+        "Set-StrictMode -Version Latest; "
+        "$ErrorActionPreference = 'Stop'; "
+        f". '{script_file}'; "
+        "$positives = @("
+        "  'erboard ', "
+        "  'erboard review ', "
+        "  'erboard review . --profile ', "
+        "  'erboard logs --level ', "
+        "  'erboard review . ', "
+        "  '& erboard.exe review --gemini '"
+        "); "
+        "$negatives = @("
+        "  'git status ', "
+        "  'erboard  ', "
+        "  'echo erboard ', "
+        "  'erboard', "
+        "  'erboard version '"
+        "); "
+        "foreach ($p in $positives) { "
+        "  if (-not (Test-ERBoardSpaceTrigger $p)) { "
+        '    Write-Error "Expected positive trigger for: [$p]"; exit 1 '
+        "  } "
+        "}; "
+        "foreach ($n in $negatives) { "
+        "  if (Test-ERBoardSpaceTrigger $n) { "
+        '    Write-Error "Expected negative trigger for: [$n]"; exit 1 '
+        "  } "
+        "}"
+    )
+    proc_trigger = subprocess.run(
+        ["pwsh", "-NoProfile", "-Command", trigger_cmd],
+        text=True,
+        capture_output=True,
+    )
+    assert proc_trigger.returncode == 0, (
+        "Test-ERBoardSpaceTrigger failed:\n"
+        f"Stdout: {proc_trigger.stdout}\nStderr: {proc_trigger.stderr}"
+    )
+
+
+@pytest.mark.skipif(not pwsh_available, reason="PowerShell (pwsh) is not installed on PATH")
+@pytest.mark.e2e
+def test_pwsh_forwards_double_dash_to_complete_verbatim(tmp_path: Path) -> None:
+    """Verify pwsh splatted array passes '--' and trailing flags like '--profile' verbatim."""
+    import sys
+
+    probe_script = tmp_path / "arg_probe.py"
+    probe_script.write_text(
+        "import sys; print('|'.join(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    pwsh_cmd = (
+        "$cword = 4; "
+        "$words = @('erboard', 'review', '.', '--profile', ''); "
+        "$invokeArgs = @('_complete', '--cword', \"$cword\", '--') + $words; "
+        f"& '{sys.executable}' '{probe_script}' @invokeArgs"
+    )
+    proc = subprocess.run(
+        ["pwsh", "-NoProfile", "-Command", pwsh_cmd],
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 0, f"pwsh probe failed: {proc.stderr}"
+    received = proc.stdout.strip().split("|")
+    assert received[:4] == ["_complete", "--cword", "4", "--"]
+    assert "erboard" in received and "--profile" in received
+
+
+@pytest.mark.skipif(not pwsh_available, reason="PowerShell (pwsh) is not installed on PATH")
+@pytest.mark.e2e
+def test_powershell_uninstall_cleans_ps_profiles_safely(tmp_path: Path) -> None:
+    """Verify uninstall.ps1 strips PowerShell autocomplete blocks without corrupting user lines."""
+    fake_home = tmp_path / "fake_user"
+    fake_home.mkdir()
+
+    ps7_profile = fake_home / "Documents" / "PowerShell" / "Microsoft.PowerShell_profile.ps1"
+    ps51_profile = (
+        fake_home / "Documents" / "WindowsPowerShell" / "Microsoft.PowerShell_profile.ps1"
+    )
+    explicit_profile = fake_home / "custom_profile.ps1"
+    ps7_profile.parent.mkdir(parents=True)
+    ps51_profile.parent.mkdir(parents=True)
+
+    hook_block = (
+        "# ERBOARD CLI Autocomplete\n"
+        "$_erboardComp = Join-Path (if ($env:ERB_HOME) { Join-Path $env:ERB_HOME '.erboard' } "
+        "else { Join-Path $HOME '.erboard' }) 'completions\\erboard.ps1'\n"
+        "if (Test-Path -LiteralPath $_erboardComp) { . $_erboardComp }\n"
+        "Remove-Variable -Name _erboardComp -ErrorAction SilentlyContinue\n"
+    )
+
+    ps7_profile.write_text(
+        f"# PS7 Header\nSet-Alias ll Get-ChildItem\n\n{hook_block}\nWrite-Host 'PS7 Ready'\n",
+        encoding="utf-8",
+    )
+    ps51_profile.write_text(
+        f"# PS51 Header\n\n{hook_block}",
+        encoding="utf-8",
+    )
+    explicit_profile.write_text(
+        f"# Explicit Host Profile\n{hook_block}# Tail Comment\n",
+        encoding="utf-8",
+    )
+
+    comp_dir = fake_home / ".erboard" / "completions"
+    comp_dir.mkdir(parents=True)
+    (comp_dir / "erboard.ps1").write_text("# dummy\n", encoding="utf-8")
+
+    env = os.environ.copy()
+    env["USERPROFILE"] = str(fake_home)
+    env["HOME"] = str(fake_home)
+    env["LOCALAPPDATA"] = str(fake_home / "AppData" / "Local")
+    env["ERB_PWSH_PROFILE"] = str(explicit_profile)
+    env["ERB_TEST_FORCE_WINDOWS"] = "1"
+
+    res = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(UNINSTALL_PS1), "-KeepData"],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, f"uninstall.ps1 failed:\n{res.stderr}"
+    assert not comp_dir.exists()
+
+    ps7_after = ps7_profile.read_text(encoding="utf-8")
+    assert "# PS7 Header" in ps7_after
+    assert "Set-Alias ll Get-ChildItem" in ps7_after
+    assert "Write-Host 'PS7 Ready'" in ps7_after
+    assert "# ERBOARD CLI Autocomplete" not in ps7_after
+    assert "erboard.ps1" not in ps7_after
+
+    ps51_after = ps51_profile.read_text(encoding="utf-8")
+    assert "# PS51 Header" in ps51_after
+    assert "# ERBOARD CLI Autocomplete" not in ps51_after
+    assert "_erboardComp" not in ps51_after
+
+    explicit_after = explicit_profile.read_text(encoding="utf-8")
+    assert "# Explicit Host Profile" in explicit_after
+    assert "# Tail Comment" in explicit_after
+    assert "# ERBOARD CLI Autocomplete" not in explicit_after
+    assert "erboard.ps1" not in explicit_after

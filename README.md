@@ -48,7 +48,7 @@ For more details, see [About ERBoard](https://erboard.pages.dev).
 
 ### Developer UX, Checkpoints & Reports
 - **Resumable Runs & Clean Cancellation:** Supports checkpoint recovery, live terminal progress, and clean `Ctrl+C` exits without partial JSON output.
-- **Autocomplete & Unified Reporting:** Includes `<Space>` / `<Tab>` shell completions (`bash`, `zsh`, `fish`), structured JSON output, and offline local HTML dashboards.
+- **Autocomplete & Unified Reporting:** Includes `<Space>` / `<Tab>` shell completions (`bash`, `zsh`, `fish`, `powershell`), structured JSON output, and offline local HTML dashboards.
 
 See the [ERBoard Documentation](https://erboard.pages.dev/docs/) for detailed guides on profiles, quality gates, providers, privacy controls, and dashboards.
 
