@@ -19,7 +19,7 @@ from erboard.core.findings import Finding, FindingCategory
 from erboard.core.validation import FindingValidationError
 from erboard.llm.models import LLMUsage
 from erboard.llm.provider import LLMProvider
-from erboard.logging import get_logger, log_context, log_event
+from erboard.logging import get_logger, log_context, log_event, log_review_summary
 from erboard.progress import (
     AgentCompleted,
     AgentFailed,
@@ -464,6 +464,21 @@ class AgentRunner:
                                 else agent_usage.model_copy()
                             )
 
+                        resumed_in_tokens = (
+                            agent_usage.input_tokens
+                            if agent_usage is not None and agent_usage.input_tokens is not None
+                            else 0
+                        )
+                        resumed_out_tokens = (
+                            agent_usage.output_tokens
+                            if agent_usage is not None and agent_usage.output_tokens is not None
+                            else 0
+                        )
+                        resumed_total_tokens = (
+                            agent_usage.total_tokens
+                            if agent_usage is not None and agent_usage.total_tokens is not None
+                            else (resumed_in_tokens + resumed_out_tokens)
+                        )
                         log_event(
                             _logger,
                             logging.INFO,
@@ -475,6 +490,9 @@ class AgentRunner:
                                 "total": total_agents,
                                 "duration_seconds": round(float(agent_duration), 3),
                                 "findings_count": len(restored_res.findings),
+                                "input_tokens": resumed_in_tokens,
+                                "output_tokens": resumed_out_tokens,
+                                "total_tokens": resumed_total_tokens,
                             },
                             provider=restored_provider or self.provider,
                             model=restored_model or self.model,
@@ -1239,6 +1257,26 @@ class AgentRunner:
                 save_checkpoint(active_checkpoint, base_dir=checkpoint_dir)
                 checkpoint_retained = True
             state.metadata["checkpoint_retained"] = checkpoint_retained
+
+            log_review_summary(
+                _logger,
+                findings_count=len(synthesis.findings),
+                duration_seconds=total_duration_s,
+                usage=total_usage,
+                agents_completed=sum(
+                    1
+                    for ex in state.execution.agents
+                    if ex.status == AgentExecutionStatus.COMPLETED
+                ),
+                agents_failed=sum(
+                    1 for ex in state.execution.agents if ex.status == AgentExecutionStatus.FAILED
+                ),
+                agents_skipped=sum(
+                    1 for ex in state.execution.agents if ex.status == AgentExecutionStatus.SKIPPED
+                ),
+                provider=self.provider,
+                model=self.model,
+            )
 
             if self.progress is not None:
                 self.progress.on_event(

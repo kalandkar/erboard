@@ -57,6 +57,7 @@ from erboard.logging import (
     get_logger,
     log_context,
     log_event,
+    log_review_summary,
     logging_session,
     scrub_home_path,
 )
@@ -2698,6 +2699,18 @@ def _run_hiring_signals_workflow(
     )
     duration = restored_chunk_duration + session_duration
     state.add_result(result)
+
+    log_review_summary(
+        _cli_logger,
+        findings_count=len(result.findings),
+        duration_seconds=duration,
+        usage=getattr(result, "usage", None),
+        agents_completed=1,
+        agents_failed=0,
+        agents_skipped=0,
+        provider=str(config.provider),
+        model=config.model,
+    )
 
     if progress_reporter is not None:
         num_demonstrated = sum(1 for f in result.findings if "[DEMONSTRATED]" in f.title.upper())

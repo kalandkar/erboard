@@ -879,10 +879,13 @@ def refresh_vertex_catalog() -> tuple[int, str]:
                 ["gcloud", "auth", "print-access-token"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=2.5,
             )
-            if res.returncode == 0 and res.stdout.strip():
-                token = res.stdout.strip()
+            stdout = (res.stdout or "").strip()
+            if res.returncode == 0 and stdout:
+                token = stdout
         except Exception:
             token = None
 

@@ -74,12 +74,14 @@ def get_gcloud_project_hint() -> str | None:
             ["gcloud", "config", "get-value", "project"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=3,
             check=False,
             shell=False,
         )
         if proc.returncode == 0:
-            val = proc.stdout.strip()
+            val = (proc.stdout or "").strip()
             if val and val != "(unset)":
                 return val
     except Exception:

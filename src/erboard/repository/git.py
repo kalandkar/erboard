@@ -242,6 +242,8 @@ def _run_git(
             ["git", "-C", str(repository_path), *arguments],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=True,
         )
     except (
@@ -250,7 +252,7 @@ def _run_git(
     ):
         return None
 
-    return result.stdout.strip()
+    return (result.stdout or "").strip()
 
 
 def collect_git_metadata(
@@ -306,11 +308,13 @@ def collect_repository_contributors(
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
         )
         if proc.returncode != 0:
             return []
-        stdout = proc.stdout
+        stdout = proc.stdout or ""
     except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired):
         return []
 
@@ -395,8 +399,8 @@ class GitContributorResolver:
         if self.is_git:
             collect_repository_contributors(self.repo_path, registry=self._registry)
 
-    def _parse_porcelain_blame(self, stdout: str) -> list[dict[str, Any]]:
-        if not stdout.strip():
+    def _parse_porcelain_blame(self, stdout: str | None) -> list[dict[str, Any]]:
+        if not stdout or not stdout.strip():
             return []
         lines: list[dict[str, Any]] = []
         commits: dict[str, dict[str, Any]] = {}
@@ -466,8 +470,15 @@ class GitContributorResolver:
         if norm_path not in self._blame_cache:
             cmd = ["git", "-C", str(self.repo_path), "blame", "--porcelain", "-w", "--", norm_path]
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
-                stdout = proc.stdout if proc.returncode == 0 else ""
+                proc = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                )
+                stdout = (proc.stdout or "") if proc.returncode == 0 else ""
             except Exception:
                 stdout = ""
             self._blame_cache[norm_path] = self._parse_porcelain_blame(stdout)
@@ -556,8 +567,15 @@ class GitContributorResolver:
                 norm_path,
             ]
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
-                out = proc.stdout if proc.returncode == 0 else ""
+                proc = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                )
+                out = (proc.stdout or "") if proc.returncode == 0 else ""
             except Exception:
                 out = ""
 

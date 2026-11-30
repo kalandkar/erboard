@@ -42,7 +42,7 @@ evals/results/
 tmp/
 .cache/
 context*.md
-saveToMd.py
+saveToMd*.py
 
 # Local test runner configs & logs
 config.json

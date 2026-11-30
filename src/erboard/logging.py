@@ -9,12 +9,13 @@ import os
 import platform
 import re
 import sys
+import threading
 import time
 import traceback
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,9 @@ _ctx_provider: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 _ctx_model: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "erb_log_model", default=None
 )
+_ctx_session: contextvars.ContextVar[LogSession | None] = contextvars.ContextVar(
+    "erb_log_session", default=None
+)
 
 _UNSET = object()
 
@@ -98,12 +102,30 @@ class LogSession:
     exit_code: int = 0
     status: str = "completed"
     _status_explicit: bool = False
+    _logged_exception_ids: set[int] = field(default_factory=set, init=False, repr=False)
+    _logged_exceptions_keepalive: list[BaseException] = field(
+        default_factory=list, init=False, repr=False
+    )
+    _exc_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
     def set_exit_status(self, exit_code: int, status: str) -> None:
         """Record the final exit code and status for the run_end event."""
         self.exit_code = int(exit_code)
         self.status = str(status)
         self._status_explicit = True
+
+    def mark_exception_logged(self, exc: BaseException) -> None:
+        """Record that `exc` has already been written to this session's log."""
+        with self._exc_lock:
+            exc_id = id(exc)
+            if exc_id not in self._logged_exception_ids:
+                self._logged_exception_ids.add(exc_id)
+                self._logged_exceptions_keepalive.append(exc)
+
+    def is_exception_logged(self, exc: BaseException) -> bool:
+        """Return True if `exc` was already logged during this session."""
+        with self._exc_lock:
+            return id(exc) in self._logged_exception_ids
 
 
 def get_logs_root(logs_root: Path | None = None) -> Path:
@@ -530,11 +552,13 @@ class JsonlRunFileHandler(logging.Handler):
         *,
         soft_cap_bytes: int = DEFAULT_SOFT_FILE_CAP_BYTES,
         hard_cap_bytes: int = DEFAULT_HARD_FILE_CAP_BYTES,
+        session: LogSession | None = None,
     ) -> None:
         super().__init__(level=logging.DEBUG)
         self.log_path = Path(log_path)
         self.soft_cap_bytes = max(0, int(soft_cap_bytes))
         self.hard_cap_bytes = max(self.soft_cap_bytes, int(hard_cap_bytes))
+        self._session = session
         self.setFormatter(JsonlFormatter())
         self._stream = _open_secure_append(self.log_path)
         try:
@@ -585,6 +609,14 @@ class JsonlRunFileHandler(logging.Handler):
 
             line = self.format(record)
             self._write_line(line)
+            active_session = self._session or _ctx_session.get()
+            if (
+                active_session is not None
+                and record.exc_info
+                and len(record.exc_info) >= 2
+                and isinstance(record.exc_info[1], BaseException)
+            ):
+                active_session.mark_exception_logged(record.exc_info[1])
 
             if (
                 not is_run_end
@@ -656,6 +688,46 @@ def log_event(
         extra["erb_model"] = model
 
     logger.log(level_no, msg, exc_info=exc_info, extra=extra)
+
+
+def log_review_summary(
+    logger: logging.Logger,
+    *,
+    findings_count: int,
+    duration_seconds: float,
+    usage: Any = None,
+    agents_completed: int,
+    agents_failed: int,
+    agents_skipped: int,
+    provider: str | None = None,
+    model: str | None = None,
+) -> None:
+    """Emit the aggregate `review_summary` event before report rendering."""
+    in_raw = getattr(usage, "input_tokens", None) if usage is not None else None
+    out_raw = getattr(usage, "output_tokens", None) if usage is not None else None
+    tot_raw = getattr(usage, "total_tokens", None) if usage is not None else None
+    input_tokens = int(in_raw) if in_raw is not None else 0
+    output_tokens = int(out_raw) if out_raw is not None else 0
+    total_tokens = int(tot_raw) if tot_raw is not None else (input_tokens + output_tokens)
+    log_event(
+        logger,
+        logging.INFO,
+        "review_summary",
+        f"Review execution summary: {findings_count} finding(s), "
+        f"{total_tokens} total tokens in {duration_seconds:.2f}s",
+        data={
+            "findings_count": findings_count,
+            "duration_seconds": round(float(duration_seconds), 3),
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "total_tokens": total_tokens,
+            "agents_completed": agents_completed,
+            "agents_failed": agents_failed,
+            "agents_skipped": agents_skipped,
+        },
+        provider=provider,
+        model=model,
+    )
 
 
 @contextmanager
@@ -813,6 +885,7 @@ def logging_session(
         live_marker_path=live_marker_path,
         log_level=active_level_name,
     )
+    handler._session = session
 
     root_erboard_logger = logging.getLogger("erboard")
     prev_propagate = root_erboard_logger.propagate
@@ -831,6 +904,33 @@ def logging_session(
         resolved_repo_str = str(resolved_repo)
         project_label = resolved_repo.name
 
+    prev_excepthook = threading.excepthook
+
+    def _erboard_thread_excepthook(args: threading.ExceptHookArgs) -> None:
+        try:
+            thread_name = args.thread.name if args.thread is not None else "unknown"
+            exc_type_name = args.exc_type.__name__ if args.exc_type is not None else "BaseException"
+            exc_val_str = str(args.exc_value) if args.exc_value is not None else ""
+            exc_info_arg: tuple[Any, ...] | bool = (
+                (args.exc_type, args.exc_value, args.exc_traceback)
+                if args.exc_type is not None
+                else False
+            )
+            with log_context(run_id=run_id, command=sanitized_cmd):
+                log_event(
+                    session_logger,
+                    logging.ERROR,
+                    "thread_exception",
+                    f"Uncaught exception in background thread {thread_name}: "
+                    f"{exc_type_name}: {exc_val_str}",
+                    data={"thread_name": thread_name},
+                    exc_info=exc_info_arg,
+                )
+        except Exception:
+            pass
+        prev_excepthook(args)
+
+    session_token = _ctx_session.set(session)
     with log_context(run_id=run_id, command=sanitized_cmd):
         log_event(
             session_logger,
@@ -849,6 +949,7 @@ def logging_session(
                 "args": list(argv) if argv is not None else list(sys.argv[1:]),
             },
         )
+        threading.excepthook = _erboard_thread_excepthook
         try:
             yield session
         except KeyboardInterrupt:
@@ -884,15 +985,17 @@ def logging_session(
             else:
                 if not session._status_explicit:
                     session.set_exit_status(1, "failed")
-                log_event(
-                    session_logger,
-                    logging.ERROR,
-                    "unhandled_exception",
-                    f"Unhandled {exc.__class__.__name__}: {exc}",
-                    exc_info=True,
-                )
+                if not session.is_exception_logged(exc):
+                    log_event(
+                        session_logger,
+                        logging.ERROR,
+                        "unhandled_exception",
+                        f"Unhandled {exc.__class__.__name__}: {exc}",
+                        exc_info=True,
+                    )
             raise
         finally:
+            threading.excepthook = prev_excepthook
             duration_seconds = round(time.monotonic() - started_monotonic, 4)
             log_event(
                 session_logger,
@@ -905,6 +1008,7 @@ def logging_session(
                     "status": session.status,
                 },
             )
+            _ctx_session.reset(session_token)
             root_erboard_logger.removeHandler(handler)
             root_erboard_logger.propagate = prev_propagate
             root_erboard_logger.setLevel(prev_level)

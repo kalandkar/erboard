@@ -309,7 +309,6 @@ try {
                 $uninstalledAny = $true
             }
         }
-        & uv tool uninstall engineering-review-board 2>$null | Out-Null
     }
 
     # 2.2 pipx
@@ -323,7 +322,6 @@ try {
                 $uninstalledAny = $true
             }
         }
-        & pipx uninstall engineering-review-board 2>$null | Out-Null
     }
 
     # 2.3 Standalone virtual environment at %LOCALAPPDATA%\erboard

@@ -834,3 +834,214 @@ def test_env_resolved_dedup_and_dashboard_browser_connected(
     assert len(conn_events) == 1
     assert conn_events[0]["level"] == "INFO"
     assert conn_events[0]["data"]["page"] == "report.html"
+
+
+def test_threading_excepthook_captured_and_restored(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+
+    home_dir, _ = _sandbox_env(tmp_path, monkeypatch)
+    repo = home_dir / "thread_repo"
+    repo.mkdir(parents=True)
+
+    prev_hook = MagicMock()
+    monkeypatch.setattr(threading, "excepthook", prev_hook)
+
+    gemini_key = "AIzaSySecretKeyValue9876543210ABCDEFGHI"
+
+    with logging_session("review", repo_path=repo) as session:
+        assert threading.excepthook is not prev_hook
+        try:
+            raise RuntimeError(f"Reader failed at {home_dir}/secret.py using {gemini_key}")
+        except RuntimeError as exc:
+            args = threading.ExceptHookArgs(
+                (
+                    RuntimeError,
+                    exc,
+                    exc.__traceback__,
+                    threading.Thread(name="ReaderThread-1"),
+                )
+            )
+            threading.excepthook(args)
+
+    assert threading.excepthook is prev_hook
+    prev_hook.assert_called_once()
+
+    assert session.log_path is not None
+    raw_disk = session.log_path.read_text(encoding="utf-8")
+    assert gemini_key not in raw_disk
+    assert str(home_dir) not in raw_disk
+
+    records = _read_jsonl(session.log_path)
+    thread_events = [r for r in records if r.get("event") == "thread_exception"]
+    assert len(thread_events) == 1
+    ev = thread_events[0]
+    assert ev["level"] == "ERROR"
+    assert ev["logger"] == "erboard.session"
+    assert ev["run_id"] == session.run_id
+    assert ev["data"]["thread_name"] == "ReaderThread-1"
+    assert "~/secret.py" in ev["msg"]
+    assert ev["exc"]["type"] == "RuntimeError"
+    assert "~/secret.py" in ev["exc"]["message"]
+    assert "~/secret.py" in ev["exc"]["traceback"]
+
+
+def test_agent_resumed_logs_tokens_and_review_summary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from erboard.agents.runner import AgentRunner
+    from erboard.core.agent import Agent, AgentContext, AgentResult
+    from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+    from erboard.llm.mock import MockLLMProvider
+    from erboard.llm.models import LLMUsage
+    from erboard.review.checkpoint import get_checkpoint_path, load_checkpoint, save_checkpoint
+
+    _sandbox_env(tmp_path, monkeypatch)
+    repo = tmp_path / "resume_repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("print('hi')\n", encoding="utf-8")
+    chk_dir = tmp_path / "chk_reports"
+
+    class _TokenAgent(Agent):
+        def __init__(self, name: str, usage: LLMUsage | None, *, interrupt: bool = False) -> None:
+            self.name = name
+            self.description = f"Agent {name}"
+            self._usage = usage
+            self._interrupt = interrupt
+
+        @property
+        def dependencies(self) -> list[str]:
+            return []
+
+        @property
+        def allowed_finding_categories(self) -> frozenset[FindingCategory]:
+            return frozenset({FindingCategory.ARCHITECTURE, FindingCategory.GENERAL})
+
+        def should_run(self, context: AgentContext) -> bool:
+            return True
+
+        def run(self, context: AgentContext) -> AgentResult:
+            if self._interrupt:
+                raise KeyboardInterrupt()
+            ev_id = f"ev-{self.name}"
+            if context.review_state:
+                context.review_state.register_evidence(self.name, {ev_id})
+            return AgentResult(
+                agent_name=self.name,
+                summary=f"Summary for {self.name}",
+                findings=[
+                    Finding(
+                        category=FindingCategory.ARCHITECTURE,
+                        severity=FindingSeverity.LOW,
+                        title=f"Finding {self.name}",
+                        description="Desc",
+                        impact="Impact",
+                        recommendation="Rec",
+                        confidence=0.9,
+                        evidence_ids=[ev_id],
+                    )
+                ],
+                usage=self._usage,
+            )
+
+    u_agent1 = LLMUsage(input_tokens=110, output_tokens=40, total_tokens=150)
+    u_agent2 = LLMUsage(input_tokens=200, output_tokens=50, total_tokens=250)
+    u_synth = LLMUsage(input_tokens=300, output_tokens=60, total_tokens=360)
+
+    # Run 1: agent-1 and agent-legacy complete, agent-2 interrupts to persist checkpoint
+    r1 = AgentRunner(
+        agents=[
+            _TokenAgent("agent-1", u_agent1),
+            _TokenAgent("agent-legacy", None),
+            _TokenAgent("agent-2", None, interrupt=True),
+        ],
+        llm=MockLLMProvider(usage=u_synth),
+    )
+    with pytest.raises(KeyboardInterrupt):
+        r1.run_review(repo, checkpoint_dir=chk_dir, resume=True)
+
+    # Simulate legacy checkpoint entry lacking usage on agent-legacy
+    chk = load_checkpoint(repo.name, repo, base_dir=chk_dir)
+    assert chk is not None
+    chk.completed_agents["agent-legacy"].usage = None
+    save_checkpoint(chk, base_dir=chk_dir)
+    assert get_checkpoint_path(repo.name, base_dir=chk_dir).is_file()
+
+    # Run 2: resume from checkpoint inside logging_session
+    synth_llm = MockLLMProvider(
+        '{"summary": "Consolidated", "themes": [], "findings": []}',
+        usage=u_synth,
+    )
+    r2 = AgentRunner(
+        agents=[
+            _TokenAgent("agent-1", u_agent1),
+            _TokenAgent("agent-legacy", None),
+            _TokenAgent("agent-2", u_agent2),
+        ],
+        llm=synth_llm,
+    )
+    with logging_session("review", repo_path=repo) as session:
+        r2.run_review(repo, checkpoint_dir=chk_dir, resume=True)
+
+    assert session.log_path is not None
+    records = _read_jsonl(session.log_path)
+
+    resumed_by_agent = {r["agent"]: r for r in records if r.get("event") == "agent_resumed"}
+    assert set(resumed_by_agent.keys()) == {"agent-1", "agent-legacy"}
+
+    assert resumed_by_agent["agent-1"]["data"]["input_tokens"] == 110
+    assert resumed_by_agent["agent-1"]["data"]["output_tokens"] == 40
+    assert resumed_by_agent["agent-1"]["data"]["total_tokens"] == 150
+
+    assert resumed_by_agent["agent-legacy"]["data"]["input_tokens"] == 0
+    assert resumed_by_agent["agent-legacy"]["data"]["output_tokens"] == 0
+    assert resumed_by_agent["agent-legacy"]["data"]["total_tokens"] == 0
+
+    summary_events = [r for r in records if r.get("event") == "review_summary"]
+    assert len(summary_events) == 1
+    summary_data = summary_events[0]["data"]
+    assert summary_data["findings_count"] >= 0
+    assert summary_data["duration_seconds"] >= 0.0
+    assert summary_data["input_tokens"] == 110 + 200 + 300
+    assert summary_data["output_tokens"] == 40 + 50 + 60
+    assert summary_data["total_tokens"] == 150 + 250 + 360
+    assert summary_data["agents_completed"] == 3
+    assert summary_data["agents_failed"] == 0
+    assert summary_data["agents_skipped"] == 0
+
+
+def test_re_raised_exception_does_not_duplicate_traceback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _sandbox_env(tmp_path, monkeypatch)
+    repo = tmp_path / "reraised_repo"
+    repo.mkdir()
+
+    with pytest.raises(RuntimeError, match="disk full"):
+        with logging_session("review", repo_path=repo) as session:
+            logger = get_logger("erboard.cli")
+            try:
+                raise RuntimeError("disk full")
+            except RuntimeError:
+                log_event(
+                    logger,
+                    logging.ERROR,
+                    "report_output_failed",
+                    "Failed while generating or writing report: disk full",
+                    exc_info=True,
+                )
+                raise
+
+    assert session.log_path is not None
+    records = _read_jsonl(session.log_path)
+    exc_records = [r for r in records if "exc" in r]
+    assert len(exc_records) == 1
+    assert exc_records[0]["event"] == "report_output_failed"
+    assert not any(r.get("event") == "unhandled_exception" for r in records)
+    assert records[-1]["event"] == "run_end"
+    assert records[-1]["data"]["status"] == "failed"
+    assert records[-1]["data"]["exit_code"] == 1
