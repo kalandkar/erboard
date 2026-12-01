@@ -17,6 +17,7 @@ from erboard.context.builder import ReviewContextBuilder
 from erboard.core.agent import Agent, AgentContext, AgentResult
 from erboard.core.agent_group import AgentGroup
 from erboard.core.findings import Finding, FindingCategory
+from erboard.evidence.budget import EvidenceProfile
 from erboard.evidence.models import EvidenceCitation
 from erboard.evidence.policy import EvidencePolicy
 from erboard.evidence.source_roles import SourceRole
@@ -359,6 +360,8 @@ class HiringSignalAgent(Agent):
             max_files=32,
             max_source_lines=250,
             source_context_lines=15,
+            profile=EvidenceProfile.BASELINE,
+            focus_terms=("main", "cli", "app", "server", "config", "settings", "router"),
         )
 
     def should_run(self, context: AgentContext) -> bool:

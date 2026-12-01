@@ -14,6 +14,7 @@ from erboard.core.agent import (
     AgentResult,
 )
 from erboard.core.agent_group import AgentGroup
+from erboard.evidence.budget import EvidenceProfile
 from erboard.evidence.policy import EvidencePolicy
 from erboard.evidence.source_roles import SourceRole
 from erboard.llm.provider import LLMProvider
@@ -81,6 +82,8 @@ class RepositoryAnalystAgent(Agent):
             max_file_size=100_000,
             max_source_lines=120,
             source_context_lines=8,
+            profile=EvidenceProfile.BASELINE,
+            focus_terms=("main", "cli", "app", "server", "config", "settings", "router"),
         )
 
     def run(

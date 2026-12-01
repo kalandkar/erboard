@@ -73,6 +73,13 @@ _ctx_model: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 _ctx_session: contextvars.ContextVar[LogSession | None] = contextvars.ContextVar(
     "erb_log_session", default=None
 )
+_ctx_debug: contextvars.ContextVar[bool] = contextvars.ContextVar("erb_debug", default=False)
+
+
+def is_cli_debug_enabled() -> bool:
+    """Return True if the active logging session was started with CLI `--debug`."""
+    return bool(_ctx_debug.get())
+
 
 _UNSET = object()
 
@@ -812,7 +819,11 @@ def logging_session(
             live_marker_path=None,
             log_level="OFF" if configured_level == "OFF" else configured_level,
         )
-        yield session
+        debug_token = _ctx_debug.set(bool(debug))
+        try:
+            yield session
+        finally:
+            _ctx_debug.reset(debug_token)
         return
 
     active_level_name = "DEBUG" if debug else configured_level
@@ -931,6 +942,7 @@ def logging_session(
         prev_excepthook(args)
 
     session_token = _ctx_session.set(session)
+    debug_token = _ctx_debug.set(bool(debug))
     with log_context(run_id=run_id, command=sanitized_cmd):
         log_event(
             session_logger,
@@ -1008,6 +1020,7 @@ def logging_session(
                     "status": session.status,
                 },
             )
+            _ctx_debug.reset(debug_token)
             _ctx_session.reset(session_token)
             root_erboard_logger.removeHandler(handler)
             root_erboard_logger.propagate = prev_propagate

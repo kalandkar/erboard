@@ -136,6 +136,7 @@ class ReviewContextBuilder:
         selector = EvidenceSelector(
             Path(resolved_repo_path),
             policy=agent.evidence_policy,
+            agent_name=agent.name,
         )
         evidence_context = selector.select(
             resolved_intelligence,

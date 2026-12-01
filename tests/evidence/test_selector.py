@@ -33,8 +33,10 @@ def test_evidence_selector_prioritizes_dependency_files(
     )
 
     assert context.total_items == 2
-    assert context.items[0].path == "package.json"
-    assert context.items[0].evidence_type == EvidenceType.DEPENDENCY
+    by_path = {item.path: item for item in context.items}
+    assert by_path["package.json"].evidence_type == EvidenceType.DEPENDENCY
+    assert by_path["src/server.ts"].evidence_type == EvidenceType.SOURCE
+    assert context.items[0].path == "src/server.ts"
 
 
 def test_evidence_selector_reads_file_content(
@@ -83,7 +85,7 @@ def test_evidence_selector_respects_max_files(
     assert context.total_items == 3
 
 
-def test_large_file_is_not_loaded(
+def test_large_file_returns_bounded_excerpt(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "large.py").write_text(
@@ -103,8 +105,10 @@ def test_large_file_is_not_loaded(
     )
 
     assert context.total_items == 1
-    assert context.items[0].content is None
-    assert "size limit" in context.items[0].reason
+    assert context.items[0].content == "x" * 10
+    assert context.items[0].is_excerpt is True
+    assert context.items[0].line_start == 1
+    assert context.items[0].line_end == 1
 
 
 def test_selector_prioritizes_representative_source_roles(

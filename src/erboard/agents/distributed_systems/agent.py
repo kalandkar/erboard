@@ -5,6 +5,7 @@ from erboard.context.builder import ReviewContextBuilder
 from erboard.core.agent import Agent, AgentContext, AgentResult
 from erboard.core.agent_group import AgentGroup
 from erboard.core.findings import FindingCategory
+from erboard.evidence.budget import EvidenceProfile
 from erboard.evidence.policy import EvidencePolicy
 from erboard.evidence.source_roles import SourceRole
 from erboard.llm.provider import LLMProvider
@@ -90,6 +91,19 @@ class DistributedSystemsAgent(Agent):
             max_files=30,
             max_source_lines=280,
             source_context_lines=16,
+            profile=EvidenceProfile.CODE,
+            focus_terms=(
+                "cluster",
+                "consensus",
+                "lock",
+                "lease",
+                "replica",
+                "sync",
+                "rpc",
+                "grpc",
+                "client",
+                "coordinator",
+            ),
         )
 
     def should_run(self, context: AgentContext) -> bool:

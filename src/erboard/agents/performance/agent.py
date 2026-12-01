@@ -8,6 +8,7 @@ from erboard.context.builder import ReviewContextBuilder
 from erboard.core.agent import Agent, AgentContext, AgentResult
 from erboard.core.agent_group import AgentGroup
 from erboard.core.findings import FindingCategory
+from erboard.evidence.budget import EvidenceProfile
 from erboard.evidence.models import EvidenceType
 from erboard.evidence.policy import EvidencePolicy
 from erboard.llm.provider import LLMProvider
@@ -77,6 +78,19 @@ class PerformanceAgent(Agent):
             max_items=14,
             max_source_lines=180,
             source_context_lines=10,
+            profile=EvidenceProfile.CODE,
+            focus_terms=(
+                "cache",
+                "pool",
+                "worker",
+                "queue",
+                "async",
+                "batch",
+                "query",
+                "index",
+                "stream",
+                "chunk",
+            ),
         )
 
     def should_run(self, context: AgentContext) -> bool:

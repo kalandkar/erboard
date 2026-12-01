@@ -22,6 +22,7 @@ class RepositoryIntelligence(BaseModel):
     dependency_manifests: list[str] = Field(default_factory=list)
 
     infrastructure_files: list[str] = Field(default_factory=list)
+    script_files: list[str] = Field(default_factory=list)
     ci_files: list[str] = Field(default_factory=list)
     documentation_files: list[str] = Field(default_factory=list)
     test_files: list[str] = Field(default_factory=list)

@@ -9,6 +9,7 @@ from erboard.repository.infrastructure import detect_ci, detect_infrastructure
 from erboard.repository.intelligence import RepositoryIntelligence
 from erboard.repository.languages import detect_languages
 from erboard.repository.scanner import RepositoryScanner
+from erboard.repository.scripts import detect_scripts
 from erboard.repository.statistics import collect_file_statistics
 from erboard.repository.tests import detect_test_files
 
@@ -33,6 +34,7 @@ class RepositoryAnalyzer:
         )
 
         infrastructure = detect_infrastructure(files)
+        script_files = detect_scripts(files)
         ci = detect_ci(files)
         documentation = detect_documentation(files)
         test_files = detect_test_files(files)
@@ -70,6 +72,7 @@ class RepositoryAnalyzer:
             package_managers=package_managers,
             dependency_manifests=manifests,
             infrastructure_files=infrastructure,
+            script_files=script_files,
             ci_files=ci,
             documentation_files=documentation,
             test_files=test_files,

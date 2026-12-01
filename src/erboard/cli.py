@@ -1633,6 +1633,7 @@ def evidence(
 
             selector = EvidenceSelector(
                 repository,
+                debug=bool(root_state.get("debug", False)),
             )
             context = selector.select(
                 intelligence,

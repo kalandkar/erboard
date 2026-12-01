@@ -12,6 +12,7 @@ from erboard.core.agent import (
 )
 from erboard.core.agent_group import AgentGroup
 from erboard.core.findings import FindingCategory
+from erboard.evidence.budget import EvidenceProfile
 from erboard.evidence.policy import EvidencePolicy
 from erboard.llm.provider import LLMProvider
 from erboard.llm.service import LLMService
@@ -72,6 +73,17 @@ class ArchitectureAgent(Agent):
             max_files=12,
             max_source_lines=160,
             source_context_lines=10,
+            profile=EvidenceProfile.CODE,
+            focus_terms=(
+                "app",
+                "core",
+                "service",
+                "domain",
+                "registry",
+                "runner",
+                "builder",
+                "module",
+            ),
         )
 
     def should_run(

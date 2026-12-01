@@ -8,6 +8,7 @@ from erboard.context.builder import ReviewContextBuilder
 from erboard.core.agent import Agent, AgentContext, AgentResult
 from erboard.core.agent_group import AgentGroup
 from erboard.core.findings import FindingCategory
+from erboard.evidence.budget import EvidenceProfile
 from erboard.evidence.policy import EvidencePolicy
 from erboard.evidence.source_roles import SourceRole
 from erboard.llm.provider import LLMProvider
@@ -98,6 +99,19 @@ class EventDrivenSystemsAgent(Agent):
             max_files=32,
             max_source_lines=300,
             source_context_lines=16,
+            profile=EvidenceProfile.CODE,
+            focus_terms=(
+                "event",
+                "queue",
+                "broker",
+                "kafka",
+                "pubsub",
+                "consumer",
+                "producer",
+                "webhook",
+                "stream",
+                "outbox",
+            ),
         )
 
     def should_run(self, context: AgentContext) -> bool:
