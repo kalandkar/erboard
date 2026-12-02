@@ -49,6 +49,21 @@ class ReviewState(BaseModel):
         default_factory=list,
     )
 
+    repository_manifest: str | None = Field(
+        default=None,
+        exclude=True,
+    )
+
+    def get_repository_manifest(self) -> str:
+        """Build and cache the agent-invariant repository manifest in memory."""
+        if self.repository_manifest is None:
+            if self.repository is None:
+                return ""
+            from erboard.context.manifest import build_repository_manifest
+
+            self.repository_manifest = build_repository_manifest(self.repository)
+        return self.repository_manifest
+
     def add_result(
         self,
         result: AgentResult,

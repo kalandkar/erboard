@@ -346,3 +346,90 @@ def test_format_for_llm_prefixes_line_numbers_and_line_citation_rule() -> None:
         '{"evidence_id": "<ev-...>", "line_start": <int>, "line_end": <int>}'
     )
     assert rule_snippet in formatted
+
+
+def test_builder_caches_manifest_and_preserves_identical_prefix_across_agents(
+    tmp_path: Path,
+) -> None:
+    from erboard.agents.architecture import ArchitectureAgent
+    from erboard.agents.security import SecurityAgent
+    from erboard.review.checkpoint import ReviewCheckpoint
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "sample-proj"\n\n[project.urls]\n'
+        'Documentation = "https://sample-proj.pages.dev/docs/"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("def run():\n    pass\n", encoding="utf-8")
+    (tmp_path / "src" / "auth.py").write_text("def login():\n    pass\n", encoding="utf-8")
+
+    intelligence = RepositoryAnalyzer(tmp_path).analyze()
+    state = ReviewState(repository=intelligence)
+    assert state.repository_manifest is None
+
+    builder = ReviewContextBuilder()
+    arch_agent = ArchitectureAgent(LLMService(MockLLMProvider()))
+    sec_agent = SecurityAgent(LLMService(MockLLMProvider()))
+
+    arch_ctx = builder.build(
+        agent=arch_agent,
+        repository_path=str(tmp_path),
+        instructions="Review architecture.",
+        intelligence=intelligence,
+        review_state=state,
+    )
+    cached_manifest = state.repository_manifest
+    assert cached_manifest is not None
+
+    sec_ctx = builder.build(
+        agent=sec_agent,
+        repository_path=str(tmp_path),
+        instructions="Review security.",
+        intelligence=intelligence,
+        review_state=state,
+    )
+
+    assert arch_ctx.repository_manifest is cached_manifest
+    assert sec_ctx.repository_manifest is cached_manifest
+    assert state.repository_manifest is cached_manifest
+
+    arch_prompt = builder.format_for_llm(arch_ctx)
+    sec_prompt = builder.format_for_llm(sec_ctx)
+
+    marker = "Prior Agent Findings\n===================="
+    arch_prefix = arch_prompt.split(marker, maxsplit=1)[0]
+    sec_prefix = sec_prompt.split(marker, maxsplit=1)[0]
+    assert arch_prefix == sec_prefix
+    assert "Repository Visibility Contract" in arch_prefix
+    assert "Repository Manifest" in arch_prefix
+    assert "4. End-user documentation for this repository is hosted externally at:" in arch_prefix
+    assert "https://sample-proj.pages.dev/docs/" in arch_prefix
+
+    # Checkpoint serialization must not include repository_manifest
+    checkpoint = ReviewCheckpoint(
+        project_name="sample-proj",
+        repository_path=str(tmp_path),
+    )
+    assert "repository_manifest" not in checkpoint.model_dump()
+    assert "repository_manifest" not in state.model_dump()
+
+
+def test_format_for_llm_omits_rule_4_when_no_external_docs() -> None:
+    from erboard.context.models import ReviewContext
+
+    context = ReviewContext(
+        repository_name="local-only",
+        repository_path="/tmp/local-only",
+        instructions="Review code.",
+        evidence="",
+        repository_manifest="Total repository files: 1\nRoot files: app.py",
+        external_docs_urls=[],
+        total_repository_files=1,
+    )
+    formatted = ReviewContextBuilder().format_for_llm(context)
+
+    assert "Repository Visibility Contract" in formatted
+    assert "1. Any file or directory listed in the Repository Manifest EXISTS" in formatted
+    assert "4. End-user documentation for this repository is hosted externally at:" not in formatted
+    assert "Showing 0 selected files out of 1 total repository files" in formatted

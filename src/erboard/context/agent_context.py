@@ -36,6 +36,7 @@ def build_agent_context(
             "ci_files": intelligence.ci_files,
             "documentation_files": intelligence.documentation_files,
             "test_files": intelligence.test_files,
+            "external_docs_urls": intelligence.external_docs_urls,
             "characteristics": intelligence.characteristics,
             "application_context": intelligence.application_context.model_dump(),
         },

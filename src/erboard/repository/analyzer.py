@@ -3,6 +3,7 @@ from pathlib import Path
 from erboard.repository.application_context import detect_application_context
 from erboard.repository.dependencies import detect_dependency_manifests
 from erboard.repository.documentation import detect_documentation
+from erboard.repository.external_docs import detect_external_docs
 from erboard.repository.frameworks import detect_frameworks
 from erboard.repository.git import collect_git_metadata
 from erboard.repository.infrastructure import detect_ci, detect_infrastructure
@@ -38,6 +39,11 @@ class RepositoryAnalyzer:
         ci = detect_ci(files)
         documentation = detect_documentation(files)
         test_files = detect_test_files(files)
+        external_docs_urls = detect_external_docs(
+            self.repository_path,
+            files,
+            repository_name=self.repository_path.name,
+        )
 
         statistics = collect_file_statistics(
             self.repository_path,
@@ -76,6 +82,7 @@ class RepositoryAnalyzer:
             ci_files=ci,
             documentation_files=documentation,
             test_files=test_files,
+            external_docs_urls=external_docs_urls,
             statistics=statistics,
             git=git_metadata,
             characteristics=characteristics,

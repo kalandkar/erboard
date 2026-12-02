@@ -26,6 +26,7 @@ class RepositoryIntelligence(BaseModel):
     ci_files: list[str] = Field(default_factory=list)
     documentation_files: list[str] = Field(default_factory=list)
     test_files: list[str] = Field(default_factory=list)
+    external_docs_urls: list[str] = Field(default_factory=list)
 
     statistics: FileStatistics = Field(default_factory=FileStatistics)
 

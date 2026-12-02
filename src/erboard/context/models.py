@@ -19,3 +19,9 @@ class ReviewContext(BaseModel):
     prior_results: dict[str, AgentResult] = Field(
         default_factory=dict,
     )
+
+    repository_manifest: str = ""
+    external_docs_urls: list[str] = Field(
+        default_factory=list,
+    )
+    total_repository_files: int = 0

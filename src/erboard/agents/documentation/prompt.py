@@ -101,6 +101,15 @@ Do NOT report a finding merely because:
 - there are no comments for every function
 - there is no specific documentation format
 
+If README.md, docs/README.md, or package metadata explicitly delegates end-user
+guides to an external documentation portal (URLs listed in the Visibility
+Contract or linked in README.md), do NOT report those externally hosted end-user
+topics (CLI reference, env vars, profiles, providers, dashboards, CI/CD guides)
+as missing or undocumented. Focus documentation findings on concrete in-repo
+defects: broken local paths/links, stale or inaccurate commands in README.md or
+contributor guides, or claims in in-repo docs that contradict the actual code
+provided in Evidence.
+
 Do NOT recommend adding documentation without identifying a concrete
 engineering consequence.
 
@@ -178,6 +187,10 @@ For every finding, explain:
 - actionable remediation guidance
 
 Do not manufacture findings without concrete evidence. Do not report vague omissions.
+Do not flag externally hosted end-user documentation topics (when delegated to an
+external docs portal in the Visibility Contract or README.md) as missing; focus
+on concrete in-repo doc defects, broken local links, stale commands, or
+code-vs-doc contradictions.
 Prefer high-confidence findings over speculative recommendations.
 """.strip()
 

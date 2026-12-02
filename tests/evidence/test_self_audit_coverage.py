@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from erboard.agents.defaults import create_default_agent_registry
+from erboard.context.manifest import MAX_MANIFEST_CHARS, build_repository_manifest
 from erboard.evidence.budget import EvidenceProfile
 from erboard.evidence.models import EvidenceType
 from erboard.evidence.selector import EvidenceSelector
@@ -61,3 +62,16 @@ def test_self_audit_evidence_coverage_across_all_25_agents() -> None:
     dx_paths = {item.path for item in contexts["developer-experience"].items}
     assert devops_paths & {"install.sh", "install.ps1"}
     assert dx_paths & {"install.sh", "install.ps1"}
+
+
+def test_self_audit_manifest_and_external_docs() -> None:
+    intelligence = RepositoryAnalyzer(REPO_ROOT).analyze()
+
+    assert intelligence.external_docs_urls == ["https://erboard.pages.dev/docs/"]
+    assert all("docs.astral.sh" not in url for url in intelligence.external_docs_urls)
+    assert all("github.com" not in url for url in intelligence.external_docs_urls)
+
+    manifest = build_repository_manifest(intelligence)
+    assert len(manifest) <= MAX_MANIFEST_CHARS
+    for expected in ("HACKING.md", "AI_POLICY.md", "install.sh", "install.ps1"):
+        assert expected in manifest

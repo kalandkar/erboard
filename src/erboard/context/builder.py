@@ -1,18 +1,40 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from erboard.context.manifest import build_repository_manifest
 from erboard.context.models import ReviewContext
 from erboard.context.prior_results import PriorResultsFormatter
 from erboard.core.agent import Agent, AgentContext
 from erboard.evidence.formatter import EvidenceFormatter
 from erboard.evidence.models import EvidenceItem
 from erboard.evidence.selector import EvidenceSelector
+from erboard.logging import get_logger, log_event
 from erboard.repository.intelligence import RepositoryIntelligence
 
 if TYPE_CHECKING:
     from erboard.review.state import ReviewState
+
+_logger = get_logger(__name__)
+
+_VISIBILITY_CONTRACT_BASE = (
+    "Repository Visibility Contract\n"
+    "==============================\n"
+    "You are viewing the contents of only a scoped subset of files in the Evidence section below.\n"
+    "The Repository Manifest below lists the files and directories that exist in this "
+    "repository.\n\n"
+    "Rules:\n"
+    "1. Any file or directory listed in the Repository Manifest EXISTS in the repository even if "
+    "its contents are omitted from your Evidence section.\n"
+    "2. Never claim a file, test suite, script, timeout, retry policy, checkpoint, or feature is "
+    "missing, absent, or untested solely because its file was not included in your Evidence "
+    "section. Absence is provable ONLY when the Repository Manifest shows no plausible file for "
+    "it AND the Evidence you were given covers the relevant implementation path.\n"
+    "3. If you suspect a gap in code that is not shown in your Evidence section, either omit it "
+    "or report it strictly as an unverified observation with confidence <= 0.4."
+)
 
 
 class ReviewContextBuilder:
@@ -102,12 +124,19 @@ class ReviewContextBuilder:
             elif resolved_review_state is not None:
                 resolved_intelligence = resolved_review_state.repository
             else:
+                raw_ext_docs = agent_context.metadata.get("external_docs_urls")
+                ext_docs = (
+                    [str(url) for url in raw_ext_docs]
+                    if isinstance(raw_ext_docs, list)
+                    else []
+                )
                 resolved_intelligence = RepositoryIntelligence(
                     repository_path=agent_context.repository_path,
                     repository_name=agent_context.repository_name,
                     files=agent_context.files,
                     languages=agent_context.languages,
                     frameworks=agent_context.frameworks,
+                    external_docs_urls=ext_docs,
                 )
             if application_context is not None:
                 resolved_app_context = application_context
@@ -182,6 +211,36 @@ class ReviewContextBuilder:
         else:
             final_instructions = resolved_instructions
 
+        if resolved_review_state is not None:
+            if resolved_review_state.repository is None and intelligence is not None:
+                if resolved_review_state.repository_manifest is None:
+                    resolved_review_state.repository_manifest = build_repository_manifest(
+                        resolved_intelligence,
+                    )
+                manifest = resolved_review_state.repository_manifest
+            else:
+                manifest = resolved_review_state.get_repository_manifest()
+        else:
+            manifest = build_repository_manifest(resolved_intelligence)
+
+        external_docs_urls = list(resolved_intelligence.external_docs_urls)
+        total_repo_files = len(resolved_intelligence.files)
+
+        log_event(
+            _logger,
+            logging.DEBUG,
+            "context_manifest_attached",
+            f"Attached repository manifest ({len(manifest)} chars) for {agent.name}",
+            data={
+                "agent_name": agent.name,
+                "manifest_chars": len(manifest),
+                "total_repo_files": total_repo_files,
+                "selected_evidence_files": len(evidence_context.items),
+                "external_docs_urls": external_docs_urls,
+            },
+            agent=agent.name,
+        )
+
         return ReviewContext(
             repository_name=resolved_intelligence.repository_name,
             repository_path=resolved_intelligence.repository_path,
@@ -189,6 +248,9 @@ class ReviewContextBuilder:
             evidence=evidence,
             evidence_items=list(evidence_context.items),
             prior_results=prior_results,
+            repository_manifest=manifest,
+            external_docs_urls=external_docs_urls,
+            total_repository_files=total_repo_files,
         )
 
     @staticmethod
@@ -228,6 +290,24 @@ class ReviewContextBuilder:
             lines.append("Content: [omitted]")
         return "\n".join(lines)
 
+    @staticmethod
+    def _format_visibility_contract(external_docs_urls: list[str]) -> str:
+        if not external_docs_urls:
+            return _VISIBILITY_CONTRACT_BASE
+
+        urls_text = ", ".join(external_docs_urls)
+        rule_4 = (
+            f"4. End-user documentation for this repository is hosted externally at: "
+            f"{urls_text}.\n"
+            "   Do NOT report end-user CLI flags, environment variables, configuration guides, "
+            'profiles, providers, exit codes, dashboards, or CI usage recipes as "undocumented" '
+            "merely because they are not expanded in README.md or in-repo files.\n"
+            "   You MAY report concrete defects inside the repository's own documentation: "
+            "broken local file references, internal contradictions, or in-repo docs that directly "
+            "contradict the code shown in Evidence."
+        )
+        return f"{_VISIBILITY_CONTRACT_BASE}\n{rule_4}"
+
     def format_for_llm(
         self,
         context: ReviewContext,
@@ -236,12 +316,26 @@ class ReviewContextBuilder:
 
         prior_results = self.prior_results_formatter.format(context.prior_results)
 
-        if getattr(context, "evidence_items", None):
+        evidence_items = getattr(context, "evidence_items", None) or []
+        if evidence_items:
             evidence_section_content = "\n\n".join(
-                self._format_evidence_item_for_llm(item) for item in context.evidence_items
+                self._format_evidence_item_for_llm(item) for item in evidence_items
             )
         else:
             evidence_section_content = context.evidence
+
+        selected_count = len(evidence_items)
+        total_files = context.total_repository_files or selected_count
+        evidence_scope_line = (
+            f"Showing {selected_count} selected files out of {total_files} total repository files"
+        )
+
+        visibility_contract = self._format_visibility_contract(
+            list(getattr(context, "external_docs_urls", []) or [])
+        )
+        manifest_content = (
+            getattr(context, "repository_manifest", "") or "(unavailable)"
+        )
 
         return "\n\n".join(
             [
@@ -253,11 +347,12 @@ class ReviewContextBuilder:
                         f"Path: {context.repository_path}",
                     ]
                 ),
+                visibility_contract,
                 "\n".join(
                     [
-                        "Review Instructions",
+                        "Repository Manifest",
                         "===================",
-                        context.instructions,
+                        manifest_content,
                     ]
                 ),
                 "\n".join(
@@ -278,6 +373,8 @@ class ReviewContextBuilder:
                     [
                         "Evidence",
                         "========",
+                        evidence_scope_line,
+                        "",
                         evidence_section_content,
                     ]
                 ),
@@ -307,6 +404,13 @@ class ReviewContextBuilder:
                         "source or config files (outside obvious unit tests/examples) as "
                         "confirmed evidence of a hardcoded credential vulnerability — do NOT "
                         "dismiss it as a safe placeholder.",
+                    ]
+                ),
+                "\n".join(
+                    [
+                        "Review Instructions",
+                        "===================",
+                        context.instructions,
                     ]
                 ),
             ]
