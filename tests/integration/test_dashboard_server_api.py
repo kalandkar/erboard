@@ -270,6 +270,74 @@ def test_api_triage_validation_and_rejections(
     assert status == 403
 
 
+def test_api_triage_lan_readonly_and_loopback_allowed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify POST /api/triage blocks non-loopback clients while allowing loopback on 0.0.0.0."""
+    from erboard.reporting import server as server_mod
+    from tests.support.dashboard import serve_dashboard
+
+    reports_dir = tmp_path / "lan-reports"
+    reports_dir.mkdir()
+    report_file = reports_dir / "lan-proj_report_01012026_120000.json"
+    original_payload = {
+        "repository": "lan-proj",
+        "findings": [
+            {
+                "id": "sec:1",
+                "category": "security",
+                "title": "Hardcoded Secret",
+                "evidence": ["app.py:4"],
+                "triage_status": "open",
+            }
+        ],
+    }
+    original_text = json.dumps(original_payload, indent=2)
+    report_file.write_text(original_text, encoding="utf-8")
+
+    srv = serve_dashboard(reports_dir, host="0.0.0.0")
+    try:
+        base_url = f"http://127.0.0.1:{srv.port}"
+
+        # 1. Non-loopback client rejected with 403 and zero disk changes
+        monkeypatch.setattr(server_mod, "_is_loopback_client", lambda _ip: False)
+        status_blocked, _, body_blocked = _http_post(
+            f"{base_url}/api/triage",
+            {
+                "report_filename": report_file.name,
+                "finding_id": "sec:1",
+                "triage_status": "acknowledged",
+            },
+        )
+        assert status_blocked == 403
+        assert json.loads(body_blocked.decode("utf-8")) == {
+            "error": "Cannot edit: read-only mode (LAN)",
+            "status": 403,
+        }
+        assert report_file.read_text(encoding="utf-8") == original_text
+        assert not (reports_dir / "triage_state.json").exists()
+
+        # 2. Loopback client succeeds (200 OK) and persists even when bound to 0.0.0.0
+        monkeypatch.undo()
+        status_ok, _, body_ok = _http_post(
+            f"{base_url}/api/triage",
+            {
+                "report_filename": report_file.name,
+                "finding_id": "sec:1",
+                "triage_status": "acknowledged",
+            },
+        )
+        assert status_ok == 200
+        assert json.loads(body_ok.decode("utf-8")).get("triage_status") == "acknowledged"
+        updated_report = json.loads(report_file.read_text(encoding="utf-8"))
+        assert updated_report["findings"][0]["triage_status"] == "acknowledged"
+        triage_state = json.loads((reports_dir / "triage_state.json").read_text(encoding="utf-8"))
+        assert triage_state.get("sec:1") == "acknowledged"
+    finally:
+        srv.stop()
+
+
 def test_concurrent_triage_thread_safety(
     dashboard: tuple[ManagedDashboardServer, Path],
 ) -> None:
@@ -351,6 +419,42 @@ def test_api_export_pdf_success_and_fallback(
         {"filename": "missing_html.pdf"},
     )
     assert status_missing == 400
+
+
+def test_api_export_pdf_loopback_restriction_over_http(
+    dashboard: tuple[ManagedDashboardServer, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify /api/export-pdf rejects non-loopback clients with 403 without rendering PDF."""
+    from erboard.reporting import server as server_mod
+
+    server, _ = dashboard
+    assert server_mod._is_loopback_client("127.0.0.1") is True
+    assert server_mod._is_loopback_client("::1") is True
+    assert server_mod._is_loopback_client("::ffff:127.0.0.1") is True
+    assert server_mod._is_loopback_client("localhost") is True
+    assert server_mod._is_loopback_client("192.168.1.50") is False
+    assert server_mod._is_loopback_client(None) is False
+
+    render_called = False
+
+    def _fail_if_called(*args: object, **kwargs: object) -> bytes | None:
+        nonlocal render_called
+        render_called = True
+        return b"%PDF-1.4"
+
+    monkeypatch.setattr(server_mod, "render_html_to_pdf_bytes", _fail_if_called)
+    monkeypatch.setattr(server_mod, "_is_loopback_client", lambda _ip: False)
+
+    status, _, body = _http_post(
+        f"{server.url}/api/export-pdf",
+        {"html": "<html><body>Remote</body></html>", "filename": "remote.pdf"},
+    )
+    assert status == 403
+    assert render_called is False
+    resp = json.loads(body.decode("utf-8"))
+    assert resp.get("status") == 403
+    assert "localhost" in resp.get("error", "").lower()
 
 
 def test_api_export_pdf_defect_review_with_hiring_signals_body_text(

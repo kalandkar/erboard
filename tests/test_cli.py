@@ -1620,7 +1620,7 @@ def test_cli_dashboard_serve_invokes_server(tmp_path: Path) -> None:
         assert result.exit_code == 0
         mock_server.assert_called_once_with(
             reports_dir,
-            host="0.0.0.0",
+            host="127.0.0.1",
             port=9876,
             open_browser=False,
             block=True,
@@ -1634,7 +1634,7 @@ def test_cli_dashboard_serve_invokes_server(tmp_path: Path) -> None:
                 str(reports_dir),
                 "--serve",
                 "--host",
-                "127.0.0.1",
+                "0.0.0.0",
                 "--port",
                 "9876",
                 "--no-open",
@@ -1644,11 +1644,69 @@ def test_cli_dashboard_serve_invokes_server(tmp_path: Path) -> None:
         assert result.exit_code == 0
         mock_server.assert_called_once_with(
             reports_dir,
-            host="127.0.0.1",
+            host="0.0.0.0",
             port=9876,
             open_browser=False,
             block=True,
         )
+
+    with patch("erboard.reporting.server.run_dashboard_server") as mock_server:
+        result = runner.invoke(
+            app,
+            [
+                "dashboard",
+                str(reports_dir),
+                "--serve",
+                "--lan",
+                "--no-open",
+            ],
+        )
+
+        assert result.exit_code == 0
+        mock_server.assert_called_once_with(
+            reports_dir,
+            host="0.0.0.0",
+            port=8765,
+            open_browser=False,
+            block=True,
+        )
+
+    with patch("erboard.reporting.server.run_dashboard_server") as mock_server:
+        result = runner.invoke(
+            app,
+            [
+                "reports",
+                str(reports_dir),
+                "--serve",
+                "--lan",
+                "--no-open",
+            ],
+        )
+
+        assert result.exit_code == 0
+        mock_server.assert_called_once_with(
+            reports_dir,
+            host="0.0.0.0",
+            port=8765,
+            open_browser=False,
+            block=True,
+        )
+
+    # Combining --lan with a custom --host fails with exit code 2
+    result = runner.invoke(
+        app,
+        [
+            "dashboard",
+            str(reports_dir),
+            "--serve",
+            "--lan",
+            "--host",
+            "192.168.1.50",
+            "--no-open",
+        ],
+    )
+    assert result.exit_code == 2
+    assert "--lan cannot be combined with a custom --host" in result.output
 
 
 def test_cli_reports_dot_and_slug_resolution(
@@ -1676,7 +1734,7 @@ def test_cli_reports_dot_and_slug_resolution(
         assert result.exit_code == 0
         mock_server.assert_called_once_with(
             job_reports_dir,
-            host="0.0.0.0",
+            host="127.0.0.1",
             port=8765,
             open_browser=False,
             block=True,
@@ -1688,7 +1746,7 @@ def test_cli_reports_dot_and_slug_resolution(
         assert result.exit_code == 0
         mock_server.assert_called_once_with(
             job_reports_dir,
-            host="0.0.0.0",
+            host="127.0.0.1",
             port=8765,
             open_browser=False,
             block=True,
@@ -1738,7 +1796,7 @@ def test_cli_dashboard_interactive_selection(
         assert "Available project reports:" in result.output
         mock_server.assert_called_once_with(
             job_reports_dir,
-            host="0.0.0.0",
+            host="127.0.0.1",
             port=8765,
             open_browser=False,
             block=True,
@@ -1750,7 +1808,7 @@ def test_cli_dashboard_interactive_selection(
         assert result.exit_code == 0
         mock_server.assert_called_once_with(
             erb_reports_dir,
-            host="0.0.0.0",
+            host="127.0.0.1",
             port=8765,
             open_browser=False,
             block=True,
@@ -1788,7 +1846,7 @@ def test_cli_dashboard_single_project_auto_selects(
         assert "Opening reports for my-only-project" in result.output
         mock_server.assert_called_once_with(
             p,
-            host="0.0.0.0",
+            host="127.0.0.1",
             port=8765,
             open_browser=False,
             block=True,

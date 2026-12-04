@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import functools
 import http.server
+import ipaddress
 import json
 import logging
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -365,6 +367,23 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.send_error(404, "Endpoint not found")
 
     def handle_api_export_pdf(self) -> None:
+        client_addr = getattr(self, "client_address", None)
+        client_ip = client_addr[0] if client_addr else None
+        if not _is_loopback_client(client_ip):
+            log_event(
+                _logger,
+                logging.WARNING,
+                "api_export_pdf_blocked",
+                "Blocked non-loopback /api/export-pdf request",
+                data={"client_ip": client_ip},
+            )
+            self._send_json_error(
+                403,
+                "Server-side PDF export is restricted to localhost; "
+                "use your browser's Print / Save as PDF instead.",
+            )
+            return
+
         try:
             content_length = int(self.headers.get("Content-Length", 0))
             body_bytes = self.rfile.read(content_length)
@@ -445,6 +464,19 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(pdf_bytes)
 
     def handle_api_triage(self) -> None:
+        client_addr = getattr(self, "client_address", None)
+        client_ip = client_addr[0] if client_addr else None
+        if not _is_loopback_client(client_ip):
+            log_event(
+                _logger,
+                logging.WARNING,
+                "api_triage_blocked",
+                "Blocked triage mutation from non-loopback client (read-only LAN mode)",
+                data={"client_ip": client_ip},
+            )
+            self._send_json_error(403, "Cannot edit: read-only mode (LAN)")
+            return
+
         try:
             content_length = int(self.headers.get("Content-Length", 0))
             body_bytes = self.rfile.read(content_length)
@@ -855,6 +887,40 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+def _is_loopback_client(client_host: str | None) -> bool:
+    """Return True only if client_host is a loopback address or localhost."""
+    if not client_host or not isinstance(client_host, str):
+        return False
+    cleaned = client_host.strip()
+    if not cleaned:
+        return False
+    if cleaned.lower() == "localhost":
+        return True
+    if "%" in cleaned:
+        cleaned = cleaned.split("%", 1)[0]
+    try:
+        addr = ipaddress.ip_address(cleaned)
+    except ValueError:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped.is_loopback
+    return addr.is_loopback
+
+
+def _detect_lan_ip() -> str | None:
+    """Detect the host's outbound LAN IPv4 address via a non-blocking UDP socket probe."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.setblocking(False)
+            sock.connect(("8.8.8.8", 80))
+            ip = str(sock.getsockname()[0]).strip()
+            if not ip or ip.startswith("127.") or ip == "0.0.0.0":
+                return None
+            return ip
+    except OSError:
+        return None
+
+
 def _print_stop_prompt(server: Any) -> None:
     """Print Ctrl+C prompt if server is running in blocking mode and prompt hasn't been emitted."""
     if server is not None and getattr(server, "block", False):
@@ -1008,11 +1074,11 @@ def _launch_browser_gracefully(
 def create_dashboard_server(
     directory: Path,
     preferred_port: int = 8765,
-    host: str = "0.0.0.0",
+    host: str = "127.0.0.1",
     entry_page: str = "report.html",
     repo_path: str | Path | None = None,
 ) -> tuple[http.server.ThreadingHTTPServer, int]:
-    """Create a ThreadingHTTPServer bound to host (default 0.0.0.0).
+    """Create a ThreadingHTTPServer bound to host (default 127.0.0.1).
 
     Tries preferred_port first then port 0.
     """
@@ -1040,7 +1106,7 @@ def create_dashboard_server(
 def run_dashboard_server(
     directory: Path,
     port: int = 8765,
-    host: str = "0.0.0.0",
+    host: str = "127.0.0.1",
     open_browser: bool = True,
     block: bool = True,
     entry_page: str = "report.html",
@@ -1056,7 +1122,7 @@ def run_dashboard_server(
     )
     server.block = block
     clean_entry = entry_page.lstrip("/")
-    display_host = "127.0.0.1" if host in ("0.0.0.0", "127.0.0.1") else host
+    display_host = "127.0.0.1" if host in ("0.0.0.0", "127.0.0.1", "::") else host
     browser_url = (
         f"http://{display_host}:{actual_port}/{clean_entry}"
         if clean_entry
@@ -1064,6 +1130,21 @@ def run_dashboard_server(
     )
 
     sys.stderr.write(f"  ✓ Local dashboard server ready at {browser_url}\n")
+    if host in ("0.0.0.0", "::"):
+        lan_ip = _detect_lan_ip()
+        if lan_ip:
+            lan_url = (
+                f"http://{lan_ip}:{actual_port}/{clean_entry}"
+                if clean_entry
+                else f"http://{lan_ip}:{actual_port}/"
+            )
+            sys.stderr.write(f"  ✓ Network (LAN): {lan_url} (read-only on LAN)\n")
+        else:
+            sys.stderr.write(
+                f"  ✓ Network (LAN): listening on {host}:{actual_port} (read-only on LAN)\n"
+            )
+    elif host in ("127.0.0.1", "localhost", "::1"):
+        sys.stderr.write("    Network: pass --lan (or --host 0.0.0.0) to share on local network\n")
     sys.stderr.flush()
     log_event(
         _logger,
@@ -1076,6 +1157,7 @@ def run_dashboard_server(
             "entry_page": entry_page,
             "url": browser_url,
             "block": block,
+            "lan_enabled": host not in ("127.0.0.1", "localhost", "::1"),
         },
     )
 

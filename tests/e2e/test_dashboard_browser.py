@@ -124,6 +124,62 @@ def test_interactive_triage_flow_and_disk_persistence(
     expect(reloaded_select).to_have_value("FALSE_POSITIVE")
 
 
+def test_readonly_lan_triage_rejection_reverts_ui_and_skips_storage(
+    dashboard: tuple[ManagedDashboardServer, Path],
+    page: Page,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify 403 from /api/triage reverts UI dropdowns, skips localStorage, and shows error."""
+    from erboard.reporting import server as server_mod
+
+    server, reports_dir = dashboard
+    report_files = [
+        f for f in reports_dir.glob("planted-issues_report_*.json") if "hiring" not in f.name
+    ]
+    assert report_files, "No report JSON file found on disk"
+    original_report_text = report_files[0].read_text(encoding="utf-8")
+
+    monkeypatch.setattr(server_mod, "_is_loopback_client", lambda _ip: False)
+    page.goto(server.url)
+    page.evaluate("localStorage.clear()")
+
+    # 1. Card view: select FALSE_POSITIVE -> rejected with 403
+    card_select = page.locator("#findings-container .triage-status-select").first
+    expect(card_select).to_be_visible()
+    expect(card_select).to_have_value("OPEN")
+    card_select.select_option("FALSE_POSITIVE")
+
+    error_toast = page.locator(".toast-notice.toast-error")
+    expect(error_toast).to_be_visible()
+    expect(error_toast).to_contain_text("Cannot edit: read-only mode (LAN)")
+    expect(card_select).to_have_value("OPEN")
+    assert page.locator(".triage-save-badge").count() == 0
+
+    stored_keys = page.evaluate(
+        "Object.keys(localStorage).filter(k => k.startsWith('erb_triage_'))"
+    )
+    assert stored_keys == []
+    assert report_files[0].read_text(encoding="utf-8") == original_report_text
+    assert not (reports_dir / "triage_state.json").exists()
+
+    # 2. Table view: select ACKNOWLEDGED -> rejected with 403 and print label stays Open
+    table_view_btn = page.locator('#view-mode-switcher button[data-view="table"]')
+    table_view_btn.click()
+    table_select = page.locator("#findings-container .findings-table .triage-status-select").first
+    print_status = page.locator(
+        "#findings-container .findings-table .print-only-triage-status"
+    ).first
+    expect(table_select).to_be_visible()
+    expect(table_select).to_have_value("OPEN")
+    assert print_status.text_content() == "Open"
+
+    table_select.select_option("ACKNOWLEDGED")
+    expect(error_toast).to_be_visible()
+    expect(error_toast).to_contain_text("Cannot edit: read-only mode (LAN)")
+    expect(table_select).to_have_value("OPEN")
+    assert print_status.text_content() == "Open"
+
+
 def test_view_mode_switching_and_filtering(
     dashboard: tuple[ManagedDashboardServer, Path],
     page: Page,

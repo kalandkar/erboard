@@ -280,7 +280,8 @@ DASHBOARD_OPTION_SPECS: list[tuple[str, str]] = [
     ("--no-serve", "Do not run the dashboard HTTP server"),
     ("--open", "Automatically open report dashboard in the default browser"),
     ("--no-open", "Do not open report dashboard in the default browser"),
-    ("--host", "Host interface to bind HTTP server to (default: 0.0.0.0)"),
+    ("--lan", "Expose dashboard on your local network (shorthand for --host 0.0.0.0)"),
+    ("--host", "Host interface to bind HTTP server to (default: 127.0.0.1)"),
     ("--port", "Port for local report dashboard HTTP server (default: 8765)"),
 ]
 

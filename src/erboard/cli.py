@@ -2980,9 +2980,14 @@ def dashboard(
         help="Regenerate HTML dashboard templates without running LLM review.",
     ),
     host: str = typer.Option(
-        "0.0.0.0",
+        "127.0.0.1",
         "--host",
-        help="Host interface to bind HTTP server to (default: 0.0.0.0).",
+        help="Host interface to bind HTTP server to (default: 127.0.0.1).",
+    ),
+    lan: bool = typer.Option(
+        False,
+        "--lan",
+        help="Expose dashboard on your local network (shorthand for --host 0.0.0.0).",
     ),
     port: int = typer.Option(
         8765,
@@ -3012,6 +3017,7 @@ def dashboard(
         hiring_signals=hiring_signals,
         refresh_ui=refresh_ui,
         host=host,
+        lan=lan,
         port=port,
         open_browser=open_browser,
         serve=serve,
@@ -3020,18 +3026,34 @@ def dashboard(
     )
 
 
+def _resolve_dashboard_host(host: str, lan: bool) -> str:
+    """Resolve effective HTTP bind host from --host and --lan options."""
+    if lan:
+        if host not in ("127.0.0.1", "0.0.0.0"):
+            err_console = Console(stderr=True)
+            err_console.print(
+                f"Error: --lan cannot be combined with a custom --host ({host}).",
+                highlight=False,
+            )
+            raise typer.Exit(code=2)
+        return "0.0.0.0"
+    return host
+
+
 def _run_dashboard(
     *,
     repository_or_project: str | None,
     hiring_signals: bool,
     refresh_ui: bool,
     host: str,
+    lan: bool = False,
     port: int,
     open_browser: bool,
     serve: bool,
     all_projects: bool,
     debug: bool,
 ) -> None:
+    effective_host = _resolve_dashboard_host(host, lan)
     repo_path: Path | None = None
     pre_resolved: tuple[Path, str] | None = None
 
@@ -3060,7 +3082,7 @@ def _run_dashboard(
                 repository_or_project=repository_or_project,
                 hiring_signals=hiring_signals,
                 refresh_ui=refresh_ui,
-                host=host,
+                host=effective_host,
                 port=port,
                 open_browser=open_browser,
                 serve=serve,
@@ -3190,9 +3212,14 @@ def reports(
         help="Regenerate HTML dashboard templates without running LLM review.",
     ),
     host: str = typer.Option(
-        "0.0.0.0",
+        "127.0.0.1",
         "--host",
-        help="Host interface to bind HTTP server to (default: 0.0.0.0).",
+        help="Host interface to bind HTTP server to (default: 127.0.0.1).",
+    ),
+    lan: bool = typer.Option(
+        False,
+        "--lan",
+        help="Expose dashboard on your local network (shorthand for --host 0.0.0.0).",
     ),
     port: int = typer.Option(
         8765,
@@ -3222,6 +3249,7 @@ def reports(
         hiring_signals=hiring_signals,
         refresh_ui=refresh_ui,
         host=host,
+        lan=lan,
         port=port,
         open_browser=open_browser,
         serve=serve,

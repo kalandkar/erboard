@@ -432,7 +432,7 @@ def test_dashboard_server_static_and_api(tmp_path: Path) -> None:
 
     # Start server in non-blocking daemon thread
     server, port = run_dashboard_server(project_dir, port=0, open_browser=False, block=False)
-    assert server.server_address[0] == "0.0.0.0"
+    assert server.server_address[0] == "127.0.0.1"
     base_url = f"http://127.0.0.1:{port}"
 
     try:
@@ -1740,6 +1740,7 @@ def test_server_api_export_pdf_endpoint(tmp_path: Path) -> None:
             self.path = path
             self.directory = str(proj_dir)
             self.entry_page = "report.html"
+            self.client_address = ("127.0.0.1", 12345)
             self._code = 0
             self._headers: dict[str, str] = {}
 
@@ -1795,6 +1796,7 @@ def test_server_api_export_pdf_fallback(tmp_path: Path) -> None:
             self.path = path
             self.directory = str(proj_dir)
             self.entry_page = "report.html"
+            self.client_address = ("127.0.0.1", 12345)
             self._code = 0
             self._headers: dict[str, str] = {}
 
@@ -1823,6 +1825,68 @@ def test_server_api_export_pdf_fallback(tmp_path: Path) -> None:
         assert handler._code == 501
         res_json = json.loads(handler.wfile.getvalue().decode("utf-8"))
         assert res_json.get("status") == "fallback"
+
+
+def test_is_loopback_client() -> None:
+    """Verify _is_loopback_client accepts loopback/localhost and rejects LAN/remote hosts."""
+    from erboard.reporting.server import _is_loopback_client
+
+    for addr in ("127.0.0.1", "127.0.1.1", "::1", "::1%lo0", "::ffff:127.0.0.1", "localhost"):
+        assert _is_loopback_client(addr) is True
+
+    for addr in ("192.168.1.50", "10.0.0.5", "8.8.8.8", "::ffff:192.168.1.50", "", None):
+        assert _is_loopback_client(addr) is False
+
+
+def test_server_api_export_pdf_blocks_non_loopback_clients(tmp_path: Path) -> None:
+    """Verify POST /api/export-pdf returns 403 JSON and skips rendering for non-loopback IPs."""
+    import io
+    from unittest.mock import patch
+
+    from erboard.reporting.server import DashboardRequestHandler
+
+    proj_dir = tmp_path / "test-proj"
+    proj_dir.mkdir(parents=True, exist_ok=True)
+
+    class TestHandler(DashboardRequestHandler):
+        def __init__(self, req_body: bytes, client_ip: str):
+            self.rfile = io.BytesIO(req_body)
+            self.wfile = io.BytesIO()
+            self.headers = {"Content-Length": str(len(req_body))}
+            self.path = "/api/export-pdf"
+            self.directory = str(proj_dir)
+            self.entry_page = "report.html"
+            self.client_address = (client_ip, 54321)
+            self._code = 0
+            self._headers: dict[str, str] = {}
+
+        def send_response(self, code: int, message: str | None = None) -> None:
+            self._code = code
+
+        def send_header(self, keyword: str, value: str) -> None:
+            self._headers[keyword] = value
+
+        def end_headers(self) -> None:
+            pass
+
+        def send_error(
+            self, code: int, message: str | None = None, explain: str | None = None
+        ) -> None:
+            self._code = code
+
+    payload = {
+        "html": "<!DOCTYPE html><html><body>Untrusted HTML</body></html>",
+        "filename": "remote.pdf",
+    }
+    handler = TestHandler(json.dumps(payload).encode("utf-8"), client_ip="192.168.1.50")
+
+    with patch("erboard.reporting.server.render_html_to_pdf_bytes") as mock_render:
+        handler.do_POST()
+        assert handler._code == 403
+        mock_render.assert_not_called()
+        res_json = json.loads(handler.wfile.getvalue().decode("utf-8"))
+        assert res_json.get("status") == 403
+        assert "localhost" in res_json.get("error", "").lower()
 
 
 def test_render_html_to_pdf_bytes_cli_invocation(tmp_path: Path) -> None:
@@ -2434,6 +2498,7 @@ def test_server_api_triage_endpoint(tmp_path: Path) -> None:
             self.path = path
             self.directory = str(proj_dir)
             self.entry_page = "report.html"
+            self.client_address = ("127.0.0.1", 12345)
             self._code = 0
 
         def send_response(self, code: int, message: str | None = None) -> None:
@@ -2491,6 +2556,73 @@ def test_server_api_triage_endpoint(tmp_path: Path) -> None:
     assert bad_status_handler._code == 400
 
 
+def test_server_api_triage_blocks_non_loopback_clients(tmp_path: Path) -> None:
+    """Verify POST /api/triage returns 403 read-only JSON and leaves disk untouched for LAN IPs."""
+    import io
+
+    from erboard.reporting.server import DashboardRequestHandler
+
+    proj_dir = tmp_path / "test-proj"
+    proj_dir.mkdir(parents=True, exist_ok=True)
+
+    report_payload = {
+        "repository": "test-proj",
+        "findings": [
+            {
+                "id": "sec:1",
+                "category": "security",
+                "title": "SQL Injection in Login",
+                "evidence": ["src/login.py:10"],
+                "triage_status": "open",
+            }
+        ],
+    }
+    report_file = proj_dir / "test-proj_report_01012026_120000.json"
+    original_text = json.dumps(report_payload, indent=2)
+    report_file.write_text(original_text, encoding="utf-8")
+
+    class TestHandler(DashboardRequestHandler):
+        def __init__(self, req_body: bytes, client_ip: str):
+            self.rfile = io.BytesIO(req_body)
+            self.wfile = io.BytesIO()
+            self.headers = {"Content-Length": str(len(req_body))}
+            self.path = "/api/triage"
+            self.directory = str(proj_dir)
+            self.entry_page = "report.html"
+            self.client_address = (client_ip, 54321)
+            self._code = 0
+            self._headers: dict[str, str] = {}
+
+        def send_response(self, code: int, message: str | None = None) -> None:
+            self._code = code
+
+        def send_header(self, keyword: str, value: str) -> None:
+            self._headers[keyword] = value
+
+        def end_headers(self) -> None:
+            pass
+
+        def send_error(
+            self, code: int, message: str | None = None, explain: str | None = None
+        ) -> None:
+            self._code = code
+
+    req_json = {
+        "report_filename": report_file.name,
+        "finding_id": "sec:1",
+        "fingerprint": "security::sql injection in login::src/login.py",
+        "triage_status": "acknowledged",
+    }
+    handler = TestHandler(json.dumps(req_json).encode("utf-8"), client_ip="192.168.1.50")
+    handler.do_POST()
+
+    assert handler._code == 403
+    res_json = json.loads(handler.wfile.getvalue().decode("utf-8"))
+    assert res_json == {"error": "Cannot edit: read-only mode (LAN)", "status": 403}
+    assert report_file.read_text(encoding="utf-8") == original_text
+    assert not (proj_dir / "triage_state.json").exists()
+
+
 def test_ui_ux_tech_stack_header_labels_and_unclipped_title() -> None:
     """Verify UI/UX upgrades:
 
@@ -2537,11 +2669,16 @@ def test_ui_ux_tech_stack_header_labels_and_unclipped_title() -> None:
     assert project_name_css is not None
     assert "text-overflow: ellipsis" not in project_name_css.group(1)
 
-    # 4. Triage persistence & visual confirmation in main.js
+    # 4. Triage persistence, read-only 403 guard & visual confirmation in main.js
     assert "persistTriageStatus" in main_js
     assert "triage-saved-flash" in main_js
     assert "triage-save-badge" in main_js
     assert "triage-select" in main_js
+    assert "res.status === 403" in main_js
+    assert "revertTriageControl" in main_js
+    assert 'showToast(serverMsg, "error")' in main_js
+    assert ".toast-notice.toast-error" in style_css
+    assert ".triage-readonly-flash" in style_css
 
     # 5. Dynamic tech stack rendering in portfolio.js
     assert "renderTechStackSection" in portfolio_js
@@ -2723,7 +2860,10 @@ def test_serve_project_dashboard_with_monkeypatched_browser(
     (tmp_path / "report.html").write_text("<!DOCTYPE html><html>Report</html>", encoding="utf-8")
     mock_open = MagicMock(return_value=True)
 
-    with patch("webbrowser.open", mock_open):
+    with (
+        patch("webbrowser.open", mock_open),
+        patch("erboard.reporting.server._detect_lan_ip", return_value="192.168.1.42"),
+    ):
         server, port = serve_project_dashboard(
             tmp_path,
             port=0,
@@ -2738,10 +2878,44 @@ def test_serve_project_dashboard_with_monkeypatched_browser(
 
             err = capsys.readouterr().err
             assert f"Local dashboard server ready at http://127.0.0.1:{port}/report.html" in err
+            assert (
+                f"Network (LAN): http://192.168.1.42:{port}/report.html (read-only on LAN)" in err
+            )
             assert "Browser launched successfully" in err
         finally:
             server.shutdown()
             server.server_close()
+
+
+def test_run_dashboard_server_local_banner_and_lan_fallback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify local-only banner hint on default host and fallback LAN message when IP unknown."""
+    from unittest.mock import patch
+
+    (tmp_path / "report.html").write_text("<!DOCTYPE html><html>Report</html>", encoding="utf-8")
+
+    # 1. Default 127.0.0.1 emits local-only hint
+    server, port = run_dashboard_server(tmp_path, port=0, open_browser=False, block=False)
+    try:
+        err = capsys.readouterr().err
+        assert f"Local dashboard server ready at http://127.0.0.1:{port}/report.html" in err
+        assert "Network: pass --lan (or --host 0.0.0.0) to share on local network" in err
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    # 2. Explicit 0.0.0.0 when LAN IP cannot be detected emits listening fallback
+    with patch("erboard.reporting.server._detect_lan_ip", return_value=None):
+        server2, port2 = run_dashboard_server(
+            tmp_path, port=0, host="0.0.0.0", open_browser=False, block=False
+        )
+        try:
+            err2 = capsys.readouterr().err
+            assert f"Network (LAN): listening on 0.0.0.0:{port2} (read-only on LAN)" in err2
+        finally:
+            server2.shutdown()
+            server2.server_close()
 
 
 def test_action_button_symmetry_and_mobile_responsive_overflow() -> None:

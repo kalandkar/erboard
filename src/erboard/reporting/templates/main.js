@@ -285,16 +285,23 @@
   }
 
   // Toast Notification
-  function showToast(message) {
+  function showToast(message, variant = "success") {
     const existing = document.querySelector(".toast-notice");
     if (existing) existing.remove();
 
+    const isError = variant === "error" || variant === "warning";
     const toast = document.createElement("div");
-    toast.className = "toast-notice no-print";
+    toast.className = isError ? "toast-notice toast-error no-print" : "toast-notice no-print";
+    const iconHtml = isError
+      ? `<svg class="w-4 h-4 toast-error-icon shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M7 11V7a5 5 0 0110 0v4"></path>
+        </svg>`
+      : `<svg class="w-4 h-4 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+        </svg>`;
     toast.innerHTML = `
-      <svg class="w-4 h-4 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-      </svg>
+      ${iconHtml}
       <span>${escapeHtml(message)}</span>
     `;
     document.body.appendChild(toast);
@@ -302,7 +309,7 @@
       toast.style.opacity = "0";
       toast.style.transition = "opacity 0.3s ease";
       setTimeout(() => toast.remove(), 300);
-    }, 2500);
+    }, isError ? 3200 : 2500);
   }
 
   // PDF Export Flow (Direct Headless Download with Print Fallback)
@@ -667,24 +674,50 @@
     }, 2000);
   }
 
+  const TRIAGE_STATUS_LABELS = {
+    OPEN: "Open",
+    IN_PROGRESS: "In Progress",
+    ACKNOWLEDGED: "Acknowledged",
+    FALSE_POSITIVE: "False Positive",
+  };
+
+  function revertTriageControl(selectEl, prevStatus) {
+    if (!selectEl) return;
+    selectEl.value = prevStatus;
+    selectEl.classList.add("triage-readonly-flash");
+    setTimeout(() => {
+      selectEl.classList.remove("triage-readonly-flash");
+    }, 2000);
+    const parent = selectEl.parentElement;
+    if (parent) {
+      const printSpan = parent.querySelector(".print-only-triage-status");
+      if (printSpan) {
+        printSpan.textContent = TRIAGE_STATUS_LABELS[prevStatus] || "Open";
+      }
+    }
+  }
+
   async function persistTriageStatus(finding, status, selectEl) {
     const normStatus = (status || "open").toLowerCase();
+    const prevStatus = getFindingTriageStatus(finding);
     const fp = typeof finding === "string" ? finding : computeFindingFingerprint(finding);
-    if (typeof finding === "object" && finding !== null) {
-      finding.triage_status = normStatus;
-    }
-    if (fp) {
-      try {
-        const key = getTriageStorageKey();
-        const raw = localStorage.getItem(key);
-        const map = raw ? JSON.parse(raw) : {};
-        map[fp] = normStatus.toUpperCase();
-        localStorage.setItem(key, JSON.stringify(map));
-      } catch (_) { }
-    }
 
-    // Persist to disk via POST /api/triage
-    if (currentReportFilename && typeof finding === "object" && finding !== null) {
+    const commitLocalTriage = () => {
+      if (typeof finding === "object" && finding !== null) {
+        finding.triage_status = normStatus;
+      }
+      if (fp) {
+        setFindingTriageStatus(finding, normStatus);
+      }
+    };
+
+    // Persist to disk via POST /api/triage when served over HTTP(S)
+    if (
+      currentReportFilename &&
+      typeof finding === "object" &&
+      finding !== null &&
+      window.location.protocol !== "file:"
+    ) {
       try {
         const res = await fetch("/api/triage", {
           method: "POST",
@@ -696,6 +729,14 @@
             triage_status: normStatus
           })
         });
+        if (res.status === 403) {
+          const errData = await res.json().catch(() => ({}));
+          const serverMsg = errData.error || "Cannot edit: read-only mode (LAN)";
+          revertTriageControl(selectEl, prevStatus);
+          showToast(serverMsg, "error");
+          return false;
+        }
+        commitLocalTriage();
         if (res.ok) {
           const respData = await res.json().catch(() => ({}));
           if (respData.updated || respData.saved || res.status === 200) {
@@ -708,9 +749,11 @@
           showToast("✓ Triage status saved (local storage)");
         }
       } catch (err) {
+        commitLocalTriage();
         showToast("✓ Triage status saved (local storage)");
       }
     } else {
+      commitLocalTriage();
       showToast("✓ Triage status saved (local storage)");
     }
 
@@ -718,6 +761,7 @@
     if (selectedTriage !== "ALL") {
       applyFindingsFilter();
     }
+    return true;
   }
 
   const updateFindingTriageStatus = persistTriageStatus;
@@ -4219,8 +4263,10 @@
       triageSelect.addEventListener("change", async (e) => {
         e.stopPropagation();
         const selectedOpt = triageOptions.find(o => o.val === e.target.value);
-        if (selectedOpt) printStatusSpan.textContent = selectedOpt.label;
-        await persistTriageStatus(finding, e.target.value, triageSelect);
+        const saved = await persistTriageStatus(finding, e.target.value, triageSelect);
+        if (saved !== false && selectedOpt) {
+          printStatusSpan.textContent = selectedOpt.label;
+        }
       });
       triageCell.appendChild(triageSelect);
 

@@ -3601,6 +3601,13 @@ html.dark .view-mode-btn:hover {
   transition: all 0.2s ease-in-out;
 }
 
+.triage-readonly-flash {
+  outline: 2px solid #f59e0b !important;
+  border-color: #f59e0b !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25) !important;
+  transition: all 0.2s ease-in-out;
+}
+
 .triage-save-badge {
   display: inline-flex;
   align-items: center;
@@ -5648,6 +5655,26 @@ html.dark .pdf-item-sub {
   align-items: center;
   gap: 0.5rem;
   animation: slideUp 0.2s ease-out;
+}
+
+.toast-notice.toast-error {
+  background-color: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+html.dark .toast-notice.toast-error {
+  background-color: #2a1215;
+  color: #fecdd3;
+  border: 1px solid rgba(244, 63, 94, 0.5);
+}
+
+.toast-error-icon {
+  color: #dc2626;
+}
+
+html.dark .toast-error-icon {
+  color: #fb7185;
 }
 
 @keyframes slideUp {
