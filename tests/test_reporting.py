@@ -2081,6 +2081,50 @@ def test_resolve_evidence_exact_line_range_slicing() -> None:
     assert locations == ["src/service.py:28-37"]
 
 
+def test_resolve_evidence_inverted_line_bounds_slices_full_range() -> None:
+    """Verify inverted citation bounds (30, 10) slice lines 10..30 rather than collapsing."""
+    from erboard.evidence.models import EvidenceCitation, EvidenceItem, EvidenceType
+    from erboard.reporting.models import resolve_evidence_for_finding
+    from erboard.review.state import ReviewState
+
+    content_lines = [f"line {i} code" for i in range(1, 101)]
+    item = EvidenceItem(
+        evidence_id="ev-0000000000000101",
+        path="src/service.py",
+        evidence_type=EvidenceType.SOURCE,
+        content="\n".join(content_lines),
+        line_start=1,
+        line_end=100,
+        is_excerpt=False,
+        relevance=1.0,
+        reason="Test file",
+    )
+    state = ReviewState()
+    state.register_evidence_items([item])
+
+    finding = SynthesizedFinding(
+        title="Inverted line citation range",
+        summary="Defect spans lines 10 to 30",
+        finding_ids=["rel:2"],
+        evidence_ids=[item.evidence_id],
+        evidence_citations=[
+            EvidenceCitation(evidence_id=item.evidence_id, line_start=30, line_end=10)
+        ],
+    )
+
+    details, locations = resolve_evidence_for_finding(finding, state)
+    assert len(details) == 1
+    d = details[0]
+    assert d.line_start == 8
+    assert d.line_end == 32
+    assert d.location == "src/service.py:8-32"
+    assert d.is_excerpt is True
+    assert d.excerpt == "\n".join(content_lines[7:32])
+    assert "line 10 code" in d.excerpt
+    assert "line 30 code" in d.excerpt
+    assert locations == ["src/service.py:8-32"]
+
+
 def test_resolve_evidence_fallback_large_file_keyword_anchor() -> None:
     from erboard.evidence.models import EvidenceItem, EvidenceType
     from erboard.reporting.models import MAX_EVIDENCE_EXCERPT_LINES, resolve_evidence_for_finding

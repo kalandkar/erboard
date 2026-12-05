@@ -53,8 +53,9 @@ class EvidenceCitation(BaseModel):
             and self.line_end is not None
             and self.line_start > self.line_end
         ):
-            object.__setattr__(self, "line_start", self.line_end)
-            object.__setattr__(self, "line_end", self.line_start)
+            start, end = self.line_end, self.line_start
+            object.__setattr__(self, "line_start", start)
+            object.__setattr__(self, "line_end", end)
         return self
 
 
