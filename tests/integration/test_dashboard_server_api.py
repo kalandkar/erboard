@@ -55,7 +55,7 @@ def test_static_assets_served_with_no_store_headers(
     """Verify static dashboard assets are served with mandatory no-cache/no-store headers."""
     server, reports_dir = dashboard
 
-    assets = ["/", "/report.html", "/main.js", "/style.css", "/docs.json"]
+    assets = ["/", "/defects", "/report", "/report.html", "/main.js", "/style.css", "/docs.json"]
     for path in assets:
         status, headers, body = _http_get(f"{server.url}{path}")
         assert status == 200, f"Expected 200 for {path}, got {status}"
@@ -65,6 +65,48 @@ def test_static_assets_served_with_no_store_headers(
         assert "no-cache" in cache_control, f"no-cache missing for {path}: {cache_control}"
         assert "no-store" in cache_control, f"no-store missing for {path}: {cache_control}"
         assert "must-revalidate" in cache_control, f"must-revalidate missing for {path}"
+
+
+def test_clean_dashboard_routes_and_trailing_slash_redirects(
+    dashboard: tuple[ManagedDashboardServer, Path],
+) -> None:
+    """Verify /defects, /signals aliases, legacy HTML routes, and 302 trailing-slash redirects."""
+    import http.client
+    import urllib.parse
+
+    server, reports_dir = dashboard
+    (reports_dir / "hiring-signals-report.html").write_text(
+        "<!DOCTYPE html><html><body>HIRING_SIGNALS_INTEGRATION</body></html>",
+        encoding="utf-8",
+    )
+
+    report_html = _http_get(f"{server.url}/report.html")[2]
+    for path in ("/defects", "/report"):
+        status, _, body = _http_get(f"{server.url}{path}")
+        assert status == 200
+        assert body == report_html
+
+    for path in ("/signals", "/hiring-signals", "/hiring-signals-report.html"):
+        status, _, body = _http_get(f"{server.url}{path}")
+        assert status == 200
+        assert b"HIRING_SIGNALS_INTEGRATION" in body
+
+    parsed = urllib.parse.urlparse(server.url)
+    assert parsed.hostname is not None and parsed.port is not None
+    for slash_path, target_location in (
+        ("/defects/", "/defects"),
+        ("/report/", "/defects"),
+        ("/signals/", "/signals"),
+        ("/hiring-signals/", "/signals"),
+    ):
+        conn = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=5)
+        try:
+            conn.request("GET", slash_path)
+            resp = conn.getresponse()
+            assert resp.status == 302
+            assert resp.getheader("Location") == target_location
+        finally:
+            conn.close()
 
 
 def test_api_reports_manifest_and_fallback_rescan(

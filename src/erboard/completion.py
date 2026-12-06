@@ -281,6 +281,7 @@ DASHBOARD_OPTION_SPECS: list[tuple[str, str]] = [
     ("--open", "Automatically open report dashboard in the default browser"),
     ("--no-open", "Do not open report dashboard in the default browser"),
     ("--lan", "Expose dashboard on your local network (shorthand for --host 0.0.0.0)"),
+    ("--no-qr", "Disable terminal QR code when sharing on LAN (--lan)"),
     ("--host", "Host interface to bind HTTP server to (default: 127.0.0.1)"),
     ("--port", "Port for local report dashboard HTTP server (default: 8765)"),
 ]

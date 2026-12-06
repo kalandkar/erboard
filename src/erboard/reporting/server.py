@@ -26,6 +26,7 @@ from erboard.reporting.html_dashboard import (
     scan_hiring_signals_reports_dir,
     scan_reports_dir,
 )
+from erboard.reporting.qr import render_terminal_qr
 from erboard.repository.ignore import IgnoreMatcher
 from erboard.repository.scanner import SECRET_DIRECTORIES, is_secret_or_credential_file
 from erboard.repository.secret_redactor import redact_secrets
@@ -664,20 +665,55 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
             ):
                 self.path = "/portfolio_manifest.json"
 
-        if path == "/":
+        if path in ("/defects/", "/report/"):
+            location = f"/defects?{parsed_url.query}" if parsed_url.query else "/defects"
+            self.send_response(302)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
+        if path in ("/signals/", "/hiring-signals/"):
+            location = f"/signals?{parsed_url.query}" if parsed_url.query else "/signals"
+            self.send_response(302)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
+        if path in ("/defects", "/report"):
+            self.path = f"/report.html?{parsed_url.query}" if parsed_url.query else "/report.html"
+        elif path in ("/signals", "/hiring-signals"):
+            self.path = (
+                f"/hiring-signals-report.html?{parsed_url.query}"
+                if parsed_url.query
+                else "/hiring-signals-report.html"
+            )
+        elif path == "/":
             dir_path = Path(self.directory) if self.directory else Path.cwd()
-            if hasattr(self, "entry_page") and self.entry_page:
-                self.path = f"/{self.entry_page}"
+            entry_page_attr = getattr(self, "entry_page", None)
+            if entry_page_attr and entry_page_attr.lstrip("/") != "report.html":
+                self.path = f"/{entry_page_attr.lstrip('/')}"
             elif (
                 not (dir_path / "report.html").is_file()
                 and (dir_path / "hiring-signals-report.html").is_file()
             ):
                 self.path = "/hiring-signals-report.html"
+            elif entry_page_attr:
+                self.path = f"/{entry_page_attr.lstrip('/')}"
             else:
                 self.path = "/report.html"
 
         # Check for initial browser tab connection confirmation
-        target_pages = {"/", "/report.html", "/hiring-signals-report.html"}
+        target_pages = {
+            "/",
+            "/defects",
+            "/report",
+            "/report.html",
+            "/signals",
+            "/hiring-signals",
+            "/hiring-signals-report.html",
+        }
         entry_page_attr = getattr(self, "entry_page", None)
         if entry_page_attr:
             target_pages.add(f"/{entry_page_attr.lstrip('/')}")
@@ -686,7 +722,7 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
             server = getattr(self, "server", None)
             if server is not None and not getattr(server, "initial_page_connected", False):
                 server.initial_page_connected = True
-                page_name = self.path.lstrip("/")
+                page_name = self.path.split("?", 1)[0].lstrip("/")
                 if page_name not in ("report.html", "hiring-signals-report.html"):
                     page_name = entry_page_attr.lstrip("/") if entry_page_attr else "report.html"
 
@@ -1103,6 +1139,25 @@ def create_dashboard_server(
         return server, server.server_address[1]
 
 
+def _entry_page_to_route(entry_page: str) -> str:
+    """Map an entry HTML filename to its clean intent-based URL route."""
+    cleaned = entry_page.lstrip("/")
+    if cleaned == "report.html":
+        return "defects"
+    if cleaned == "hiring-signals-report.html":
+        return "signals"
+    return cleaned
+
+
+def _should_render_qr(host: str, lan_url: str | None, show_qr: bool) -> bool:
+    """Return True when a terminal QR code should be rendered to stderr for LAN sharing."""
+    if not show_qr or not lan_url or _is_loopback_client(host):
+        return False
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return False
+    return bool(getattr(sys.stderr, "isatty", lambda: False)())
+
+
 def run_dashboard_server(
     directory: Path,
     port: int = 8765,
@@ -1111,6 +1166,7 @@ def run_dashboard_server(
     block: bool = True,
     entry_page: str = "report.html",
     repo_path: str | Path | None = None,
+    show_qr: bool = True,
 ) -> tuple[http.server.ThreadingHTTPServer, int]:
     """Run local HTTP server and optionally open the user's default browser."""
     server, actual_port = create_dashboard_server(
@@ -1121,21 +1177,22 @@ def run_dashboard_server(
         repo_path=repo_path,
     )
     server.block = block
-    clean_entry = entry_page.lstrip("/")
+    route = _entry_page_to_route(entry_page)
     display_host = "127.0.0.1" if host in ("0.0.0.0", "127.0.0.1", "::") else host
     browser_url = (
-        f"http://{display_host}:{actual_port}/{clean_entry}"
-        if clean_entry
+        f"http://{display_host}:{actual_port}/{route}"
+        if route
         else f"http://{display_host}:{actual_port}/"
     )
 
     sys.stderr.write(f"  ✓ Local dashboard server ready at {browser_url}\n")
+    lan_url: str | None = None
     if host in ("0.0.0.0", "::"):
         lan_ip = _detect_lan_ip()
         if lan_ip:
             lan_url = (
-                f"http://{lan_ip}:{actual_port}/{clean_entry}"
-                if clean_entry
+                f"http://{lan_ip}:{actual_port}/{route}"
+                if route
                 else f"http://{lan_ip}:{actual_port}/"
             )
             sys.stderr.write(f"  ✓ Network (LAN): {lan_url} (read-only on LAN)\n")
@@ -1143,8 +1200,19 @@ def run_dashboard_server(
             sys.stderr.write(
                 f"  ✓ Network (LAN): listening on {host}:{actual_port} (read-only on LAN)\n"
             )
-    elif host in ("127.0.0.1", "localhost", "::1"):
+    elif _is_loopback_client(host):
         sys.stderr.write("    Network: pass --lan (or --host 0.0.0.0) to share on local network\n")
+    else:
+        lan_url = browser_url
+        sys.stderr.write(f"  ✓ Network (LAN): {lan_url} (read-only on LAN)\n")
+
+    if _should_render_qr(host, lan_url, show_qr):
+        assert lan_url is not None
+        qr_block = render_terminal_qr(lan_url)
+        if qr_block:
+            sys.stderr.write("    Scan to open on phone/tablet (read-only LAN view):\n")
+            sys.stderr.write(f"{qr_block}\n")
+
     sys.stderr.flush()
     log_event(
         _logger,

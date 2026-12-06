@@ -571,6 +571,7 @@ def test_dashboard_and_reports_completions_include_targets_and_options_without_l
     assert "saved-proj" not in after_vals
     assert "all" not in after_vals
     assert "--lan" in after_vals
+    assert "--no-qr" in after_vals
     assert after_vals == [opt for opt, _ in DASHBOARD_OPTION_SPECS]
 
 

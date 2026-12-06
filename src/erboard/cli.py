@@ -2989,6 +2989,11 @@ def dashboard(
         "--lan",
         help="Expose dashboard on your local network (shorthand for --host 0.0.0.0).",
     ),
+    qr: bool = typer.Option(
+        True,
+        "--qr/--no-qr",
+        help="Show terminal QR code when sharing on LAN (--lan / --host 0.0.0.0).",
+    ),
     port: int = typer.Option(
         8765,
         "--port",
@@ -3018,6 +3023,7 @@ def dashboard(
         refresh_ui=refresh_ui,
         host=host,
         lan=lan,
+        qr=qr,
         port=port,
         open_browser=open_browser,
         serve=serve,
@@ -3047,6 +3053,7 @@ def _run_dashboard(
     refresh_ui: bool,
     host: str,
     lan: bool = False,
+    qr: bool = True,
     port: int,
     open_browser: bool,
     serve: bool,
@@ -3083,6 +3090,7 @@ def _run_dashboard(
                 hiring_signals=hiring_signals,
                 refresh_ui=refresh_ui,
                 host=effective_host,
+                qr=qr,
                 port=port,
                 open_browser=open_browser,
                 serve=serve,
@@ -3111,6 +3119,7 @@ def _execute_dashboard(
     open_browser: bool,
     serve: bool,
     all_projects: bool,
+    qr: bool = True,
     pre_resolved: tuple[Path, str] | None = None,
 ) -> None:
     if all_projects or repository_or_project in ("all", "--all"):
@@ -3181,6 +3190,8 @@ def _execute_dashboard(
         }
         if entry_page != "report.html":
             server_kwargs["entry_page"] = entry_page
+        if not qr:
+            server_kwargs["show_qr"] = False
 
         run_dashboard_server(
             target_dir,
@@ -3221,6 +3232,11 @@ def reports(
         "--lan",
         help="Expose dashboard on your local network (shorthand for --host 0.0.0.0).",
     ),
+    qr: bool = typer.Option(
+        True,
+        "--qr/--no-qr",
+        help="Show terminal QR code when sharing on LAN (--lan / --host 0.0.0.0).",
+    ),
     port: int = typer.Option(
         8765,
         "--port",
@@ -3250,6 +3266,7 @@ def reports(
         refresh_ui=refresh_ui,
         host=host,
         lan=lan,
+        qr=qr,
         port=port,
         open_browser=open_browser,
         serve=serve,

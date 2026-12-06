@@ -2874,13 +2874,11 @@ def test_serve_project_dashboard_with_monkeypatched_browser(
         try:
             assert mock_open.called
             called_url = mock_open.call_args[0][0]
-            assert called_url == f"http://127.0.0.1:{port}/report.html"
+            assert called_url == f"http://127.0.0.1:{port}/defects"
 
             err = capsys.readouterr().err
-            assert f"Local dashboard server ready at http://127.0.0.1:{port}/report.html" in err
-            assert (
-                f"Network (LAN): http://192.168.1.42:{port}/report.html (read-only on LAN)" in err
-            )
+            assert f"Local dashboard server ready at http://127.0.0.1:{port}/defects" in err
+            assert f"Network (LAN): http://192.168.1.42:{port}/defects (read-only on LAN)" in err
             assert "Browser launched successfully" in err
         finally:
             server.shutdown()
@@ -2899,7 +2897,7 @@ def test_run_dashboard_server_local_banner_and_lan_fallback(
     server, port = run_dashboard_server(tmp_path, port=0, open_browser=False, block=False)
     try:
         err = capsys.readouterr().err
-        assert f"Local dashboard server ready at http://127.0.0.1:{port}/report.html" in err
+        assert f"Local dashboard server ready at http://127.0.0.1:{port}/defects" in err
         assert "Network: pass --lan (or --host 0.0.0.0) to share on local network" in err
     finally:
         server.shutdown()
@@ -2916,6 +2914,146 @@ def test_run_dashboard_server_local_banner_and_lan_fallback(
         finally:
             server2.shutdown()
             server2.server_close()
+
+
+def test_dashboard_server_clean_routes_and_trailing_slash_redirects(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify clean /defects and /signals routes, aliases, legacy HTML paths, and 302 redirects."""
+    import http.client
+
+    (tmp_path / "report.html").write_text(
+        "<!DOCTYPE html><html><body>DEFECT_REPORT_HTML</body></html>", encoding="utf-8"
+    )
+    (tmp_path / "hiring-signals-report.html").write_text(
+        "<!DOCTYPE html><html><body>HIRING_SIGNALS_HTML</body></html>", encoding="utf-8"
+    )
+
+    server, port = run_dashboard_server(tmp_path, port=0, open_browser=False, block=False)
+    server.quiet = False
+    base_url = f"http://127.0.0.1:{port}"
+    try:
+        for path in ("/defects", "/report", "/report.html"):
+            with urllib.request.urlopen(f"{base_url}{path}") as resp:
+                assert resp.status == 200
+                assert b"DEFECT_REPORT_HTML" in resp.read()
+
+        # First load on /defects triggers initial browser tab connection confirmation
+        err = capsys.readouterr().err
+        assert "Browser tab connected — report.html loaded" in err
+
+        for path in ("/signals", "/hiring-signals", "/hiring-signals-report.html"):
+            with urllib.request.urlopen(f"{base_url}{path}") as resp:
+                assert resp.status == 200
+                assert b"HIRING_SIGNALS_HTML" in resp.read()
+
+        for slash_path, expected_loc in (
+            ("/defects/", "/defects"),
+            ("/report/", "/defects"),
+            ("/signals/", "/signals"),
+            ("/hiring-signals/", "/signals"),
+        ):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                conn.request("GET", slash_path)
+                resp = conn.getresponse()
+                assert resp.status == 302
+                assert resp.getheader("Location") == expected_loc
+            finally:
+                conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_run_dashboard_server_lan_qr_rendering_and_suppression(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify QR renders only for LAN + TTY + show_qr=True and suppresses otherwise."""
+    import sys
+
+    (tmp_path / "report.html").write_text("<!DOCTYPE html><html>Report</html>", encoding="utf-8")
+    (tmp_path / "hiring-signals-report.html").write_text(
+        "<!DOCTYPE html><html>Signals</html>", encoding="utf-8"
+    )
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr("erboard.reporting.server._detect_lan_ip", lambda: "192.168.1.42")
+
+    # 1. LAN mode + TTY + show_qr=True -> prints QR block
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)
+    srv1, port1 = run_dashboard_server(
+        tmp_path,
+        port=0,
+        host="0.0.0.0",
+        open_browser=False,
+        block=False,
+        entry_page="hiring-signals-report.html",
+        show_qr=True,
+    )
+    try:
+        err1 = capsys.readouterr().err
+        assert f"Network (LAN): http://192.168.1.42:{port1}/signals (read-only on LAN)" in err1
+        assert "Scan to open on phone/tablet (read-only LAN view):" in err1
+        assert "\x1b[30;107m" in err1
+    finally:
+        srv1.shutdown()
+        srv1.server_close()
+
+    # 2. show_qr=False -> suppresses QR
+    srv2, port2 = run_dashboard_server(
+        tmp_path,
+        port=0,
+        host="0.0.0.0",
+        open_browser=False,
+        block=False,
+        show_qr=False,
+    )
+    try:
+        err2 = capsys.readouterr().err
+        assert f"Network (LAN): http://192.168.1.42:{port2}/defects (read-only on LAN)" in err2
+        assert "Scan to open on phone/tablet" not in err2
+        assert "\x1b[30;107m" not in err2
+    finally:
+        srv2.shutdown()
+        srv2.server_close()
+
+    # 3. host="127.0.0.1" -> suppresses QR
+    srv3, _ = run_dashboard_server(
+        tmp_path,
+        port=0,
+        host="127.0.0.1",
+        open_browser=False,
+        block=False,
+        show_qr=True,
+    )
+    try:
+        err3 = capsys.readouterr().err
+        assert "Scan to open on phone/tablet" not in err3
+        assert "\x1b[30;107m" not in err3
+    finally:
+        srv3.shutdown()
+        srv3.server_close()
+
+    # 4. stderr.isatty() is False -> suppresses QR
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: False, raising=False)
+    srv4, _ = run_dashboard_server(
+        tmp_path,
+        port=0,
+        host="0.0.0.0",
+        open_browser=False,
+        block=False,
+        show_qr=True,
+    )
+    try:
+        err4 = capsys.readouterr().err
+        assert "Scan to open on phone/tablet" not in err4
+        assert "\x1b[30;107m" not in err4
+    finally:
+        srv4.shutdown()
+        srv4.server_close()
 
 
 def test_action_button_symmetry_and_mobile_responsive_overflow() -> None:

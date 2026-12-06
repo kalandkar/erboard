@@ -37,6 +37,7 @@ from erboard.reporting.models import (
     ReviewReport,
     ReviewStatistics,
 )
+from erboard.reporting.qr import encode_qr_matrix, render_terminal_qr
 from erboard.reporting.server import (
     _launch_browser_gracefully,
     find_headless_browser_binary,
@@ -49,8 +50,10 @@ __all__ = [
     "DASHBOARD_UI_VERSION",
     "_launch_browser_gracefully",
     "backfill_reports_contributors",
+    "encode_qr_matrix",
     "find_headless_browser_binary",
     "render_html_to_pdf_bytes",
+    "render_terminal_qr",
     "AgentExecutionReport",
     "ArchetypeProfile",
     "ContributorAttribution",
