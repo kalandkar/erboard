@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +26,28 @@ _ENV_SOURCES: dict[str, str] = {}
 _ENV_VALUES: dict[str, str] = {}
 _LOADED_ENV_FILES: list[str] = []
 _LAST_LOGGED_ENV_KEY: tuple[str, str | None, tuple[str, ...]] | None = None
+_LAST_LOGGED_BLOCKED_KEYS: set[tuple[str, str | None, str, tuple[str, ...]]] = set()
+_LAST_WARNED_BLOCKED_KEYS: set[tuple[str, str | None, str, tuple[str, ...]]] = set()
+
+# Explicit allowlist of non-privileged review-tuning keys permitted from a trusted
+# target repository .env file. Secrets, endpoints, binary paths, and state/consent
+# overrides are strictly excluded.
+REPO_ENV_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "ERB_LLM_PROVIDER",
+        "ERB_LLM_MODEL",
+        "ERB_GEMINI_MODEL",
+        "ERB_OPENROUTER_MODEL",
+        "ERB_OPENROUTER_ZDR",
+        "ERB_OLLAMA_MODEL",
+        "ERB_OLLAMA_REASONING_EFFORT",
+        "ERB_VERTEX_PROJECT",
+        "ERB_VERTEX_LOCATION",
+        "ERB_LLM_TIMEOUT_SECONDS",
+        "ERB_LLM_MAX_RETRIES",
+        "ERB_LOG_LEVEL",
+    }
+)
 
 
 def emit_env_resolved_log(target_repo: Path | str | None = None) -> None:
@@ -168,12 +191,74 @@ def load_vertex_locations() -> list[dict[str, Any]]:
     return []
 
 
-def load_layered_env(target_repo: Path | str | None = None) -> None:
+def _emit_blocked_repo_env_warning(
+    target_repo: Path | str | None,
+    src_label: str,
+    blocked_keys: set[str],
+) -> None:
+    """Log blocked repo env key names (never values) and emit a concise stderr warning."""
+    if not blocked_keys:
+        return
+
+    sorted_blocked = sorted(blocked_keys)
+    resolved_repo: str | None = None
+    if target_repo is not None:
+        try:
+            resolved_repo = str(Path(target_repo).resolve())
+        except Exception:
+            resolved_repo = str(target_repo)
+
+    pytest_id = os.environ.get("PYTEST_CURRENT_TEST", "")
+    warn_sig = (pytest_id, resolved_repo, src_label, tuple(sorted_blocked))
+    if warn_sig not in _LAST_WARNED_BLOCKED_KEYS:
+        _LAST_WARNED_BLOCKED_KEYS.add(warn_sig)
+        keys_preview = ", ".join(sorted_blocked)
+        sys.stderr.write(
+            f"Warning: Blocked non-allowlisted key(s) in {src_label}: {keys_preview}\n"
+        )
+        sys.stderr.flush()
+
+    try:
+        import logging
+
+        erboard_root = logging.getLogger("erboard")
+        if not erboard_root.handlers:
+            return
+
+        from erboard.logging import _ctx_run_id, get_logger, log_event
+
+        run_id = _ctx_run_id.get() or f"handler:{id(erboard_root.handlers[0])}"
+        log_sig = (run_id, resolved_repo, src_label, tuple(sorted_blocked))
+        if log_sig in _LAST_LOGGED_BLOCKED_KEYS:
+            return
+        _LAST_LOGGED_BLOCKED_KEYS.add(log_sig)
+
+        log_event(
+            get_logger(__name__),
+            logging.WARNING,
+            "repo_env_keys_blocked",
+            f"Blocked {len(sorted_blocked)} non-allowlisted env key(s) from {src_label}",
+            data={
+                "blocked_keys": sorted_blocked,
+                "source": src_label,
+            },
+        )
+    except Exception:
+        pass
+
+
+def load_layered_env(
+    target_repo: Path | str | None = None,
+    *,
+    trust_repo_env: bool = False,
+) -> None:
     """Load environment variables with layered precedence:
 
     1. Process environment (os.environ): Highest priority; never overridden by files.
-    2. Target repository .env (<target_repo>/.erboard/.env, <target_repo>/.env, or cwd .env):
-       Overrides global settings, but does not overwrite explicit process environment.
+    2. Target repository .env (<target_repo>/.erboard/.env and <target_repo>/.env):
+       Loaded ONLY when `trust_repo_env=True` and strictly filtered through
+       `REPO_ENV_ALLOWLIST`. Overrides global settings, but does not overwrite
+       explicit process environment.
     3. Global ~/.erboard/.env:
        Fallback defaults across all runs.
     """
@@ -196,8 +281,8 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
         except Exception:
             pass
 
-    # 2. Target repository candidate .env files
-    if target_repo is not None:
+    # 2. Target repository candidate .env files (explicit opt-in + strict allowlist)
+    if target_repo is not None and trust_repo_env is True:
         candidates: list[Path] = []
         try:
             repo_path = Path(target_repo).resolve()
@@ -211,20 +296,27 @@ def load_layered_env(target_repo: Path | str | None = None) -> None:
             pass
 
         repo_values: dict[str, tuple[str, str]] = {}
+        blocked_by_source: dict[str, set[str]] = {}
         for candidate in candidates:
             if candidate.is_file():
+                source_label = (
+                    "<repo>/.erboard/.env"
+                    if candidate.name == ".env" and candidate.parent.name == ".erboard"
+                    else "<repo>/.env"
+                )
                 try:
                     loaded_files.append(str(candidate))
                     for k, v in dotenv_values(candidate).items():
+                        if k not in REPO_ENV_ALLOWLIST:
+                            blocked_by_source.setdefault(source_label, set()).add(k)
+                            continue
                         if v is not None and k not in repo_values:
-                            source_label = (
-                                "<repo>/.erboard/.env"
-                                if candidate.name == ".env" and candidate.parent.name == ".erboard"
-                                else "<repo>/.env"
-                            )
                             repo_values[k] = (v, source_label)
                 except Exception:
                     pass
+
+        for src_label, blocked_keys in blocked_by_source.items():
+            _emit_blocked_repo_env_warning(target_repo, src_label, blocked_keys)
 
         for key, (val, src_label) in repo_values.items():
             if key not in os.environ or os.environ.get(key) == _LOADED_FROM_GLOBAL_ENV.get(key):
@@ -289,8 +381,6 @@ def save_global_env_vars(mapping: dict[str, str]) -> Path:
 
 def prompt_and_save_api_key(config: LLMConfig) -> LLMConfig:
     """Interactively prompt for a missing API key and persist it to ~/.erboard/.env."""
-    import sys
-
     is_interactive = (
         sys.stdin.isatty()
         and sys.stdout.isatty()

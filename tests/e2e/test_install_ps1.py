@@ -69,7 +69,7 @@ def test_powershell_scripts_help() -> None:
     )
     assert res_install.returncode == 0, f"install.ps1 -Help failed:\n{res_install.stderr}"
     assert "Usage: .\\install.ps1" in res_install.stdout
-    assert "One-liner with switches:" in res_install.stdout
+    assert "One-liner:" in res_install.stdout
     assert "-Editable" in res_install.stdout
     assert "-NoSetup" in res_install.stdout
 

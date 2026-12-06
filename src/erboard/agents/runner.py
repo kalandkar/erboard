@@ -192,7 +192,7 @@ class AgentRunner:
         agents: Sequence[Agent] | AgentRegistry | None = None,
         llm: LLMProvider | None = None,
         provider: str = "gemini",
-        model: str = "gemini-3.1-flash-lite",
+        model: str = "gemini-3.5-flash-lite",
         profile: str = "full",
         clock: ReviewClock | None = None,
         progress: ProgressReporter | None = None,

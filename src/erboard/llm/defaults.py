@@ -1,9 +1,9 @@
 from erboard.llm.config import LLMProviderName
 
 DEFAULT_MODELS: dict[LLMProviderName, str] = {
-    LLMProviderName.GEMINI: "gemini-3.1-flash-lite",
+    LLMProviderName.GEMINI: "gemini-3.5-flash-lite",
     LLMProviderName.VERTEX_AI: "gemini-3.5-flash-lite",
-    LLMProviderName.OPENROUTER: "google/gemini-2.5-flash",
+    LLMProviderName.OPENROUTER: "cohere/north-mini-code:free",
     LLMProviderName.OLLAMA: "qwen3.5:9b",
 }
 

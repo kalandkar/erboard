@@ -798,12 +798,12 @@ def test_env_resolved_dedup_and_dashboard_browser_connected(
     repo.mkdir()
     (repo / ".env").write_text("ERB_OLLAMA_MODEL=qwen3.5:9b\n", encoding="utf-8")
 
-    load_layered_env(repo)
+    load_layered_env(repo, trust_repo_env=True)
     with logging_session("review", repo_path=repo, debug=True) as session:
         emit_env_resolved_log(repo)
         # Repeat calls in the same run must not emit duplicate INFO env_resolved records
-        load_layered_env(repo)
-        load_layered_env(str(repo.resolve()))
+        load_layered_env(repo, trust_repo_env=True)
+        load_layered_env(str(repo.resolve()), trust_repo_env=True)
 
         report_dir = tmp_path / "reports"
         report_dir.mkdir()

@@ -31,8 +31,8 @@ def _free_model_zdr_error(model: str) -> str:
     return (
         f"OpenRouter Zero Data Retention (--zdr) cannot be used with ':free' models "
         f"('{model}'), as free endpoints do not support ZDR. Please specify a paid "
-        "ZDR-compatible model using '--model <model>' (e.g., 'anthropic/claude-3.5-sonnet' "
-        "or 'google/gemini-2.5-flash')."
+        "ZDR-compatible model using '--model <model>' (e.g., 'anthropic/claude-sonnet-5.5' "
+        "or 'google/gemini-3.5-flash-lite')."
     )
 
 
@@ -55,6 +55,8 @@ class ReviewConfig(BaseModel):
     profiles: list[ReviewProfile] = Field(default_factory=lambda: [ReviewProfile.AUTO])
     skip: list[str] = Field(default_factory=list)
     agent_config: Path | None = None
+    trust_repo_env: bool = False
+    trust_repo_config: bool = False
     output_format: OutputFormat = OutputFormat.TERMINAL
     fail_on: FailureThreshold = FailureThreshold.NONE
     output: Path | None = None
@@ -219,6 +221,8 @@ def resolve_review_config(
     debug: bool = False,
     skip: Sequence[str] | str | None = None,
     agent_config: Path | str | None = None,
+    trust_repo_env: bool = False,
+    trust_repo_config: bool = False,
     serve: bool | None = None,
     refresh_ui: bool = False,
     include_hiring_signals: bool | None = None,
@@ -264,7 +268,7 @@ def resolve_review_config(
     if repo_path.is_dir():
         from erboard.llm.settings import load_layered_env
 
-        load_layered_env(repo_path)
+        load_layered_env(repo_path, trust_repo_env=trust_repo_env)
 
     from erboard.llm.settings import get_openrouter_zdr, get_provider_model
 
@@ -305,6 +309,8 @@ def resolve_review_config(
         debug=debug,
         skip=skip if skip is not None else [],
         agent_config=agent_config,
+        trust_repo_env=trust_repo_env,
+        trust_repo_config=trust_repo_config,
         serve=serve,
         refresh_ui=refresh_ui,
         include_hiring_signals=bool(chosen_hs) if chosen_hs is not None else False,

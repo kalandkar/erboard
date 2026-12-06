@@ -143,6 +143,8 @@ def test_review_options_relevance_ordering() -> None:
     assert "--resume" not in opts
     assert "--no-resume" not in opts
     assert "--fresh" in opts
+    assert "--trust-repo-env" in opts
+    assert "--trust-repo-config" in opts
 
     for opt, desc in completions:
         assert opt.startswith("-")

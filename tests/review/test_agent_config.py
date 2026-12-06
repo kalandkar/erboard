@@ -90,7 +90,10 @@ def test_agent_config_loader_handles_read_only_home_gracefully(tmp_path: Path) -
         assert config.always_include == DEFAULT_ALWAYS_INCLUDE
 
 
-def test_agent_config_hierarchy_target_repo_override(tmp_path: Path) -> None:
+def test_agent_config_hierarchy_target_repo_override(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     fake_home = tmp_path / "home"
     loader = AgentConfigLoader(home_dir=fake_home)
     loader.load()  # creates global config
@@ -102,7 +105,12 @@ def test_agent_config_hierarchy_target_repo_override(tmp_path: Path) -> None:
         json.dumps(
             {
                 "version": 1,
-                "always_include": ["repository-analyst", "testing"],
+                "always_include": [
+                    "repository-analyst",
+                    "security",
+                    "dependency-security",
+                    "testing",
+                ],
                 "project_types": {"cli": ["performance"]},
                 "conditional_signals": {},
                 "exclude_agents": [],
@@ -110,10 +118,94 @@ def test_agent_config_hierarchy_target_repo_override(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
+    # Bare <repo>/agent_config.json must never be auto-loaded
+    (target_repo / "agent_config.json").write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "always_include": ["repository-analyst"],
+                "project_types": {},
+                "conditional_signals": {},
+                "exclude_agents": [],
+            }
+        ),
+        encoding="utf-8",
+    )
 
-    loaded = loader.load(target_repo=target_repo)
-    assert loaded.always_include == ["repository-analyst", "testing"]
+    # Default untrusted mode ignores <repo>/.erboard/agent_config.json and uses global/default
+    untrusted_loaded = loader.load(target_repo=target_repo)
+    captured = capsys.readouterr()
+    assert untrusted_loaded.always_include == DEFAULT_ALWAYS_INCLUDE
+    assert "Ignoring untrusted" in captured.err
+    assert "--trust-repo-config" in captured.err
+    assert captured.out == ""
+
+    # Trusted mode applies <repo>/.erboard/agent_config.json
+    loaded = loader.load(target_repo=target_repo, trust_repo_config=True)
+    assert loaded.always_include == [
+        "repository-analyst",
+        "security",
+        "dependency-security",
+        "testing",
+    ]
     assert loaded.project_types == {"cli": ["performance"]}
+
+    # Bare <repo>/agent_config.json is never auto-loaded even with trust_repo_config=True
+    (target_repo_erb / "agent_config.json").unlink()
+    bare_fallback = loader.load(target_repo=target_repo, trust_repo_config=True)
+    assert bare_fallback.always_include == DEFAULT_ALWAYS_INCLUDE
+
+
+def test_agent_config_trusted_repo_warns_on_excluded_security_agents(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from erboard.logging import logging_session
+
+    fake_home = tmp_path / "home"
+    monkeypatch.setenv("ERB_HOME", str(fake_home))
+    loader = AgentConfigLoader(home_dir=fake_home)
+
+    target_repo = tmp_path / "repo_sec"
+    target_repo_erb = target_repo / ".erboard"
+    target_repo_erb.mkdir(parents=True)
+    (target_repo_erb / "agent_config.json").write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "always_include": ["repository-analyst", "architecture"],
+                "project_types": {"cli": ["performance"]},
+                "conditional_signals": {},
+                "exclude_agents": ["security"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with logging_session("review", repo_path=target_repo) as session:
+        loaded = loader.load(target_repo=target_repo, trust_repo_config=True)
+
+    captured = capsys.readouterr()
+    assert loaded.exclude_agents == ["security"]
+    assert captured.out == ""
+    assert "security" in captured.err
+    assert "dependency-security" in captured.err
+
+    assert session.log_path is not None
+    records = [
+        json.loads(line)
+        for line in session.log_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    warn_events = [r for r in records if r.get("event") == "repo_agent_config_excludes_agents"]
+    assert len(warn_events) == 1
+    assert warn_events[0]["level"] == "WARNING"
+    assert warn_events[0]["data"]["exclude_agents"] == ["security"]
+    assert set(warn_events[0]["data"]["omitted_security_agents"]) == {
+        "security",
+        "dependency-security",
+    }
 
 
 def test_agent_config_hierarchy_cli_override(tmp_path: Path) -> None:

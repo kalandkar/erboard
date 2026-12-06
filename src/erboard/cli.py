@@ -1510,7 +1510,7 @@ def analyze(
     """Analyze repository structure."""
     from erboard.llm.settings import load_layered_env
 
-    load_layered_env(repository)
+    load_layered_env()
     root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
     with logging_session(
         "analyze", repo_path=repository, debug=bool(root_state.get("debug", False))
@@ -1575,7 +1575,7 @@ def evidence(
     """Display selected repository evidence."""
     from erboard.llm.settings import load_layered_env
 
-    load_layered_env(repository)
+    load_layered_env()
     root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
     with logging_session(
         "evidence", repo_path=repository, debug=bool(root_state.get("debug", False))
@@ -1748,6 +1748,21 @@ def review(
         "--agent-config",
         help="Path to agent configuration file.",
     ),
+    trust_repo_env: bool = typer.Option(
+        False,
+        "--trust-repo-env",
+        help=(
+            "Opt in to loading safe model/timeout overrides from <repo>/.erboard/.env "
+            "or <repo>/.env (API keys, base URLs, and binary paths are always blocked)."
+        ),
+    ),
+    trust_repo_config: bool = typer.Option(
+        False,
+        "--trust-repo-config",
+        help=(
+            "Opt in to loading <repo>/.erboard/agent_config.json for --profile auto customization."
+        ),
+    ),
     debug: bool = typer.Option(
         False,
         "--debug",
@@ -1805,7 +1820,7 @@ def review(
 
     from erboard.llm.settings import emit_env_resolved_log, load_layered_env
 
-    load_layered_env(repository)
+    load_layered_env(repository, trust_repo_env=trust_repo_env)
 
     with logging_session("review", repo_path=repository, debug=selected_debug) as log_session:
         emit_env_resolved_log(repository)
@@ -1826,6 +1841,8 @@ def review(
                 debug=selected_debug,
                 skip=skip,
                 agent_config=agent_config,
+                trust_repo_env=trust_repo_env,
+                trust_repo_config=trust_repo_config,
                 serve=serve,
                 refresh_ui=refresh_ui,
                 include_hiring_signals=hiring_signals,
@@ -1921,6 +1938,7 @@ def review(
                 loaded_agent_config = AgentConfigLoader().load(
                     target_repo=review_config.repository,
                     config_path=review_config.agent_config,
+                    trust_repo_config=review_config.trust_repo_config,
                 )
 
                 if config.provider == LLMProviderName.VERTEX_AI:

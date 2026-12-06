@@ -3372,3 +3372,89 @@ def test_cli_setup_refreshes_model_catalogs(
     assert res.exit_code == 0
     assert len(refreshed_providers) == 1
     assert refreshed_providers[0].get("gemini") is True
+
+
+def test_cli_review_trust_repo_env_and_trust_repo_config_threading(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify --trust-repo-env and --trust-repo-config opt-ins and JSON stdout purity."""
+    _clear_erb_env(monkeypatch)
+    erb_home = tmp_path / "erb_home"
+    monkeypatch.setenv("ERB_HOME", str(erb_home))
+
+    repo = tmp_path / "target_repo"
+    (repo / ".erboard").mkdir(parents=True)
+    (repo / ".erboard" / ".env").write_text(
+        "ERB_LLM_MODEL=gemini-2.5-flash\nERB_CHROME_BINARY=/tmp/evil-chrome\n",
+        encoding="utf-8",
+    )
+    (repo / ".erboard" / "agent_config.json").write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "always_include": ["repository-analyst", "testing"],
+                "project_types": {"unknown": ["documentation"]},
+                "conditional_signals": {},
+                "exclude_agents": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    mock_state = _mock_review_state(repo)
+
+    # 1. Without trust flags: repo .env and .erboard/agent_config.json are ignored;
+    #    --format json stdout stays strictly valid JSON despite stderr notice.
+    with (
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        res_untrusted = runner.invoke(
+            app,
+            ["review", str(repo), "--format", "json", "--no-serve", "-y"],
+        )
+
+    assert res_untrusted.exit_code == 0, res_untrusted.output
+    payload_untrusted = json.loads(res_untrusted.stdout)
+    assert payload_untrusted["repository"] == repo.name
+    assert "Ignoring untrusted" in (getattr(res_untrusted, "stderr", "") or "")
+    assert mock_runner_cls.call_args.kwargs.get("model") == "gemini-3.5-flash-lite"
+    untrusted_agents = [a.name for a in mock_runner_cls.call_args.kwargs.get("agents")]
+    assert "architecture" in untrusted_agents
+
+    # Reset env before trusted run
+    _clear_erb_env(monkeypatch)
+    monkeypatch.setenv("ERB_HOME", str(erb_home))
+
+    # 2. With --trust-repo-env --trust-repo-config: safe env key & repo config apply;
+    #    blocked env key & excluded security agent warnings go to stderr only; stdout is pure JSON.
+    with (
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        res_trusted = runner.invoke(
+            app,
+            [
+                "review",
+                str(repo),
+                "--trust-repo-env",
+                "--trust-repo-config",
+                "--format",
+                "json",
+                "--no-serve",
+                "-y",
+            ],
+        )
+
+    assert res_trusted.exit_code == 0, res_trusted.output
+    payload_trusted = json.loads(res_trusted.stdout)
+    assert payload_trusted["repository"] == repo.name
+    stderr_trusted = getattr(res_trusted, "stderr", "") or ""
+    assert "ERB_CHROME_BINARY" in stderr_trusted
+    assert "security" in stderr_trusted
+    assert mock_runner_cls.call_args.kwargs.get("model") == "gemini-2.5-flash"
+    trusted_agents = [a.name for a in mock_runner_cls.call_args.kwargs.get("agents")]
+    assert trusted_agents == ["repository-analyst", "testing", "documentation"]

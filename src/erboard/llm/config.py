@@ -23,7 +23,7 @@ class LLMProviderName(StrEnum):
 
 class LLMConfig(BaseModel):
     provider: LLMProviderName | str
-    model: str = "gemini-3.1-flash-lite"
+    model: str = "gemini-3.5-flash-lite"
     api_key: str | None = None
     base_url: str | None = None
     vertex_project: str | None = None

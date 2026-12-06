@@ -163,8 +163,12 @@ def test_project_precedence_and_layered_env_sources(
     load_layered_env()
     assert get_env_source("ERB_VERTEX_PROJECT") == "~/.erboard/.env"
 
-    # Repo overrides global
+    # Untrusted repo does not override global
     load_layered_env(target_repo=repo_dir)
+    assert get_env_source("ERB_VERTEX_PROJECT") == "~/.erboard/.env"
+
+    # Trusted repo overrides global
+    load_layered_env(target_repo=repo_dir, trust_repo_env=True)
     assert get_env_source("ERB_VERTEX_PROJECT") == "<repo>/.env"
 
     # Explicit process env overrides repo

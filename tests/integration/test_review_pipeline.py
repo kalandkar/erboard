@@ -540,8 +540,18 @@ def test_secret_exclusion_canary_strings_never_leak(
 
 def test_layered_config_precedence_and_vertex_mutual_exclusion(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify CLI flags override env, and Vertex Mode A (project) vs Mode B (key) exclusion."""
+    monkeypatch.setenv("ERB_HOME", str(tmp_path / "erb_home"))
+    for key in (
+        "ERB_VERTEX_PROJECT",
+        "GOOGLE_CLOUD_PROJECT",
+        "ERB_VERTEX_API_KEY",
+        "ERB_VERTEX_LOCATION",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
     repo = tmp_path / "test_repo"
     repo.mkdir()
 

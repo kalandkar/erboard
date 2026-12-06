@@ -77,6 +77,7 @@ class ReviewRunner:
         agent_config = AgentConfigLoader().load(
             target_repo=self.config.repository,
             config_path=self.config.agent_config,
+            trust_repo_config=self.config.trust_repo_config,
         )
 
         validate_skip_agents(self.config.skip, agent_registry)

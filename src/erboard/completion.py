@@ -79,6 +79,8 @@ REVIEW_OPTION_SPECS: list[tuple[str, str]] = [
     ("--fresh", "Discard existing checkpoint and start a fresh review"),
     ("--fail-fast", "Abort review immediately if any specialist agent fails"),
     ("--agent-config", "Path to a custom agent_config.json file"),
+    ("--trust-repo-env", "Allow loading safe model/timeout overrides from target repository .env"),
+    ("--trust-repo-config", "Allow loading <repo>/.erboard/agent_config.json for --profile auto"),
     ("--no-confirmation", "Skip interactive data privacy confirmation prompt (-y / --yes)"),
     ("-y", "Skip interactive data privacy confirmation prompt"),
     ("--debug", "Emit provider timing, retry events, and diagnostics to stderr"),

@@ -36,6 +36,8 @@ def test_default_review_config(tmp_path: Path) -> None:
     assert config.profile_str == "auto"
     assert config.skip == []
     assert config.agent_config is None
+    assert config.trust_repo_env is False
+    assert config.trust_repo_config is False
 
 
 def test_review_config_profile_full_explicit(tmp_path: Path) -> None:
@@ -147,6 +149,8 @@ def test_resolve_review_config_cli_precedence(tmp_path: Path) -> None:
         profile=["architecture", "security"],
         format="json",
         fail_on="high",
+        trust_repo_env=True,
+        trust_repo_config=True,
     )
 
     assert config.provider == LLMProviderName.OPENROUTER
@@ -154,6 +158,8 @@ def test_resolve_review_config_cli_precedence(tmp_path: Path) -> None:
     assert config.profiles == [ReviewProfile.ARCHITECTURE, ReviewProfile.SECURITY]
     assert config.output_format == OutputFormat.JSON
     assert config.fail_on == FailureThreshold.HIGH
+    assert config.trust_repo_env is True
+    assert config.trust_repo_config is True
 
 
 def test_provider_propagation(tmp_path: Path) -> None:

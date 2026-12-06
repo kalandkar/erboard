@@ -126,9 +126,7 @@ class ReviewContextBuilder:
             else:
                 raw_ext_docs = agent_context.metadata.get("external_docs_urls")
                 ext_docs = (
-                    [str(url) for url in raw_ext_docs]
-                    if isinstance(raw_ext_docs, list)
-                    else []
+                    [str(url) for url in raw_ext_docs] if isinstance(raw_ext_docs, list) else []
                 )
                 resolved_intelligence = RepositoryIntelligence(
                     repository_path=agent_context.repository_path,
@@ -333,9 +331,7 @@ class ReviewContextBuilder:
         visibility_contract = self._format_visibility_contract(
             list(getattr(context, "external_docs_urls", []) or [])
         )
-        manifest_content = (
-            getattr(context, "repository_manifest", "") or "(unavailable)"
-        )
+        manifest_content = getattr(context, "repository_manifest", "") or "(unavailable)"
 
         return "\n\n".join(
             [

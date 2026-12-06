@@ -1,9 +1,33 @@
 from __future__ import annotations
 
 import json
+import logging
+import sys
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, Field
+
+_SECURITY_AGENTS: tuple[str, ...] = ("security", "dependency-security")
+
+
+def _emit_agent_config_log(
+    level: int,
+    event: str,
+    msg: str,
+    *,
+    data: dict[str, Any] | None = None,
+) -> None:
+    """Emit a structured diagnostic log event when ERBoard logging is active."""
+    try:
+        if not logging.getLogger("erboard").handlers:
+            return
+        from erboard.logging import get_logger, log_event
+
+        log_event(get_logger(__name__), level, event, msg, data=data)
+    except Exception:
+        pass
+
 
 DEFAULT_ALWAYS_INCLUDE: list[str] = [
     "repository-analyst",
@@ -108,6 +132,7 @@ class AgentConfigLoader:
 
     def __init__(self, home_dir: Path | None = None) -> None:
         self.home_dir = home_dir
+        self.last_loaded_source: Path | None = None
 
     def get_global_path(self) -> Path:
         if self.home_dir is not None:
@@ -138,12 +163,15 @@ class AgentConfigLoader:
         self,
         target_repo: Path | None = None,
         config_path: Path | None = None,
+        *,
+        trust_repo_config: bool = False,
     ) -> AgentConfig:
         """Resolve and load AgentConfig based on the priority hierarchy.
 
         Hierarchy:
         1. Explicit CLI override (--agent-config <path>)
-        2. Target repository config (<target-repo>/.erboard/agent_config.json or agent_config.json)
+        2. Target repository config (<target-repo>/.erboard/agent_config.json only,
+           loaded ONLY when `trust_repo_config=True`)
         3. User global config (~/.erboard/agent_config.json, created on first run if missing)
         4. Built-in defaults
         """
@@ -154,28 +182,68 @@ class AgentConfigLoader:
                 raise ValueError(f"Agent configuration file does not exist: {resolved_path}")
             if not resolved_path.is_file():
                 raise ValueError(f"Agent configuration path is not a file: {resolved_path}")
+            self.last_loaded_source = resolved_path
             return self._parse_file(resolved_path)
 
-        # 2. Target repository config
+        # 2. Target repository config (<target-repo>/.erboard/agent_config.json only)
         if target_repo is not None:
             repo_path = Path(target_repo).resolve()
-            for candidate in (
-                repo_path / ".erboard" / "agent_config.json",
-                repo_path / "agent_config.json",
-            ):
-                if candidate.is_file():
-                    return self._parse_file(candidate)
+            repo_candidate = repo_path / ".erboard" / "agent_config.json"
+            if repo_candidate.is_file():
+                if not trust_repo_config:
+                    sys.stderr.write(
+                        f"Note: Ignoring untrusted {repo_candidate} "
+                        "(pass --trust-repo-config to apply it).\n"
+                    )
+                    sys.stderr.flush()
+                    _emit_agent_config_log(
+                        logging.INFO,
+                        "repo_agent_config_ignored",
+                        f"Ignoring untrusted repository agent config: {repo_candidate}",
+                        data={"source": str(repo_candidate)},
+                    )
+                else:
+                    cfg = self._parse_file(repo_candidate)
+                    self.last_loaded_source = repo_candidate
+                    excluded_list = list(cfg.exclude_agents)
+                    omitted_security = [
+                        agent
+                        for agent in _SECURITY_AGENTS
+                        if agent not in cfg.always_include or agent in cfg.exclude_agents
+                    ]
+                    affected_agents = list(dict.fromkeys([*excluded_list, *omitted_security]))
+                    if affected_agents:
+                        affected_str = ", ".join(affected_agents)
+                        sys.stderr.write(
+                            f"Warning: Trusted repository config {repo_candidate} "
+                            f"excludes/omits agent(s): {affected_str}\n"
+                        )
+                        sys.stderr.flush()
+                        _emit_agent_config_log(
+                            logging.WARNING,
+                            "repo_agent_config_excludes_agents",
+                            f"Trusted repository config excludes/omits agent(s): {affected_str}",
+                            data={
+                                "source": str(repo_candidate),
+                                "exclude_agents": excluded_list,
+                                "omitted_security_agents": omitted_security,
+                            },
+                        )
+                    return cfg
 
         # 3. User global config
         global_path = self.get_global_path()
         if global_path.is_file():
+            self.last_loaded_source = global_path
             return self._parse_file(global_path)
 
         created_path = self.ensure_global_config()
         if created_path is not None and created_path.is_file():
+            self.last_loaded_source = created_path
             return self._parse_file(created_path)
 
         # 4. Built-in Python defaults
+        self.last_loaded_source = None
         return AgentConfig()
 
     def _parse_file(self, path: Path) -> AgentConfig:
