@@ -83,67 +83,144 @@ _UNIFIED_TAGLINE = (
 )
 
 
-def test_hello() -> None:
+def test_hello_command_removed() -> None:
     result = runner.invoke(app, ["hello"])
 
-    assert result.exit_code == 0
-    assert "Engineering Review Board is ready." in result.stdout
-    assert "ERBoard (Engineering Review Board) v" in result.stdout
-    assert _UNIFIED_TAGLINE in " ".join(result.stdout.split())
-    assert "24 defect specialist agents" in result.stdout
-    assert "--hiring-signals" in result.stdout
-    assert "--fail-on" in result.stdout
-    assert "Active Configuration:" in result.stdout
-    assert "Next Steps:" in result.stdout
-    assert "erboard setup" in result.stdout
-    assert "erboard review ." in result.stdout
-    assert "erboard dashboard ." in result.stdout
-    assert "erboard --help" in result.stdout
-
-    wide_result = CliRunner(env={"COLUMNS": "140"}).invoke(app, ["hello"])
-    assert wide_result.exit_code == 0
-    assert _UNIFIED_TAGLINE in wide_result.stdout
+    assert result.exit_code == 2
+    assert "No such command" in result.output
 
 
-def test_hello_unconfigured_shows_setup_hint(
+def test_cli_doctor_unconfigured_exits_1(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _clear_erb_env(monkeypatch)
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    monkeypatch.setattr("erboard.llm.vertex_diagnostics.check_adc_available", lambda: False)
+    monkeypatch.setattr("erboard.llm.vertex_diagnostics.get_gcloud_project_hint", lambda: None)
 
-    result = runner.invoke(app, ["hello"])
+    result = runner.invoke(app, ["doctor"])
 
-    assert result.exit_code == 0
-    assert "Engineering Review Board is ready." in result.stdout
-    assert "gemini (default)" in result.stdout
-    assert "gemini-3.1-flash-lite" in result.stdout
-    assert "Not configured yet" in result.stdout
+    assert result.exit_code == 1
+    assert "ERBoard v" in result.stdout
+    assert "Doctor" in result.stdout
     assert "erboard setup" in result.stdout
 
 
-def test_hello_configured_never_leaks_api_key(
+def test_cli_doctor_configured_gemini_never_leaks_api_key(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _clear_erb_env(monkeypatch)
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    monkeypatch.setattr("erboard.llm.vertex_diagnostics.check_adc_available", lambda: False)
+    monkeypatch.setattr("erboard.llm.vertex_diagnostics.get_gcloud_project_hint", lambda: None)
+
+    secret = "super-secret-gemini-api-key-98765"
     env_file = tmp_path / ".erboard" / ".env"
     env_file.parent.mkdir(parents=True, exist_ok=True)
     env_file.write_text(
-        "ERB_GEMINI_API_KEY=super-secret-gemini-api-key-98765\nERB_LLM_MODEL=gemini-custom-test\n",
+        f"ERB_GEMINI_API_KEY={secret}\nERB_LLM_MODEL=gemini-custom-test\n",
         encoding="utf-8",
     )
 
-    result = runner.invoke(app, ["hello"])
-
+    result = runner.invoke(app, ["doctor"])
     assert result.exit_code == 0
-    assert "Engineering Review Board is ready." in result.stdout
-    assert "Provider:  gemini" in result.stdout
-    assert "Model:     gemini-custom-test" in result.stdout
-    assert "Configured (API key from ~/.erboard/.env)" in result.stdout
-    assert "super-secret-gemini-api-key-98765" not in result.output
-    assert "98765" not in result.output
+    assert "gemini-custom-test" in result.stdout
+    assert "…8765" in result.stdout
+    assert secret not in result.output
+    assert "super-secret-gemini-api-key" not in result.output
+
+    json_result = runner.invoke(app, ["doctor", "--json"])
+    assert json_result.exit_code == 0
+    assert secret not in json_result.stdout
+    assert "super-secret-gemini-api-key" not in json_result.stdout
+    payload = json.loads(json_result.stdout)
+    assert payload["ok"] is True
+    assert payload["active_provider"] == "gemini"
+    assert payload["active_model"] == "gemini-custom-test"
+
+
+def test_cli_doctor_configured_openrouter_vertex_ollama_and_format_json(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_erb_env(monkeypatch)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    monkeypatch.setattr("erboard.llm.vertex_diagnostics.check_adc_available", lambda: False)
+    monkeypatch.setattr("erboard.llm.vertex_diagnostics.get_gcloud_project_hint", lambda: None)
+
+    or_secret = "sk-or-v1-secret-openrouter-token-4321"
+    vertex_secret = "AQ.vertex-express-secret-token-7788"
+    monkeypatch.setenv("ERB_OPENROUTER_API_KEY", or_secret)
+    monkeypatch.setenv("ERB_VERTEX_API_KEY", vertex_secret)
+
+    # OpenRouter via root --format json
+    res_or = runner.invoke(app, ["--format", "json", "doctor", "--openrouter"])
+    assert res_or.exit_code == 0
+    assert or_secret not in res_or.stdout
+    assert "secret-openrouter-token" not in res_or.stdout
+    or_data = json.loads(res_or.stdout)
+    assert or_data["active_provider"] == "openrouter"
+    assert or_data["ok"] is True
+    for key_field in (
+        "erboard_version",
+        "platform",
+        "python_version",
+        "checks",
+        "passed",
+        "warnings",
+        "failed",
+        "info",
+    ):
+        assert key_field in or_data
+
+    # Vertex AI Express Key
+    res_vx = runner.invoke(app, ["doctor", "--vertex-ai", "--json"])
+    assert res_vx.exit_code == 0
+    assert vertex_secret not in res_vx.stdout
+    assert "vertex-express-secret-token" not in res_vx.stdout
+    vx_data = json.loads(res_vx.stdout)
+    assert vx_data["active_provider"] == "vertex-ai"
+    assert vx_data["ok"] is True
+
+    # Ollama
+    res_ol = runner.invoke(app, ["doctor", "--ollama", "--json"])
+    assert res_ol.exit_code == 0
+    ol_data = json.loads(res_ol.stdout)
+    assert ol_data["active_provider"] == "ollama"
+    assert ol_data["ok"] is True
+
+
+def test_cli_doctor_invalid_flags_and_zdr_exit_codes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_erb_env(monkeypatch)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    monkeypatch.setattr("erboard.llm.vertex_diagnostics.check_adc_available", lambda: False)
+    monkeypatch.setattr("erboard.llm.vertex_diagnostics.get_gcloud_project_hint", lambda: None)
+
+    conflict = runner.invoke(app, ["doctor", "--gemini", "--openrouter"])
+    assert conflict.exit_code == 2
+
+    zdr_ollama = runner.invoke(app, ["doctor", "--ollama", "--zdr"])
+    assert zdr_ollama.exit_code == 2
+
+    zdr_root_gemini = runner.invoke(app, ["--gemini", "doctor", "--zdr"])
+    assert zdr_root_gemini.exit_code == 2
+
+    monkeypatch.setenv("ERB_OPENROUTER_API_KEY", "sk-or-v1-test-key-9999")
+    zdr_free = runner.invoke(
+        app,
+        ["doctor", "--openrouter", "--zdr", "--model", "google/gemini-2.0-flash-exp:free"],
+    )
+    assert zdr_free.exit_code == 1
+    assert "ZDR" in zdr_free.stdout
 
 
 def test_cli_bare_invocation_shows_intro_and_help() -> None:
@@ -165,8 +242,9 @@ def test_cli_bare_invocation_shows_intro_and_help() -> None:
     assert "erboard review ." in result.stdout
     assert "erboard review . --hiring-signals" in result.stdout
     assert "erboard dashboard ." in result.stdout
-    for cmd_name in ("review", "dashboard", "setup", "hello", "version"):
+    for cmd_name in ("review", "dashboard", "setup", "doctor", "version"):
         assert cmd_name in result.stdout
+    assert "hello" not in result.stdout
 
 
 def test_cli_root_help_displays_intro_and_quick_start() -> None:

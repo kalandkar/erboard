@@ -664,3 +664,48 @@ except OSError:
         if follow_proc is not None and follow_proc.poll() is None:
             follow_proc.kill()
         writer_proc.wait(timeout=5.0)
+
+
+# ---------------------------------------------------------------------------
+# 8. Black-box `doctor --json` & removed `hello` subprocess checks
+# ---------------------------------------------------------------------------
+
+
+def test_doctor_json_and_hello_removed_subprocess(tmp_path: Path) -> None:
+    """Verify `python -m erboard.cli doctor --json` emits pure JSON and `hello` exits 2."""
+    import subprocess
+    import sys
+
+    from tests.support.cli import build_isolated_env
+
+    env = build_isolated_env(
+        tmp_path,
+        extra_env={"ERB_GEMINI_API_KEY": "subproc-secret-gemini-key-5678"},
+    )
+
+    doc_proc = subprocess.run(
+        [sys.executable, "-m", "erboard.cli", "doctor", "--json"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30.0,
+        check=False,
+    )
+    assert doc_proc.returncode == 0, f"stderr={doc_proc.stderr}"
+    assert "subproc-secret-gemini-key-5678" not in doc_proc.stdout
+    assert "subproc-secret-gemini-key" not in doc_proc.stdout
+    data = json.loads(doc_proc.stdout)
+    assert data["ok"] is True
+    assert data["active_provider"] == "gemini"
+    assert isinstance(data["checks"], list)
+
+    hello_proc = subprocess.run(
+        [sys.executable, "-m", "erboard.cli", "hello"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30.0,
+        check=False,
+    )
+    assert hello_proc.returncode == 2
+    assert "No such command" in (hello_proc.stdout + hello_proc.stderr)

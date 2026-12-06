@@ -582,7 +582,7 @@ def test_skipped_commands_create_zero_logs(
         [],
         ["--help"],
         ["version"],
-        ["hello"],
+        ["doctor"],
         ["completion", "show", "bash"],
         ["_complete", "--cword", "1", "erboard"],
         ["logs", "--path"],

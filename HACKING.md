@@ -26,7 +26,7 @@ Common development commands:
 | Command | Description |
 | :--- | :--- |
 | `uv run erboard version` | Verifies CLI installation and package version consistency |
-| `uv run erboard hello` | Verifies environment and credential configuration status |
+| `uv run erboard doctor` | Runs offline environment, storage, auth, and shell completion diagnostics |
 | `uv run erboard review . --debug` | Runs a review with full diagnostic telemetry emitted to `stderr` |
 | `uv run erboard dashboard . --refresh-ui` | Rebuilds dashboard HTML/CSS/JS/JSON assets from templates at zero token cost |
 | `uv run ruff check .` | Runs Ruff static lint checks across `src/` and `tests/` |
@@ -64,7 +64,7 @@ ERBoard separates machine-readable output from diagnostic logs:
 
 - **`stdout` Purity**: Structured outputs (`--format json`, `erboard analyze`, `erboard evidence`) are written exclusively to `stdout`. Never print debug messages, crash footers, or progress banners to `stdout`.
 - **`stderr` Diagnostics (`--debug`)**: Passing `--debug` (e.g., `uv run erboard review . --debug`) emits provider latency, HTTP retry/rate-pacer events (`AdaptiveRatePacer`), checkpoint hydration logs, and Ollama `<think>` reasoning traces to `stderr`, and upgrades the active session's file log level to `DEBUG`.
-- **Persistent JSONL Logs**: Every command execution (except lightweight meta commands such as `version`, `hello`, `completion`, `_complete`, `logs`, and `--help`) automatically writes a flush-per-line JSONL diagnostic log under `~/.erboard/logs/<project-slug>-<hash>/` (or `~/.erboard/logs/_global/` for global commands like `setup` and `models`). Active running sessions maintain a 0-byte PID marker under `~/.erboard/logs/_live/`.
+- **Persistent JSONL Logs**: Every command execution (except lightweight meta commands such as `version`, `doctor`, `completion`, `_complete`, `logs`, and `--help`) automatically writes a flush-per-line JSONL diagnostic log under `~/.erboard/logs/<project-slug>-<hash>/` (or `~/.erboard/logs/_global/` for global commands like `setup` and `models`). Active running sessions maintain a 0-byte PID marker under `~/.erboard/logs/_live/`.
 - **Automatic Secret Redaction & Privacy Scrubbing**: All log records are passed through `secret_redactor.py` (`redact_secrets()`) and home-directory scrubbing (`~`) before hitting disk, so logs are safe to share in bug reports.
 - **Logging Environment Variables**: Configure via `ERB_LOG_LEVEL` (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `OFF`), `ERB_LOG_MAX_FILES` (default `30`, clamped to `[1, 1000]`), and `ERB_LOG_FILE` (explicit path override for CI artifacts).
 - **Browsing, Copying & Live-Tailing Logs**:
@@ -181,6 +181,7 @@ erboard/
 │   ├── completion.py         # Zero-latency terminal autocomplete (bash, zsh, fish, powershell)
 │   ├── context/              # Context assembly for agent execution
 │   ├── core/                 # Findings, priorities, severities, agent contracts
+│   ├── doctor.py             # Offline environment, storage, auth, and shell diagnostics
 │   ├── evidence/             # Evidence selector and models
 │   ├── llm/                  # Providers (Gemini, Vertex AI, OpenRouter, Ollama) and factories
 │   ├── logging.py            # Structured JSONL logging engine, _live/ PID markers, redaction, pruning

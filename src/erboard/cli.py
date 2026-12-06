@@ -521,6 +521,54 @@ def _confirm_data_processing(
     )
 
 
+def _resolve_cli_provider_flags(
+    *,
+    gemini: bool,
+    vertex_ai: bool,
+    openrouter: bool,
+    ollama: bool,
+    root_state: dict[str, Any] | None = None,
+) -> LLMProviderName | None:
+    """Validate mutually exclusive provider flags and resolve the CLI provider."""
+    if vertex_ai and openrouter:
+        raise typer.BadParameter(
+            "Choose only one of --vertex-ai, --openrouter, or --ollama.",
+        )
+    if vertex_ai and ollama:
+        raise typer.BadParameter(
+            "Choose only one of --vertex-ai, --openrouter, or --ollama.",
+        )
+    if gemini and openrouter:
+        raise typer.BadParameter(
+            "Choose only one of --gemini, --openrouter, or --ollama.",
+        )
+    if gemini and ollama:
+        raise typer.BadParameter(
+            "Choose only one of --gemini, --openrouter, or --ollama.",
+        )
+    if openrouter and ollama:
+        raise typer.BadParameter(
+            "Choose only one of --gemini, --openrouter, or --ollama.",
+        )
+
+    if vertex_ai and gemini:
+        if root_state is None or not root_state.get("_gemini_vertex_note_printed"):
+            err_console = Console(stderr=True)
+            err_console.print("Note: --gemini and --vertex-ai both given; using Vertex AI.")
+            if root_state is not None:
+                root_state["_gemini_vertex_note_printed"] = True
+        return LLMProviderName.VERTEX_AI
+    if vertex_ai:
+        return LLMProviderName.VERTEX_AI
+    if gemini:
+        return LLMProviderName.GEMINI
+    if openrouter:
+        return LLMProviderName.OPENROUTER
+    if ollama:
+        return LLMProviderName.OLLAMA
+    return None
+
+
 @app.callback(invoke_without_command=True)
 def main(
     ctx: typer.Context,
@@ -579,44 +627,15 @@ def main(
         help="Skip interactive data privacy confirmation prompt (for CI/CD workflows).",
     ),
 ) -> None:
-    if vertex_ai and openrouter:
-        raise typer.BadParameter(
-            "Choose only one of --vertex-ai, --openrouter, or --ollama.",
-        )
-    if vertex_ai and ollama:
-        raise typer.BadParameter(
-            "Choose only one of --vertex-ai, --openrouter, or --ollama.",
-        )
-    if gemini and openrouter:
-        raise typer.BadParameter(
-            "Choose only one of --gemini, --openrouter, or --ollama.",
-        )
-    if gemini and ollama:
-        raise typer.BadParameter(
-            "Choose only one of --gemini, --openrouter, or --ollama.",
-        )
-    if openrouter and ollama:
-        raise typer.BadParameter(
-            "Choose only one of --gemini, --openrouter, or --ollama.",
-        )
-
-    selected_provider = None
-    if vertex_ai and gemini:
-        err_console = Console(stderr=True)
-        err_console.print("Note: --gemini and --vertex-ai both given; using Vertex AI.")
-        selected_provider = LLMProviderName.VERTEX_AI
-    elif vertex_ai:
-        selected_provider = LLMProviderName.VERTEX_AI
-    elif gemini:
-        selected_provider = LLMProviderName.GEMINI
-    elif openrouter:
-        selected_provider = LLMProviderName.OPENROUTER
-    elif ollama:
-        selected_provider = LLMProviderName.OLLAMA
-
     ctx.ensure_object(dict)
-    if vertex_ai and gemini:
-        ctx.obj["_gemini_vertex_note_printed"] = True
+    selected_provider = _resolve_cli_provider_flags(
+        gemini=gemini,
+        vertex_ai=vertex_ai,
+        openrouter=openrouter,
+        ollama=ollama,
+        root_state=ctx.obj,
+    )
+
     ctx.obj["provider"] = selected_provider
     ctx.obj["zdr"] = zdr
     ctx.obj["model"] = model
@@ -646,211 +665,164 @@ def version() -> None:
     )
 
 
-def _resolve_active_llm_status(
-    *,
-    ctx_provider: LLMProviderName | None = None,
-    ctx_model: str | None = None,
-) -> tuple[str, str, str, bool]:
-    """Resolve active provider, model, and safe status summary without exposing secrets."""
-    from erboard.llm.defaults import DEFAULT_MODELS
-    from erboard.llm.settings import (
-        get_env_source,
-        get_provider_api_key,
-        get_provider_base_url,
-        get_provider_model,
-        load_layered_env,
-    )
-
-    load_layered_env()
-
-    raw_env_provider = os.getenv("ERB_LLM_PROVIDER", "").strip()
-    selected_provider: LLMProviderName | None = ctx_provider
-    provider_source: str | None = None
-
-    if selected_provider is not None:
-        provider_source = "CLI flag"
-    elif raw_env_provider:
-        try:
-            selected_provider = LLMProviderName(raw_env_provider)
-            provider_source = get_env_source("ERB_LLM_PROVIDER") or "ERB_LLM_PROVIDER"
-        except ValueError:
-            default_model = ctx_model or DEFAULT_MODELS[LLMProviderName.GEMINI]
-            return (
-                raw_env_provider,
-                default_model,
-                (
-                    f"Invalid ERB_LLM_PROVIDER '{raw_env_provider}' — "
-                    "run 'erboard setup' to reconfigure"
-                ),
-                False,
-            )
-
-    if selected_provider is None:
-        if os.getenv("ERB_GEMINI_API_KEY", "").strip():
-            selected_provider = LLMProviderName.GEMINI
-        elif (
-            os.getenv("ERB_VERTEX_PROJECT", "").strip()
-            or os.getenv("ERB_VERTEX_API_KEY", "").strip()
-        ):
-            selected_provider = LLMProviderName.VERTEX_AI
-        elif os.getenv("ERB_OPENROUTER_API_KEY", "").strip():
-            selected_provider = LLMProviderName.OPENROUTER
-        elif (
-            os.getenv("ERB_OLLAMA_MODEL", "").strip()
-            or os.getenv("ERB_OLLAMA_BASE_URL", "").strip()
-        ):
-            selected_provider = LLMProviderName.OLLAMA
-
-    if selected_provider is None:
-        default_provider = LLMProviderName.GEMINI
-        default_model = ctx_model or get_provider_model(default_provider)
-        return (
-            f"{default_provider.value} (default)",
-            default_model,
-            "Not configured yet — run 'erboard setup' to configure provider credentials",
-            False,
-        )
-
-    resolved_model = ctx_model or get_provider_model(selected_provider)
-
-    api_key_env_map = {
-        LLMProviderName.GEMINI: "ERB_GEMINI_API_KEY",
-        LLMProviderName.OPENROUTER: "ERB_OPENROUTER_API_KEY",
-    }
-    if selected_provider in api_key_env_map:
-        env_var = api_key_env_map[selected_provider]
-        if (get_provider_api_key(selected_provider) or "").strip():
-            src = get_env_source(env_var) or env_var
-            return (
-                selected_provider.value,
-                resolved_model,
-                f"Configured (API key from {src})",
-                True,
-            )
-        return (
-            selected_provider.value,
-            resolved_model,
-            f"Not configured yet (missing {env_var} — run 'erboard setup')",
-            False,
-        )
-
-    if selected_provider == LLMProviderName.VERTEX_AI:
-        project = (
-            os.getenv("ERB_VERTEX_PROJECT", "").strip()
-            or os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
-        )
-        location = (
-            os.getenv("ERB_VERTEX_LOCATION", "").strip()
-            or os.getenv("GOOGLE_CLOUD_LOCATION", "").strip()
-            or "global"
-        )
-        if project:
-            proj_key = (
-                "ERB_VERTEX_PROJECT"
-                if os.getenv("ERB_VERTEX_PROJECT", "").strip()
-                else "GOOGLE_CLOUD_PROJECT"
-            )
-            src = get_env_source(proj_key) or proj_key
-            return (
-                selected_provider.value,
-                resolved_model,
-                f"Configured (ADC project {project} @ {location}, from {src})",
-                True,
-            )
-        if (get_provider_api_key(LLMProviderName.VERTEX_AI) or "").strip():
-            src = get_env_source("ERB_VERTEX_API_KEY") or "ERB_VERTEX_API_KEY"
-            return (
-                selected_provider.value,
-                resolved_model,
-                f"Configured (Express API key from {src})",
-                True,
-            )
-        src_note = f" via {provider_source}" if provider_source else ""
-        status_msg = (
-            f"Not configured yet (selected{src_note}, missing project or API key "
-            "— run 'erboard setup')"
-        )
-        return (
-            selected_provider.value,
-            resolved_model,
-            status_msg,
-            False,
-        )
-
-    base_url = get_provider_base_url(LLMProviderName.OLLAMA) or "http://localhost:11434"
-    return (
-        selected_provider.value,
-        resolved_model,
-        f"Configured (local/endpoint: {base_url})",
-        True,
-    )
-
-
-@app.command()
-def hello(ctx: typer.Context) -> None:
-    """Verify CLI readiness and show ERBoard intro, active config, and quick start."""
+def _render_doctor_report(report: Any) -> None:
+    """Render a DoctorReport to the Rich terminal console."""
     from rich.markup import escape
 
-    from erboard import __version__
+    from erboard.doctor import CheckStatus
+
+    status_badges = {
+        CheckStatus.PASS: "[bold green]✓[/bold green]",
+        CheckStatus.WARN: "[bold yellow]![/bold yellow]",
+        CheckStatus.FAIL: "[bold red]✗[/bold red]",
+        CheckStatus.INFO: "[cyan]•[/cyan]",
+    }
+
+    console.print(
+        f"[bold cyan]ERBoard v{escape(report.erboard_version)} Doctor[/bold cyan]",
+        highlight=False,
+    )
+    console.print(
+        f"[dim]Active Provider: {escape(report.active_provider)} · "
+        f"Model: {escape(report.active_model)}[/dim]",
+        highlight=False,
+    )
+
+    categories: list[str] = []
+    grouped: dict[str, list[Any]] = {}
+    for check in report.checks:
+        if check.category not in grouped:
+            categories.append(check.category)
+            grouped[check.category] = []
+        grouped[check.category].append(check)
+
+    for category in categories:
+        console.print(f"\n[bold]{escape(category)}[/bold]", highlight=False)
+        for check in grouped[category]:
+            badge = status_badges.get(check.status, "•")
+            console.print(
+                f"  {badge} [bold]{escape(check.name)}:[/bold] {escape(check.summary)}",
+                highlight=False,
+                soft_wrap=True,
+            )
+            if check.remediation:
+                console.print(
+                    f"    [dim]Fix:[/dim] {escape(check.remediation)}",
+                    highlight=False,
+                    soft_wrap=True,
+                )
+
+    summary_parts = [
+        f"[green]{report.passed} passed[/green]",
+        f"[yellow]{report.warnings} warnings[/yellow]",
+        f"[red]{report.failed} failed[/red]",
+    ]
+    if report.info:
+        summary_parts.append(f"[cyan]{report.info} info[/cyan]")
+    console.print("\n" + ", ".join(summary_parts), highlight=False)
+
+    if not report.ok:
+        auth_failed = any(
+            c.id == "llm_auth" and c.status == CheckStatus.FAIL for c in report.checks
+        )
+        if auth_failed:
+            console.print(
+                "[dim]Next step: Run [bold cyan]erboard setup[/bold cyan] to configure "
+                "provider credentials, or resolve the failed checks above.[/dim]",
+                highlight=False,
+            )
+        else:
+            console.print(
+                "[dim]Next step: Resolve the failed checks above and re-run "
+                "[bold cyan]erboard doctor[/bold cyan].[/dim]",
+                highlight=False,
+            )
+    else:
+        console.print(
+            "[dim]Ready! Run [bold cyan]erboard review .[/bold cyan] to review a repository.[/dim]",
+            highlight=False,
+        )
+
+
+@app.command(name="doctor")
+def doctor(
+    ctx: typer.Context,
+    json_output: bool = typer.Option(
+        False,
+        "--json",
+        help="Output diagnostic report as machine-readable JSON to stdout.",
+    ),
+    gemini: bool = typer.Option(
+        False,
+        "--gemini",
+        help="Diagnose Google Gemini configuration.",
+    ),
+    vertex_ai: bool = typer.Option(
+        False,
+        "--vertex-ai",
+        "--vertex",
+        help="Diagnose Google Cloud Vertex AI configuration.",
+    ),
+    openrouter: bool = typer.Option(
+        False,
+        "--openrouter",
+        help="Diagnose OpenRouter configuration.",
+    ),
+    zdr: bool = typer.Option(
+        False,
+        "--zdr",
+        help=(
+            "Validate OpenRouter Zero Data Retention (provider.zdr: true) compatibility. "
+            "Requires --openrouter and a non-free model."
+        ),
+    ),
+    ollama: bool = typer.Option(
+        False,
+        "--ollama",
+        help="Diagnose Ollama configuration.",
+    ),
+    model: str | None = typer.Option(
+        None,
+        "--model",
+        help="Override LLM model for diagnostic validation.",
+        autocompletion=complete_model,
+    ),
+) -> None:
+    """Run environment diagnostics and verify configuration/auth health."""
+    from erboard.doctor import run_doctor
 
     root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
-    provider_label, model_name, status_text, is_configured = _resolve_active_llm_status(
-        ctx_provider=root_state.get("provider"),
-        ctx_model=root_state.get("model"),
+    cmd_provider = _resolve_cli_provider_flags(
+        gemini=gemini,
+        vertex_ai=vertex_ai,
+        openrouter=openrouter,
+        ollama=ollama,
+        root_state=root_state,
     )
+    selected_provider = cmd_provider if cmd_provider else root_state.get("provider")
+    selected_zdr = zdr or bool(root_state.get("zdr", False))
+    selected_model = model or root_state.get("model")
+    use_json = json_output or (root_state.get("format") == OutputFormat.JSON)
 
-    console.print("[bold green]Engineering Review Board is ready.[/bold green]", highlight=False)
-    console.print()
-    console.print(
-        f"[bold cyan]ERBoard (Engineering Review Board)[/bold cyan] v{__version__}",
-        highlight=False,
-    )
-    console.print(ERB_TAGLINE, highlight=False)
-    console.print()
-    console.print("[bold]Core Capabilities:[/bold]", highlight=False)
-    console.print(
-        "  • [bold]Defect Review[/bold]:   24 defect specialist agents; "
-        "cross-agent synthesis, P0–P3\n"
-        "                     CI gates (--fail-on), --profile auto|full|quality|...",
-        highlight=False,
-    )
-    console.print(
-        "  • [bold]Hiring Signals[/bold]:  Full-repo 18-dimension craft evaluation "
-        "(--hiring-signals)",
-        highlight=False,
-    )
-    console.print(
-        "  • [bold]HTML Dashboards[/bold]: Offline interactive reports, triage, "
-        "& PDF (erboard dashboard)",
-        highlight=False,
-    )
-    console.print()
-    console.print("[bold]Active Configuration:[/bold]", highlight=False)
-    console.print(f"  Provider:  {escape(provider_label)}", highlight=False)
-    console.print(f"  Model:     {escape(model_name)}", highlight=False)
-    status_style = "green" if is_configured else "yellow"
-    console.print(
-        f"  Status:    [{status_style}]{escape(status_text)}[/{status_style}]",
-        highlight=False,
-    )
-    console.print()
-    console.print("[bold]Next Steps:[/bold]", highlight=False)
-    console.print(
-        "  [bold cyan]erboard setup[/bold cyan]         Configure LLM provider & API key",
-        highlight=False,
-    )
-    console.print(
-        "  [bold cyan]erboard review .[/bold cyan]      Review current repository",
-        highlight=False,
-    )
-    console.print(
-        "  [bold cyan]erboard dashboard .[/bold cyan]   View HTML reports",
-        highlight=False,
-    )
-    console.print(
-        "  [bold cyan]erboard --help[/bold cyan]        See all commands and options",
-        highlight=False,
-    )
+    try:
+        report = run_doctor(
+            provider=selected_provider,
+            model=selected_model,
+            zdr=selected_zdr,
+        )
+    except LLMConfigurationError as exc:
+        err_console = Console(stderr=True)
+        err_console.print(f"Error: {exc}", highlight=False, soft_wrap=True)
+        raise typer.Exit(code=2) from None
+
+    if use_json:
+        sys.stdout.write(report.model_dump_json(indent=2) + "\n")
+        sys.stdout.flush()
+    else:
+        _render_doctor_report(report)
+
+    if not report.ok:
+        raise typer.Exit(code=1)
 
 
 @app.command(name="setup")
@@ -1817,43 +1789,14 @@ def review(
 ) -> None:
     """Run an AI engineering review."""
 
-    if vertex_ai and openrouter:
-        raise typer.BadParameter(
-            "Choose only one of --vertex-ai, --openrouter, or --ollama.",
-        )
-    if vertex_ai and ollama:
-        raise typer.BadParameter(
-            "Choose only one of --vertex-ai, --openrouter, or --ollama.",
-        )
-    if gemini and openrouter:
-        raise typer.BadParameter(
-            "Choose only one of --gemini, --openrouter, or --ollama.",
-        )
-    if gemini and ollama:
-        raise typer.BadParameter(
-            "Choose only one of --gemini, --openrouter, or --ollama.",
-        )
-    if openrouter and ollama:
-        raise typer.BadParameter(
-            "Choose only one of --gemini, --openrouter, or --ollama.",
-        )
-
     root_state = ctx.obj if isinstance(ctx.obj, dict) else {}
-    cmd_provider = None
-    if vertex_ai and gemini:
-        if not root_state.get("_gemini_vertex_note_printed"):
-            err_console = Console(stderr=True)
-            err_console.print("Note: --gemini and --vertex-ai both given; using Vertex AI.")
-            root_state["_gemini_vertex_note_printed"] = True
-        cmd_provider = LLMProviderName.VERTEX_AI
-    elif vertex_ai:
-        cmd_provider = LLMProviderName.VERTEX_AI
-    elif gemini:
-        cmd_provider = LLMProviderName.GEMINI
-    elif openrouter:
-        cmd_provider = LLMProviderName.OPENROUTER
-    elif ollama:
-        cmd_provider = LLMProviderName.OLLAMA
+    cmd_provider = _resolve_cli_provider_flags(
+        gemini=gemini,
+        vertex_ai=vertex_ai,
+        openrouter=openrouter,
+        ollama=ollama,
+        root_state=root_state,
+    )
     selected_provider = cmd_provider if cmd_provider else root_state.get("provider")
     selected_zdr = zdr or bool(root_state.get("zdr", False))
     selected_model = model or root_state.get("model")

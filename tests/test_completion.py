@@ -15,6 +15,7 @@ from erboard.cli import app
 from erboard.completion import (
     ANALYZE_OPTION_SPECS,
     DASHBOARD_OPTION_SPECS,
+    DOCTOR_OPTION_SPECS,
     EVIDENCE_OPTION_SPECS,
     FAIL_ON_SPECS,
     LOG_LEVEL_SPECS,
@@ -93,6 +94,38 @@ def test_subcommand_relevance_ordering() -> None:
     subcmd_names = [c[0] for c in completions]
     assert subcmd_names.index("review") < subcmd_names.index("analyze")
     assert subcmd_names.index("dashboard") < subcmd_names.index("analyze")
+    assert "doctor" in subcmd_names
+    assert "hello" not in subcmd_names
+    assert "hello" not in dict(SUBCOMMAND_SPECS)
+    assert "doctor" in dict(SUBCOMMAND_SPECS)
+
+
+def test_doctor_completion_options_and_shell_triggers() -> None:
+    """Verifies erboard doctor suggests DOCTOR_OPTION_SPECS and model completions."""
+    doctor_opts = resolve_cli_completions(["erboard", "doctor", ""], 2, "")
+    assert doctor_opts == DOCTOR_OPTION_SPECS
+    opt_names = [o[0] for o in doctor_opts]
+    for expected in (
+        "--json",
+        "--gemini",
+        "--vertex-ai",
+        "--openrouter",
+        "--zdr",
+        "--ollama",
+        "--model",
+        "--help",
+    ):
+        assert expected in opt_names
+
+    model_opts = resolve_cli_completions(
+        ["erboard", "doctor", "--openrouter", "--model", ""], 4, ""
+    )
+    assert any("gemini-2.5-flash" in m[0] or "claude" in m[0] for m in model_opts)
+
+    zsh = generate_zsh_completion()
+    assert "doctor" in zsh
+    ps = generate_powershell_completion()
+    assert "doctor" in ps
 
 
 def test_review_options_relevance_ordering() -> None:
@@ -323,6 +356,7 @@ def test_descriptions_are_pure_ascii() -> None:
         RECOMMENDED_OLLAMA_CLOUD_MODELS,
         DASHBOARD_OPTION_SPECS,
         SETUP_OPTION_SPECS,
+        DOCTOR_OPTION_SPECS,
         LOGS_OPTION_SPECS,
         LOG_LEVEL_SPECS,
     ]

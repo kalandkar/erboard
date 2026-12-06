@@ -48,13 +48,13 @@ SUBCOMMAND_SPECS: list[tuple[str, str]] = [
     ("reports", "Alias for dashboard - view and compare historical evaluation reports"),
     ("setup", "Interactive setup for LLM provider API keys and default models"),
     ("configure", "Alias for setup - configure LLM provider credentials"),
+    ("doctor", "Run environment diagnostics and verify configuration/auth health"),
     ("models", "List recommended and cached LLM models or refresh catalogs"),
     ("logs", "Browse, copy, and follow ERBoard diagnostic logs"),
     ("analyze", "Perform static repository analysis and output intelligence as JSON"),
     ("evidence", "Extract and display structured repository evidence items as JSON"),
     ("completion", "Install or display shell autocomplete scripts (bash, zsh, fish, powershell)"),
     ("version", "Display the installed ERBoard version"),
-    ("hello", "Verify CLI availability and configuration"),
 ]
 
 REVIEW_OPTION_SPECS: list[tuple[str, str]] = [
@@ -303,6 +303,17 @@ SETUP_OPTION_SPECS: list[tuple[str, str]] = [
     ("-m", "Short alias for --model"),
     ("--vertex-project", "Google Cloud Project ID for Vertex AI"),
     ("--vertex-location", "Vertex AI region / location (e.g. global, us-central1)"),
+]
+
+DOCTOR_OPTION_SPECS: list[tuple[str, str]] = [
+    ("--json", "Output diagnostic report as machine-readable JSON to stdout"),
+    ("--gemini", "Diagnose Google Gemini configuration"),
+    ("--vertex-ai", "Diagnose Google Cloud Vertex AI configuration"),
+    ("--openrouter", "Diagnose OpenRouter configuration"),
+    ("--zdr", "Validate OpenRouter Zero Data Retention compatibility"),
+    ("--ollama", "Diagnose Ollama configuration"),
+    ("--model", "Override LLM model for diagnostic validation"),
+    ("--help", "Show this message and exit"),
 ]
 
 LOGS_OPTION_SPECS: list[tuple[str, str]] = [
@@ -1498,6 +1509,10 @@ def resolve_cli_completions(
             return [(v, d) for v, d in SETUP_OPTION_SPECS if v.startswith(incomplete)]
         return complete_provider(incomplete=incomplete)
 
+    # Doctor command completions
+    if subcmd == "doctor":
+        return [(v, d) for v, d in DOCTOR_OPTION_SPECS if v.startswith(incomplete)]
+
     # Models command completions
     if subcmd == "models":
         return [(v, d) for v, d in MODELS_OPTION_SPECS if v.startswith(incomplete)]
@@ -1620,7 +1635,7 @@ _erboard_magic_space() {
   zle self-insert
   local flag_pat="^[[:space:]]*erboard[[:space:]]+(--profile|--skip|--fail-on|"
   flag_pat+="--format|--output-format|--provider|--model|--vertex-location|--level|--agent|"
-  flag_pat+="dashboard|reports|logs|setup|configure|models|completion)[[:space:]]+$"
+  flag_pat+="dashboard|reports|logs|setup|configure|doctor|models|completion)[[:space:]]+$"
   if [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+$ ]] || \
      [[ "$LBUFFER" =~ $flag_pat ]] || \
      [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+.*[[:space:]]+$ ]]; then
@@ -1875,7 +1890,10 @@ function Test-ERBoardSpaceTrigger {
     if ($Line -notmatch ($prefix + '\s+')) { return $false }
 
     if ($Line -match ($prefix + '\s$')) { return $true }
-    $subcmds = 'review|analyze|evidence|dashboard|reports|logs|setup|configure|models|completion'
+    $subcmds = (
+        'review|analyze|evidence|dashboard|reports|logs|setup|configure|' +
+        'doctor|models|completion'
+    )
     if ($Line -match ($prefix + '\s+(?:' + $subcmds + ')\s$')) { return $true }
     if ($Line -match ($prefix + '\s+completion\s+(?:install|show)\s$')) { return $true }
     $targetCmds = 'review|analyze|evidence|dashboard|reports|logs'
