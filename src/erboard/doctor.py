@@ -809,7 +809,7 @@ def _check_openrouter_auth(active_model: str, *, cli_zdr: bool) -> list[DoctorCh
                     ),
                     remediation=(
                         "Specify a paid ZDR-compatible model via '--model <model>' "
-                        "(e.g., 'google/gemini-2.5-flash' or 'anthropic/claude-sonnet-4.5')."
+                        "(e.g., 'google/gemini-3.5-flash-lite' or 'anthropic/claude-sonnet-5.5')."
                     ),
                     details={"model": active_model, "zdr": True, "compatible": False},
                 )

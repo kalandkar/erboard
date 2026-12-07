@@ -21,52 +21,42 @@ For more details, see [About ERBoard](https://erboard.pages.dev).
 
 ---
 
-## Who It's For & How ERBoard Helps
+## Highlights
 
-- **Technical Recruiters & Hiring Managers:** Evaluate candidate repositories and take-home assignments in minutes—turning the entire codebase into a structured hiring dossier across **18 engineering craft dimensions**, **4 calibrated evidence states**, and **3 stakeholder lenses** (Executive, Recruiter/Hiring Manager, and Senior Architect), with explicit notes on what to verify in a live interview.
-- **Tech Leads & Staff Architects:** Uncover systemic bottlenecks, cross-module coupling, and silent architectural decay that shallow, diff-only bots miss by orchestrating up to **24 domain-specialized agents** across a dependency-aware DAG with **cross-agent deduplication and consensus provenance**.
-- **Solo Founders & Startup Engineers:** Ship to production with confidence using an on-demand **24-discipline virtual engineering review board** in your terminal—flagging critical security, reliability, and production-readiness gaps before real users hit them, complete with remediation steps and copy-ready AI fix prompts.
-- **DevOps & Platform Engineers:** Enforce reproducible CI/CD quality gates backed by **verifiable repository evidence**, strict JSON schema validation, and deterministic exit codes.
-- **Privacy-First & Regulated Teams:** Maintain full control over proprietary source code—run **100% offline with local Ollama models**, or use cloud providers with data-protection controls (**OpenRouter Zero Data Retention** or **Google Cloud Vertex AI**) and automatic secret exclusion.
-- **Software Engineers & Job Seekers:** Catch and fix engineering blind spots across security, reliability, and code quality before code reviews or technical interviews—and benchmark portfolio projects to surface **Demonstrated Strengths**, **Potential Signals**, and **Actionable Polish Gaps** with guidance on closing each one.
-
----
-
-## Key Features
-
-### Multi-Agent Execution & Profiles
-- **Dual Review Intents:** Run targeted engineering defect reviews across specialized agents or full-repository craft assessments via `--hiring-signals`.
-- **Context-Aware Auto Profile:** Automatically adapts agent selection to repository context and supports multi-profile runs, agent skipping, and layered configuration overrides.
-
-### Evidence Grounding & CI/CD Quality Gates
-- **Evidence-Grounded Synthesis:** Ties findings to repository evidence, deduplicates overlapping specialist output, and derives deterministic severity-based priorities.
-- **Enforceable Quality Gates:** Fails builds deterministically via `--fail-on` and standardized exit codes for local checks and CI/CD pipelines.
-
-### Providers, Privacy & Offline Portability
-- **Flexible Cloud & Local Inference:** Supports Google Gemini, Google Cloud Vertex AI, OpenRouter (including `--zdr`), and local or cloud Ollama models.
-- **Privacy Guardrails:** Excludes sensitive credentials automatically, redacts inline secrets locally, prompts for confirmation before sending code interactively, and supports Vertex AI Zero Data Retention and offline local execution.
-
-### Developer UX, Checkpoints & Reports
-- **Resumable Runs & Clean Cancellation:** Supports checkpoint recovery, live terminal progress, and clean `Ctrl+C` exits without partial JSON output.
-- **Autocomplete & Unified Reporting:** Includes `<Space>` / `<Tab>` shell completions (`bash`, `zsh`, `fish`, `powershell`), structured JSON output, and offline local HTML dashboards.
-
-See the [ERBoard Documentation](https://erboard.pages.dev/docs/) for detailed guides on profiles, quality gates, providers, privacy controls, and dashboards.
-
----
-
-## How ERBoard Fits Alongside Other Tools
-
-| Tool Category | Best Used For | Where ERBoard Complements It |
-| :--- | :--- | :--- |
-| **Linters & SAST** *(Ruff, ESLint, Semgrep)* | Millisecond syntax, formatting, and deterministic AST rules on every save. | Catches cross-file architectural coupling, reliability gaps, and design issues that AST rules cannot express. |
-| **PR-Diff Review Bots** | Fast line-by-line feedback on small pull-request diffs inside GitHub/GitLab. | Audits the *entire* repository holistically across up to 24 engineering disciplines—locally, offline, or in CI without SaaS lock-in. |
-| **Ad-Hoc Frontier Chats** | Interactive exploration and quick one-off code questions. | Enforces scoped evidence grounding, validated JSON schemas, deduplicated priorities, resumable checkpoints, and deterministic CI exit codes. |
+- Audits entire repositories with [specialized engineering agents](https://erboard.pages.dev/docs/agents-and-profiles/).
+- Evaluates [engineering craft and hiring signals](https://erboard.pages.dev/docs/hiring-signals/) in one pass.
+- Grounds findings in verifiable code citations and deterministic priorities.
+- Enforces [CI/CD quality gates](https://erboard.pages.dev/docs/ci-cd/) with JSON output and exit codes.
+- Supports [cloud, ZDR, and offline local models](https://erboard.pages.dev/docs/providers-and-models/).
+- Protects private code with secret redaction and untrusted-repo isolation.
+- Resumes interrupted runs from local disk checkpoints.
+- Generates [offline HTML5 dashboards](https://erboard.pages.dev/docs/dashboards/) with triage, diffs, and PDF export.
+- Includes shell autocomplete for Bash, Zsh, Fish, and PowerShell.
+- Supports Linux, macOS, and Windows.
 
 ---
 
 ## Installation
 
-Install ERBoard with our standalone installers:
+Install ERBoard from PyPI:
+
+```bash
+# With uv
+uv tool install --python 3.13 erboard
+```
+
+```bash
+# Or pipx
+pipx install erboard
+```
+
+Run without installation (using `uvx`):
+
+```bash
+uvx --python 3.13 erboard review .
+```
+
+Or install with our standalone shell installers:
 
 ```bash
 # On Linux and macOS
@@ -76,22 +66,6 @@ curl -fsSL https://raw.githubusercontent.com/kalandkar/erboard/main/install.sh |
 ```powershell
 # On Windows
 powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/kalandkar/erboard/main/install.ps1 | iex"
-```
-
-Or, from PyPI:
-```bash
-# With uv
-uv tool install --python 3.13 erboard
-```
-
-```bash
-# Or pipx.
-pipx install erboard
-```
-
-Run without installation (using `uvx`):
-```bash
-uvx --python 3.13 erboard review .
 ```
 
 See the [installation documentation](https://erboard.pages.dev/docs/installation/) for details, prerequisites, and uninstallation steps, or [Developing ERBoard](HACKING.md) for contributor source setups.

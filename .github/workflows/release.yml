@@ -1,0 +1,260 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      testpypi_post:
+        description: "Optional positive integer N to append .postN for TestPyPI re-uploads (e.g. 1)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.9"
+
+jobs:
+  build-and-verify:
+    name: Build, Verify & Smoke Test Wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10
+        with:
+          version: ${{ env.UV_VERSION }}
+          require-checksums: true
+
+      - name: Verify Git tag matches pyproject.toml version
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "Tag version '$TAG_VERSION' does not match pyproject.toml version '$PKG_VERSION'." >&2
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: |
+          uv sync --locked --group dev
+
+      - name: Ruff Lint & Format Check
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Run Unit Tests
+        run: |
+          uv run pytest -q -p no:randomly --ignore=tests/integration --ignore=tests/e2e
+
+      - name: Verify Wheel Package Data Integrity
+        run: |
+          uv run pytest -q tests/e2e/test_install_and_completion.py -k test_wheel_build_and_package_data_integrity
+
+      - name: Apply TestPyPI .postN version suffix
+        if: github.event_name == 'workflow_dispatch' && inputs.testpypi_post != ''
+        env:
+          TESTPYPI_POST: ${{ inputs.testpypi_post }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          post_raw = os.environ["TESTPYPI_POST"].strip()
+          if not re.fullmatch(r"[1-9][0-9]*", post_raw):
+              raise SystemExit(f"testpypi_post must be a positive integer, got: {post_raw!r}")
+
+          suffix = f".post{post_raw}"
+
+          pyproject = Path("pyproject.toml")
+          pyproject_text = pyproject.read_text(encoding="utf-8")
+          new_pyproject, n1 = re.subn(
+              r'^(version\s*=\s*")([^"]+)(")',
+              rf'\g<1>\g<2>{suffix}\g<3>',
+              pyproject_text,
+              count=1,
+              flags=re.MULTILINE,
+          )
+          if n1 != 1:
+              raise SystemExit("Failed to update version in pyproject.toml")
+          pyproject.write_text(new_pyproject, encoding="utf-8")
+
+          init_py = Path("src/erboard/__init__.py")
+          init_text = init_py.read_text(encoding="utf-8")
+          new_init, n2 = re.subn(
+              r'^(__version__\s*=\s*")([^"]+)(")',
+              rf'\g<1>\g<2>{suffix}\g<3>',
+              init_text,
+              count=1,
+              flags=re.MULTILINE,
+          )
+          if n2 != 1:
+              raise SystemExit("Failed to update __version__ in src/erboard/__init__.py")
+          init_py.write_text(new_init, encoding="utf-8")
+          print(f"Applied TestPyPI version suffix {suffix}")
+          PY
+
+      - name: Rewrite relative README.md URLs for PyPI
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          repo = os.environ.get("GITHUB_REPOSITORY", "kalandkar/erboard")
+          ref = os.environ.get("GITHUB_REF_NAME") or "main"
+          raw_base = f"https://raw.githubusercontent.com/{repo}/{ref}/"
+          blob_base = f"https://github.com/{repo}/blob/{ref}/"
+          tree_base = f"https://github.com/{repo}/tree/{ref}/"
+
+          def _is_relative(url: str) -> bool:
+              stripped = url.strip()
+              if not stripped or stripped.startswith(("#", "//")):
+                  return False
+              return not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", stripped)
+
+          def _clean_rel(url: str) -> str:
+              return re.sub(r"^(?:\./|/)+", "", url.strip())
+
+          def _rewrite_html_img(text: str) -> str:
+              def repl(match: re.Match[str]) -> str:
+                  prefix, quote, url, suffix = match.groups()
+                  if not _is_relative(url):
+                      return match.group(0)
+                  return f"{prefix}{quote}{raw_base}{_clean_rel(url)}{quote}{suffix}"
+
+              return re.sub(
+                  r'(<img\b[^>]*?\bsrc=)(["\'])([^"\']+)\2([^>]*>)',
+                  repl,
+                  text,
+                  flags=re.IGNORECASE,
+              )
+
+          def _rewrite_md_img(text: str) -> str:
+              def repl(match: re.Match[str]) -> str:
+                  alt, url, rest = match.groups()
+                  if not _is_relative(url):
+                      return match.group(0)
+                  return f"![{alt}]({raw_base}{_clean_rel(url)}{rest})"
+
+              return re.sub(r"!\[([^\]]*)\]\(([^)\s]+)([^)]*)\)", repl, text)
+
+          def _rewrite_md_link(text: str) -> str:
+              def repl(match: re.Match[str]) -> str:
+                  label, url, rest = match.groups()
+                  if not _is_relative(url):
+                      return match.group(0)
+                  rel = _clean_rel(url)
+                  base = tree_base if rel.endswith("/") else blob_base
+                  return f"[{label}]({base}{rel}{rest})"
+
+              return re.sub(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)([^)]*)\)", repl, text)
+
+          readme = Path("README.md")
+          content = readme.read_text(encoding="utf-8")
+          content = _rewrite_html_img(content)
+          content = _rewrite_md_img(content)
+          content = _rewrite_md_link(content)
+          readme.write_text(content, encoding="utf-8")
+          PY
+
+      - name: Build distributions, check metadata, and smoke test wheel
+        run: |
+          rm -rf dist
+          uv build
+          uvx --python 3.13 twine check --strict dist/*
+          unzip -l dist/*.whl
+          WHEEL="$(realpath dist/*.whl | head -n 1)"
+          (cd /tmp && uvx --isolated --python 3.13 --from "$WHEEL" erboard version)
+          (cd /tmp && uvx --isolated --python 3.13 --from "$WHEEL" erboard --help)
+          (cd /tmp && uvx --isolated --python 3.13 --from "$WHEEL" erboard analyze "$GITHUB_WORKSPACE/evals/fixtures/clean-controls" | python3 -m json.tool >/dev/null)
+
+      - name: Upload distribution artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish-testpypi:
+    name: Publish to TestPyPI
+    needs: build-and-verify
+    if: github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/erboard
+    permissions:
+      id-token: write
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - name: Publish package to TestPyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  publish-pypi:
+    name: Publish to PyPI
+    needs: build-and-verify
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/erboard
+    permissions:
+      id-token: write
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - name: Publish package to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    name: Create GitHub Release
+    needs: publish-pypi
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "ERBoard ${GITHUB_REF_NAME}" \
+            --verify-tag \
+            --generate-notes

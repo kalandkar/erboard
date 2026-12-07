@@ -45,11 +45,13 @@ uv run pytest tests/e2e -m "not e2e_browser and not live_llm" -v
 ```
 
 ### 4. Run Browser Tests (Playwright Chromium)
+Requires a one-time Playwright browser setup (`uv run playwright install --with-deps chromium`, or `uv run playwright install chromium`):
 ```bash
 uv run pytest tests/e2e/test_dashboard_browser.py -m e2e_browser -v
 ```
 
 ### 5. Run Combined Integration + E2E Suite in Parallel
+Requires the one-time Playwright Chromium prerequisite (`uv run playwright install --with-deps chromium`, or `uv run playwright install chromium`):
 ```bash
 uv run pytest -m "(integration or e2e) and not live_llm" -n auto
 ```

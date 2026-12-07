@@ -10,7 +10,6 @@ concurrency:
 
 permissions:
   contents: write
-  discussions: write
 
 jobs:
   manage-approval:
@@ -93,4 +92,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add .github/CONTRIBUTORS.td
-          git diff --cached --quiet || (git commit -m "chore(approval): update CONTRIBUTORS.td from discussion #${{ github.event.discussion.number }}" && git push)
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(approval): update CONTRIBUTORS.td from discussion #${{ github.event.discussion.number }}"
+            git pull --rebase origin main
+            git push
+          fi

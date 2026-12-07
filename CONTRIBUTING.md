@@ -140,7 +140,7 @@ Before submitting your Pull Request, verify that:
 - [ ] A screenshot or screencast demonstrating the terminal output, test run, or dashboard UI behavior is attached to the PR description.
 - [ ] `uv run ruff check .` and `uv run ruff format --check .` pass with zero errors.
 - [ ] `uv run pytest -q -p no:randomly --ignore=tests/integration --ignore=tests/e2e` passes 100%.
-- [ ] `uv run pytest -m "(integration or e2e) and not live_llm" -n auto` passes if you touched CLI, HTTP wire, reporting, or installer code.
+- [ ] `uv run pytest -m "(integration or e2e) and not live_llm" -n auto` passes if you touched CLI, HTTP wire, reporting, or installer code (browser E2E tests require running `uv run playwright install chromium` once locally; see [HACKING.md](HACKING.md)).
 - [ ] Documentation (`README.md`, `docs/`) is updated if any user-facing flags, environment variables, or workflows changed.
 
 ---

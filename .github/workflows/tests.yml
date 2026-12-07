@@ -10,8 +10,11 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   lint-unit:
@@ -29,13 +32,14 @@ jobs:
           python-version: "3.13"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v3
+        uses: astral-sh/setup-uv@v10
         with:
-          version: "latest"
+          version: "0.13.9"
+          require-checksums: true
 
       - name: Install dependencies
         run: |
-          uv sync --group dev
+          uv sync --locked --group dev
 
       - name: Ruff Lint & Format Check
         run: |
@@ -62,13 +66,14 @@ jobs:
           python-version: "3.13"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v3
+        uses: astral-sh/setup-uv@v10
         with:
-          version: "latest"
+          version: "0.13.9"
+          require-checksums: true
 
       - name: Install dependencies and Playwright
         run: |
-          uv sync --group dev
+          uv sync --locked --group dev
           uv run playwright install --with-deps chromium
 
       - name: Run Integration & E2E Suite (Parallel)
@@ -102,9 +107,10 @@ jobs:
           python-version: "3.13"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v3
+        uses: astral-sh/setup-uv@v10
         with:
-          version: "latest"
+          version: "0.13.9"
+          require-checksums: true
 
       - name: Run Windows native installer (local-source mode)
         shell: pwsh
@@ -121,6 +127,8 @@ jobs:
         run: |
           erboard --help
           erboard review --help
+          erboard analyze evals/fixtures/clean-controls | Out-Null
+          erboard evidence evals/fixtures/clean-controls | Out-Null
           erboard completion show powershell | Out-Null
           erboard _complete --cword 1 '--' erboard ''
 
@@ -162,14 +170,15 @@ jobs:
 
       - name: Install uv
         if: env.HAS_LIVE_SECRETS == 'true'
-        uses: astral-sh/setup-uv@v3
+        uses: astral-sh/setup-uv@v10
         with:
-          version: "latest"
+          version: "0.13.9"
+          require-checksums: true
 
       - name: Install dependencies
         if: env.HAS_LIVE_SECRETS == 'true'
         run: |
-          uv sync --group dev
+          uv sync --locked --group dev
 
       - name: Run Live Evaluation
         if: env.HAS_LIVE_SECRETS == 'true'
