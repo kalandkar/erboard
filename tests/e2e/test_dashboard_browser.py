@@ -40,10 +40,13 @@ def test_dashboard_initial_load_dom_and_zero_errors(
     page.goto(server.url)
 
     # 1. Page Title and Project Header
-    expect(page).to_have_title(re.compile(r"planted-issues", re.IGNORECASE))
+    expect(page).to_have_title(
+        re.compile(r"planted-issues.*Engineering Defect Review", re.IGNORECASE)
+    )
     project_header = page.locator("#project-name")
     expect(project_header).to_be_visible()
     expect(project_header).to_contain_text("planted-issues", ignore_case=True)
+    expect(page.locator("#hero-review-title")).to_contain_text("Engineering Defect Review")
 
     # 2. Hero Section and KPIs
     expect(page.locator("#review-hero-section")).to_be_visible()
@@ -101,10 +104,13 @@ def test_interactive_triage_flow_and_disk_persistence(
     # Change triage status to FALSE_POSITIVE
     triage_select.select_option("FALSE_POSITIVE")
 
-    # Assert visual feedback badge appears indicating saved state
-    save_indicator = page.locator(".triage-save-badge").first
-    expect(save_indicator).to_be_visible()
-    expect(save_indicator).to_contain_text("Saved")
+    # Assert single green bottom toast appears (no adjacent .triage-save-badge)
+    assert page.locator(".triage-save-badge").count() == 0
+    success_toast = page.locator(".toast-notice.toast-success")
+    expect(success_toast).to_have_count(1)
+    expect(success_toast).to_be_visible()
+    expect(success_toast).to_contain_text("Saved to report.json")
+    assert "✓" not in (success_toast.text_content() or "")
 
     # Assert side effects on disk: target report JSON contains false_positive
     report_files = [
@@ -522,3 +528,74 @@ def test_hiring_signals_dashboard_consolidated_and_contributor_filter(
         assert len(page_errors) == 0, f"Uncaught page errors: {page_errors}"
     finally:
         server.stop()
+
+
+def test_mobile_export_pdf_dropdown_within_viewport(
+    dashboard: tuple[ManagedDashboardServer, Path],
+    page: Page,
+) -> None:
+    """Verify #export-pdf-dropdown stays completely within mobile 375x812 viewport."""
+    server, _ = dashboard
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(server.url)
+
+    export_btn = page.locator("#export-pdf-menu-btn")
+    expect(export_btn).to_be_visible()
+    export_btn.click()
+
+    dropdown = page.locator("#export-pdf-dropdown")
+    expect(dropdown).to_be_visible()
+
+    box = dropdown.bounding_box()
+    assert box is not None
+    assert box["x"] >= 0, f"Dropdown clipped off left edge: {box}"
+    assert box["x"] + box["width"] <= 375, f"Dropdown clipped off right edge: {box}"
+
+
+def test_triage_save_zero_layout_shift(
+    dashboard: tuple[ManagedDashboardServer, Path],
+    page: Page,
+) -> None:
+    """Verify saving triage status shows a single green bottom toast with zero layout shift."""
+    server, _ = dashboard
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto(server.url)
+
+    triage_select = page.locator("#findings-container .triage-select").first
+    expect(triage_select).to_be_visible()
+
+    before_box = triage_select.bounding_box()
+    assert before_box is not None
+
+    triage_select.select_option("ACKNOWLEDGED")
+
+    # No inline/adjacent badge; only a single bottom green toast
+    assert page.locator(".triage-save-badge").count() == 0
+    toast = page.locator(".toast-notice.toast-success")
+    expect(toast).to_have_count(1)
+    expect(toast).to_be_visible()
+    expect(toast).to_contain_text("Saved to report.json")
+    assert "✓" not in (toast.text_content() or "")
+
+    toast_bg = toast.evaluate("el => getComputedStyle(el).backgroundColor")
+    rgb_parts = toast_bg.replace("rgba(", "").replace("rgb(", "").replace(")", "").split(",")[:3]
+    nums = [int(x) for x in rgb_parts]
+    assert nums[1] > nums[0] and nums[1] > nums[2], (
+        f"Expected green toast background, got {toast_bg}"
+    )
+
+    after_box = triage_select.bounding_box()
+    assert after_box is not None
+    assert abs(after_box["x"] - before_box["x"]) < 1.0, (
+        f"Triage select shifted horizontally from {before_box['x']} to {after_box['x']}"
+    )
+
+    # Also verify Impact / Actionable Recommendation body text renders >= 14px
+    impact_px = page.locator(".impact-text").first.evaluate(
+        "el => parseFloat(getComputedStyle(el).fontSize)"
+    )
+    rec_px = page.locator(".recommendation-text").first.evaluate(
+        "el => parseFloat(getComputedStyle(el).fontSize)"
+    )
+    assert impact_px >= 14.0, f"Expected Impact body >= 14px, got {impact_px}"
+    assert rec_px >= 14.0, f"Expected Recommendation body >= 14px, got {rec_px}"

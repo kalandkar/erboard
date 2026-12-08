@@ -206,6 +206,12 @@ ARCHETYPE_PROFILES: dict[str, ArchetypeProfile] = {
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 
+DEFECT_REVIEW_HERO_TITLE = "Engineering Defect Review"
+DEFECT_REVIEW_HERO_SUBTITLE = (
+    "Evidence-grounded architecture, security, reliability, and code quality review across "
+    "repository disciplines."
+)
+
 
 def resolve_primary_project_type(project_types: list[str] | None) -> str:
     """Resolve the primary project type from detected types list."""
@@ -1065,8 +1071,8 @@ def generate_report_html(
     content = html_template_file.read_text(encoding="utf-8")
     return (
         content.replace("{{PROJECT_NAME}}", clean_name)
-        .replace("{{ARCHETYPE_TITLE}}", archetype.title)
-        .replace("{{ARCHETYPE_SUBTITLE}}", archetype.subtitle)
+        .replace("{{ARCHETYPE_TITLE}}", DEFECT_REVIEW_HERO_TITLE)
+        .replace("{{ARCHETYPE_SUBTITLE}}", DEFECT_REVIEW_HERO_SUBTITLE)
         .replace("{{FOCUS_BADGES}}", focus_badges)
         .replace("{{EMBEDDED_INITIAL_DATA}}", embedded_json_tag)
     )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,7 +27,10 @@ from erboard.reporting import (
     scan_reports_dir,
 )
 from erboard.reporting.html_dashboard import (
+    DEFECT_REVIEW_HERO_SUBTITLE,
+    DEFECT_REVIEW_HERO_TITLE,
     TEMPLATES_DIR,
+    generate_report_html,
     get_archetype_profile,
     get_reports_root_dir,
     list_available_projects,
@@ -187,12 +191,14 @@ def test_html_dashboard_persistence_creates_directory_and_files(tmp_path: Path) 
     assert js_file.exists()
     assert manifest_file.exists()
 
-    # Verify offline zero-CDN mandate
+    # Verify offline zero-CDN mandate and static intent-based hero title
     html_content = html_file.read_text(encoding="utf-8")
     assert "cdn.tailwindcss.com" not in html_content
     assert "https://" not in html_content  # Zero external assets in HTML
     assert "demo-cli" in html_content
-    assert "CLI & Developer Tooling View" in html_content
+    assert DEFECT_REVIEW_HERO_TITLE in html_content
+    assert DEFECT_REVIEW_HERO_SUBTITLE in html_content
+    assert "CLI & Developer Tooling View" not in html_content
 
     css_content = css_file.read_text(encoding="utf-8")
     assert "@media print" in css_content
@@ -2672,11 +2678,14 @@ def test_ui_ux_tech_stack_header_labels_and_unclipped_title() -> None:
     # 4. Triage persistence, read-only 403 guard & visual confirmation in main.js
     assert "persistTriageStatus" in main_js
     assert "triage-saved-flash" in main_js
-    assert "triage-save-badge" in main_js
+    assert "triage-save-badge" not in main_js
+    assert "triage-save-badge" not in style_css
     assert "triage-select" in main_js
     assert "res.status === 403" in main_js
     assert "revertTriageControl" in main_js
+    assert 'showToast("Saved to report.json", "success")' in main_js
     assert 'showToast(serverMsg, "error")' in main_js
+    assert ".toast-notice.toast-success" in style_css
     assert ".toast-notice.toast-error" in style_css
     assert ".triage-readonly-flash" in style_css
 
@@ -3095,8 +3104,8 @@ def test_action_button_symmetry_and_mobile_responsive_overflow() -> None:
     assert "flex-wrap: wrap;" in style_css
     assert "flex-wrap: wrap;" in portfolio_css
 
-    # 6. Viewport-safe triage save indicator
-    assert "triage-save-indicator" in main_js
+    # 6. Viewport-safe bottom triage confirmation toast (no inline badge)
+    assert "triage-save-indicator" not in main_js
     assert "position: fixed;" in style_css
     assert "max-width: calc(100vw - 32px);" in style_css
 
@@ -3746,3 +3755,159 @@ def test_provider_model_provenance_ui_labels_and_duration_guard() -> None:
     assert '"Engine:' not in docs_json
     assert "Provider(s):" in docs_json
     assert "Model / Status:" in docs_json
+
+
+@pytest.mark.parametrize(
+    ("project_type", "expected_primary_color"),
+    [
+        ("cli", "#10b981"),
+        ("service", "#6366f1"),
+        ("library", "#2563eb"),
+        ("unknown", "#475569"),
+    ],
+)
+def test_static_defect_review_hero_title_across_archetypes(
+    project_type: str,
+    expected_primary_color: str,
+    tmp_path: Path,
+) -> None:
+    """Verify report.html hero title and subtitle remain static across all archetypes."""
+    archetype = get_archetype_profile(project_type)
+    html_content = generate_report_html(
+        project_name="sample-repo",
+        archetype=archetype,
+    )
+
+    assert f"<title>sample-repo — {DEFECT_REVIEW_HERO_TITLE}</title>" in html_content
+    assert f'id="archetype-banner-title">{DEFECT_REVIEW_HERO_TITLE}</span>' in html_content
+    assert DEFECT_REVIEW_HERO_SUBTITLE in html_content
+    assert archetype.title not in html_content
+    assert archetype.subtitle not in html_content
+    assert archetype.primary_color == expected_primary_color
+
+    report = _create_sample_report(repo_name="sample-repo", project_types=[project_type])
+    review_cfg = resolve_review_config(repository=tmp_path)
+    target_dir, _ = persist_html_dashboard(
+        report=report,
+        review_config=review_cfg,
+        base_dir=tmp_path / "reports",
+        refresh_ui=True,
+    )
+    assert target_dir is not None
+    css_content = (target_dir / "style.css").read_text(encoding="utf-8")
+    assert f"--archetype-primary: {expected_primary_color}" in css_content
+    manifest = json.loads((target_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["project_types"] == [project_type]
+
+    main_js = (TEMPLATES_DIR / "main.js").read_text(encoding="utf-8")
+    assert f'const DEFECT_REVIEW_HERO_TITLE = "{DEFECT_REVIEW_HERO_TITLE}";' in main_js
+    assert (
+        "heroReviewTitle.textContent = `${projName} \\u2014 ${DEFECT_REVIEW_HERO_TITLE}`" in main_js
+    )
+    assert "heroReviewTitle.textContent = `${projName} \\u2014 ${archetype.title}`" not in main_js
+    assert "heroReviewSubtitle.textContent = DEFECT_REVIEW_HERO_SUBTITLE" in main_js
+
+
+def test_zero_shift_triage_badge_and_mobile_pdf_dropdown_templates() -> None:
+    """Verify single bottom green triage toast (no inline badge) and mobile PDF dropdown rules."""
+    main_js = (TEMPLATES_DIR / "main.js").read_text(encoding="utf-8")
+    style_css = (TEMPLATES_DIR / "style.css").read_text(encoding="utf-8")
+    portfolio_js = (TEMPLATES_DIR / "portfolio.js").read_text(encoding="utf-8")
+    portfolio_css = (TEMPLATES_DIR / "portfolio.css").read_text(encoding="utf-8")
+
+    # 1. Single bottom green toast with zero layout shift (no adjacent .triage-save-badge)
+    assert "triage-select-wrap" in main_js
+    assert ".triage-select-wrap" in style_css
+    assert "triage-save-badge" not in main_js
+    assert "triage-save-badge" not in style_css
+    toast_idx = style_css.index(".toast-notice {")
+    toast_block = style_css[toast_idx : toast_idx + 400]
+    assert "position: fixed;" in toast_block
+    assert "max-width: calc(100vw - 32px);" in toast_block
+    assert ".toast-notice.toast-success" in style_css
+    assert "html.dark .toast-notice.toast-success" in style_css
+
+    # 2. Mobile-safe Export PDF dropdown
+    assert "function positionExportPdfDropdown()" in main_js
+    assert "positionExportPdfDropdown();" in main_js
+    assert "@media (max-width: 640px)" in style_css
+    mobile_idx = style_css.index("@media (max-width: 640px)")
+    mobile_block = style_css[mobile_idx : mobile_idx + 3000]
+    assert ".pdf-dropdown-menu" in mobile_block
+    assert "max-width: calc(100vw - 24px);" in mobile_block
+
+    # 3. Portfolio dashboard symmetry
+    assert "function positionPdfExportMenu()" in portfolio_js
+    assert "max-width: calc(100vw - 24px);" in portfolio_css
+
+
+def test_cross_platform_heading_fonts_and_impact_recommendation_typography() -> None:
+    """Verify Windows-safe font stack/weights and readable Impact/Recommendation typography."""
+    report_html = (TEMPLATES_DIR / "report.html").read_text(encoding="utf-8")
+    hiring_html = (TEMPLATES_DIR / "hiring-signals-report.html").read_text(encoding="utf-8")
+    style_css = (TEMPLATES_DIR / "style.css").read_text(encoding="utf-8")
+    portfolio_css = (TEMPLATES_DIR / "portfolio.css").read_text(encoding="utf-8")
+    main_js = (TEMPLATES_DIR / "main.js").read_text(encoding="utf-8")
+
+    expected_stack = (
+        '"Inter", "Segoe UI Variable Display", "Segoe UI Variable Text", '
+        '"Segoe UI", -apple-system, BlinkMacSystemFont, "Roboto", "Ubuntu", '
+        '"Cantarell", "Helvetica Neue", Arial, sans-serif'
+    )
+    for css_text in (style_css, portfolio_css):
+        assert f"--font-sans: {expected_stack};" in css_text
+        assert "font-synthesis-weight: none;" in css_text
+        assert "-webkit-font-smoothing: antialiased;" in css_text
+        assert not re.search(r"font-weight:\s*(800|900)\b", css_text)
+
+    for html_text in (report_html, hiring_html):
+        assert "font-extrabold" not in html_text
+        assert "font-black" not in html_text
+
+    # Impact & Actionable Recommendation must use readable >= 0.875rem body text (not text-xs)
+    assert 'impactBox.className = "finding-impact-rec impact-box rounded-lg text-sm' in main_js
+    assert 'recBox.className = "finding-impact-rec recommendation-box rounded-lg text-sm' in main_js
+    impact_idx = style_css.index(".impact-text {")
+    impact_block = style_css[impact_idx : impact_idx + 200]
+    assert "font-size: 0.875rem;" in impact_block
+    rec_idx = style_css.index(".recommendation-text {")
+    rec_block = style_css[rec_idx : rec_idx + 200]
+    assert "font-size: 0.875rem;" in rec_block
+    assert 'showToast("✓' not in main_js
+
+
+def test_brand_lockup_typography_alignment_and_tabular_numerals_parity() -> None:
+    """Verify brand lockup, section-heading scale, KPI wrapping, and tabular-nums parity."""
+    report_html = (TEMPLATES_DIR / "report.html").read_text(encoding="utf-8")
+    hiring_html = (TEMPLATES_DIR / "hiring-signals-report.html").read_text(encoding="utf-8")
+    style_css = (TEMPLATES_DIR / "style.css").read_text(encoding="utf-8")
+    portfolio_css = (TEMPLATES_DIR / "portfolio.css").read_text(encoding="utf-8")
+    main_js = (TEMPLATES_DIR / "main.js").read_text(encoding="utf-8")
+    portfolio_js = (TEMPLATES_DIR / "portfolio.js").read_text(encoding="utf-8")
+
+    # 1. Brand lockup parity across style.css and single .brand-badge in portfolio.css
+    assert ".brand-icon {" in style_css
+    assert ".brand-badge-text {" in style_css
+    assert len(re.findall(r"(?m)^\.brand-badge\s*\{", portfolio_css)) == 1
+
+    # 2. Shared .section-heading and tabular-nums in both stylesheets
+    for css_text in (style_css, portfolio_css):
+        assert ".section-heading {" in css_text
+        assert "font-variant-numeric: tabular-nums;" in css_text
+
+    # 3. Unified .section-heading usage across report.html and hiring-signals-report.html
+    assert 'class="section-heading text-slate-900 dark:text-slate-100"' in report_html
+    assert '<h3 class="section-heading">Stakeholder Perspective Lenses</h3>' in hiring_html
+    assert '<h3 class="section-heading">Signal Dimension Matrix</h3>' in hiring_html
+    assert '<h3 class="section-heading signals-title">Hiring Signals Explorer</h3>' in hiring_html
+
+    # 4. KPI .sev-desc allows wrapping without ellipsis clipping
+    sev_desc_match = re.search(r"(?m)^\.sev-desc\s*\{([^}]+)\}", style_css)
+    assert sev_desc_match is not None
+    sev_desc_block = sev_desc_match.group(1)
+    assert "white-space: normal;" in sev_desc_block
+    assert "text-overflow: ellipsis" not in sev_desc_block
+
+    # 5. Empty evHeading spacer removed & formatLensText trims narratives
+    assert "evHeading" not in main_js
+    assert "String(rawText).trim()" in portfolio_js

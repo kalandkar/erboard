@@ -596,6 +596,8 @@
 
   function formatLensText(rawText) {
     if (!rawText) return "";
+    const trimmedText = String(rawText).trim();
+    if (!trimmedText) return "";
 
     const isFilePath = (str) => {
       const s = str.trim();
@@ -604,7 +606,7 @@
     };
 
     // Escape HTML first
-    let escaped = escapeHtml(rawText);
+    let escaped = escapeHtml(trimmedText);
 
     // Replace backticks `...`
     escaped = escaped.replace(/`([^`]+)`/g, (match, code) => {
@@ -2496,20 +2498,65 @@
       });
     }
 
+    function positionPdfExportMenu() {
+      if (!exportPdfBtn || !pdfExportMenu || pdfExportMenu.classList.contains("hidden")) {
+        return;
+      }
+
+      pdfExportMenu.style.position = "";
+      pdfExportMenu.style.top = "";
+      pdfExportMenu.style.left = "";
+      pdfExportMenu.style.right = "";
+      pdfExportMenu.style.width = "";
+      pdfExportMenu.style.maxWidth = "";
+      pdfExportMenu.style.maxHeight = "";
+      pdfExportMenu.style.overflowY = "";
+
+      const btnRect = exportPdfBtn.getBoundingClientRect();
+      const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+      const topPx = Math.round(btnRect.bottom + 8);
+      const maxHeightPx = Math.max(160, vh - Math.round(btnRect.bottom + 20));
+
+      pdfExportMenu.style.position = "fixed";
+      pdfExportMenu.style.top = `${topPx}px`;
+      pdfExportMenu.style.maxHeight = `${maxHeightPx}px`;
+      pdfExportMenu.style.overflowY = "auto";
+      pdfExportMenu.style.maxWidth = "calc(100vw - 24px)";
+
+      if (vw <= 640) {
+        pdfExportMenu.style.left = "12px";
+        pdfExportMenu.style.right = "12px";
+        pdfExportMenu.style.width = "auto";
+      } else {
+        const menuWidth = Math.min(340, vw - 24);
+        const idealLeft = btnRect.right - menuWidth;
+        const clampedLeft = Math.max(12, Math.min(idealLeft, vw - menuWidth - 12));
+        pdfExportMenu.style.left = `${Math.round(clampedLeft)}px`;
+        pdfExportMenu.style.right = "auto";
+        pdfExportMenu.style.width = `${Math.round(menuWidth)}px`;
+      }
+    }
+
     // 14. PDF Export Button & Handlers
     if (exportPdfBtn) {
       exportPdfBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         if (pdfExportMenu) {
           pdfExportMenu.classList.toggle("hidden");
-          exportPdfBtn.setAttribute(
-            "aria-expanded",
-            !pdfExportMenu.classList.contains("hidden")
-          );
+          const isOpen = !pdfExportMenu.classList.contains("hidden");
+          exportPdfBtn.setAttribute("aria-expanded", isOpen);
+          if (isOpen) {
+            positionPdfExportMenu();
+          }
         } else {
           exportPortfolioPdf();
         }
       });
+      if (pdfExportMenu) {
+        window.addEventListener("resize", positionPdfExportMenu, { passive: true });
+        window.addEventListener("scroll", positionPdfExportMenu, { passive: true });
+      }
     }
 
     if (exportCompactPdfBtn) {

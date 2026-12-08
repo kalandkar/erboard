@@ -1471,10 +1471,14 @@ def _execute_models_command(
 
     # 4. Ollama (Separate Groups)
     if all_providers or ollama:
+        from erboard.completion import is_excluded_ollama_model
+
         # Group 1: Local Ollama
         local_raw = load_ollama_local_models()
         local_models: list[tuple[str, str]] = []
         for m in local_raw:
+            if is_excluded_ollama_model(m):
+                continue
             if not (m.lower().endswith("-cloud") or m.lower().endswith(":cloud")):
                 local_models.append((m, "[Local] Installed in local Ollama daemon"))
         render_model_table("Ollama [Local] Models", RECOMMENDED_OLLAMA_LOCAL_MODELS, local_models)
@@ -1482,13 +1486,18 @@ def _execute_models_command(
         # Group 2: Ollama Cloud
         cloud_raw = load_ollama_cloud_models()
         cloud_local = [
-            m for m in local_raw if m.lower().endswith("-cloud") or m.lower().endswith(":cloud")
+            m
+            for m in local_raw
+            if not is_excluded_ollama_model(m)
+            and (m.lower().endswith("-cloud") or m.lower().endswith(":cloud"))
         ]
         cloud_models: list[tuple[str, str]] = []
         seen_cloud: set[str] = set()
         for m in [*cloud_local, *cloud_raw]:
+            if is_excluded_ollama_model(m):
+                continue
             norm = to_ollama_cloud_tag(m)
-            if norm.lower() not in seen_cloud:
+            if not is_excluded_ollama_model(norm) and norm.lower() not in seen_cloud:
                 seen_cloud.add(norm.lower())
                 cloud_models.append((norm, "[Ollama Cloud] Remote cloud model (via ollama signin)"))
         render_model_table(

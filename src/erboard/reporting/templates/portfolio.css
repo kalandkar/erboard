@@ -1,7 +1,7 @@
 /* Portfolio & Hiring Signals Dashboard - Production CSS Bundle */
 
 :root {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Inter", "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Roboto", "Ubuntu", "Cantarell", "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
   /* Executive Light Palette */
@@ -99,6 +99,11 @@ html,
 body {
   max-width: 100%;
   overflow-x: hidden;
+  font-family: var(--font-sans);
+  font-synthesis-weight: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 body {
@@ -108,6 +113,29 @@ body {
   line-height: 1.5;
   min-height: 100vh;
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+h1,
+h2,
+h3,
+h4,
+.project-title,
+.hero-info-title,
+.hero-title,
+.section-title,
+.section-heading,
+.perspective-title,
+.matrix-title,
+.signals-title,
+.signal-title,
+.doc-modal-title,
+.empty-title,
+.candidate-name {
+  font-family: var(--font-sans);
+  font-synthesis-weight: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 /* Utilities */
@@ -123,9 +151,26 @@ body {
 
 /* Layout Containers */
 .container {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 0 1.25rem;
+  width: 100%;
+  max-width: 80rem;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+@media (min-width: 640px) {
+  .container {
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .container {
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
 }
 
 /* Header */
@@ -147,7 +192,7 @@ html.dark .header-bar {
 .brand-badge {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.55rem;
   padding: 5px 14px 5px 10px;
   border-radius: 9999px;
   background: rgba(49, 46, 129, 0.38);
@@ -155,6 +200,7 @@ html.dark .header-bar {
   color: #818cf8;
   flex-shrink: 0;
   white-space: nowrap;
+  user-select: none;
 }
 
 .brand-icon {
@@ -165,13 +211,13 @@ html.dark .header-bar {
 }
 
 .brand-badge-text {
-  display: flex;
+  display: inline-flex;
   flex-direction: column;
   justify-content: center;
   align-items: flex-start;
   gap: 2px;
   font-size: 0.72rem;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.05;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -216,29 +262,13 @@ body.light-theme .brand-badge {
   width: 100%;
 }
 
-.brand-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.25rem 0.6rem;
-  border-radius: 9999px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  white-space: nowrap;
-  background-color: var(--indigo-subtle);
-  color: var(--indigo-primary);
-  border: 1px solid var(--border-app);
-  user-select: none;
-}
-
 #project-name,
 .project-title {
+  font-family: var(--font-sans);
   font-size: 1.125rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   white-space: nowrap;
   flex-shrink: 0;
   overflow: visible;
@@ -363,6 +393,8 @@ html.dark .header-select-label {
   right: 0;
   z-index: 50;
   min-width: 290px;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
   background-color: var(--bg-card);
   border: 1px solid var(--border-app);
   border-radius: 0.75rem;
@@ -478,17 +510,30 @@ html.dark .header-select-label {
 }
 
 .hero-info-title {
-  font-size: 1.5rem;
-  font-weight: 800;
+  font-family: var(--font-sans);
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.3;
   color: var(--text-primary);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
   margin-bottom: 0.25rem;
 }
 
 .hero-subtitle {
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
   color: var(--text-secondary);
   font-weight: 500;
+}
+
+.section-heading {
+  font-family: var(--font-sans);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  margin: 0;
 }
 
 .meta-badges {
@@ -755,6 +800,7 @@ html.dark .badge-lockfile.missing,
   font-size: 0.9375rem;
   font-weight: 700;
   color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Consolidated Banner */
@@ -850,9 +896,10 @@ html.dark .consolidated-banner {
 
 .kpi-count {
   font-size: 2rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .kpi-desc {
@@ -1069,7 +1116,8 @@ html.dark .consolidated-banner {
   padding: 0 0.3rem;
   border-radius: 9999px;
   font-size: 0.7rem;
-  font-weight: 800;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   background-color: rgba(0, 0, 0, 0.1);
   color: inherit;
 }
@@ -1257,7 +1305,7 @@ html.dark .consolidated-banner {
   padding: 0.2rem 0.6rem;
   border-radius: 9999px;
   font-size: 0.7rem;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   border: 1px solid transparent;
@@ -1303,6 +1351,7 @@ html.dark .consolidated-banner {
   font-size: 0.7rem;
   font-weight: 700;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .verification-badge {
@@ -1319,10 +1368,11 @@ html.dark .consolidated-banner {
 }
 
 .signal-title {
-  font-size: 1.125rem;
+  font-size: 1.0625rem;
   font-weight: 700;
   color: var(--text-primary);
   line-height: 1.35;
+  letter-spacing: -0.015em;
 }
 
 /* Signal Card Sections */
@@ -1340,10 +1390,10 @@ html.dark .consolidated-banner {
 }
 
 .signal-section-label {
-  font-size: 0.7rem;
-  font-weight: 800;
+  font-size: 0.75rem;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   color: var(--text-muted);
 }
 
@@ -1355,19 +1405,19 @@ html.dark .consolidated-banner {
 .signal-relevance-box {
   background-color: var(--bg-card-subtle);
   border-left: 3px solid var(--indigo-primary);
-  padding: 0.6rem 0.85rem;
+  padding: 0.75rem 0.9rem;
   border-radius: 0 0.5rem 0.5rem 0;
   color: var(--text-secondary);
-  line-height: 1.5;
+  line-height: 1.58;
 }
 
 .signal-recommendation-box {
   background-color: var(--bg-card-subtle);
   border-left: 3px solid #10b981;
-  padding: 0.6rem 0.85rem;
+  padding: 0.75rem 0.9rem;
   border-radius: 0 0.5rem 0.5rem 0;
   color: var(--text-secondary);
-  line-height: 1.5;
+  line-height: 1.58;
 }
 
 .signal-card-gap .signal-recommendation-box {
@@ -1385,7 +1435,7 @@ html.dark .consolidated-banner {
 
 .evidence-header {
   font-size: 0.7rem;
-  font-weight: 800;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);
@@ -1793,18 +1843,22 @@ html.dark .consolidated-banner {
     padding: 10px 12px !important;
   }
 
-  .header-content {
-    padding-left: 0 !important;
-    padding-right: 0 !important;
-    max-width: 100% !important;
-  }
-
   main,
   .container,
   .hero-card,
   .signal-card {
     padding-left: 12px !important;
     padding-right: 12px !important;
+  }
+
+  .header-content {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .hero-info-title {
+    font-size: 1.125rem;
   }
 
   #portfolio-report-selector,
@@ -1818,6 +1872,16 @@ html.dark .consolidated-banner {
     max-width: 100%;
     min-width: 0;
     flex: 1 1 auto;
+  }
+
+  .pdf-dropdown-menu {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    min-width: 0;
+    width: auto;
+    max-width: calc(100vw - 24px);
+    z-index: 9990;
   }
 }
 
@@ -2254,6 +2318,7 @@ html.dark .candidate-stats-grid {
   font-size: 0.875rem;
   font-weight: 700;
   color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .candidate-kpi-row {
@@ -2276,8 +2341,9 @@ html.dark .candidate-stats-grid {
 }
 
 .cand-kpi-count {
-  font-weight: 800;
+  font-weight: 700;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .cand-kpi-dem {
@@ -3011,7 +3077,7 @@ html:not(.dark) .candidate-footprint-card .badge {
 
   @bottom-left {
     content: "Hiring Signals \2022  Generated by ERBoard";
-    font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-family: "Inter", "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Roboto", "Ubuntu", "Cantarell", "Helvetica Neue", Arial, sans-serif;
     font-size: 7.5pt;
     font-weight: 500;
     color: #64748b;
@@ -3022,7 +3088,7 @@ html:not(.dark) .candidate-footprint-card .badge {
 
   @bottom-right {
     content: "Page " counter(page) " of " counter(pages);
-    font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-family: "Inter", "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Roboto", "Ubuntu", "Cantarell", "Helvetica Neue", Arial, sans-serif;
     font-size: 7.5pt;
     font-weight: 600;
     color: #64748b;
@@ -3039,7 +3105,7 @@ html:not(.dark) .candidate-footprint-card .badge {
 
     @bottom-left {
       content: "Hiring Signals \2022  Generated by ERBoard";
-      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      font-family: "Inter", "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Roboto", "Ubuntu", "Cantarell", "Helvetica Neue", Arial, sans-serif;
       font-size: 7.5pt;
       font-weight: 500;
       color: #64748b;
@@ -3050,7 +3116,7 @@ html:not(.dark) .candidate-footprint-card .badge {
 
     @bottom-right {
       content: "Page " counter(page) " of " counter(pages);
-      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      font-family: "Inter", "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Roboto", "Ubuntu", "Cantarell", "Helvetica Neue", Arial, sans-serif;
       font-size: 7.5pt;
       font-weight: 600;
       color: #64748b;
@@ -3304,7 +3370,7 @@ html:not(.dark) .candidate-footprint-card .badge {
 
   .kpi-card .kpi-count {
     font-size: 14pt !important;
-    font-weight: 800 !important;
+    font-weight: 700 !important;
     line-height: 1.1 !important;
   }
 
@@ -3335,6 +3401,8 @@ html:not(.dark) .candidate-footprint-card .badge {
   h2,
   h3,
   h4 {
+    font-family: var(--font-sans) !important;
+    font-weight: 700 !important;
     break-after: avoid !important;
     page-break-after: avoid !important;
     margin-top: 8px !important;

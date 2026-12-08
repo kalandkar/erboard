@@ -3273,7 +3273,7 @@ def test_cli_models_display(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     res_zdr = runner.invoke(app, ["models", "--openrouter", "--zdr"])
     assert res_zdr.exit_code == 0
     assert "OpenRouter (Zero Data Retention / ZDR) Models" in res_zdr.stdout
-    assert "anthropic/claude-sonnet-4.5" in res_zdr.stdout
+    assert "anthropic/claude-sonnet-5.5" in res_zdr.stdout
 
     res_ollama = runner.invoke(app, ["models", "--ollama"])
     assert res_ollama.exit_code == 0
@@ -3290,11 +3290,14 @@ def test_cli_models_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
     fake_gemini_resp = {
         "models": [
-            {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+            {
+                "name": "models/gemini-3.8-flash",
+                "supportedGenerationMethods": ["generateContent"],
+            },
         ]
     }
-    fake_or_resp = {"data": [{"id": "google/gemini-2.5-flash"}]}
-    fake_zdr_resp = {"data": [{"id": "google/gemini-2.5-flash"}]}
+    fake_or_resp = {"data": [{"id": "google/gemini-3.5-flash-lite"}]}
+    fake_zdr_resp = {"data": [{"id": "google/gemini-3.5-flash-lite"}]}
     fake_ollama_local = {"data": [{"id": "qwen3.5:9b"}]}
     fake_ollama_cloud = {"models": [{"name": "gemma4:31b"}]}
 

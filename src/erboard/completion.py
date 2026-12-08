@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -183,14 +184,18 @@ OLLAMA_CLOUD_MODELS_CACHE = "ollama_cloud_models.json"
 
 RECOMMENDED_GEMINI_MODELS: list[tuple[str, str]] = [
     ("gemini-3.5-flash-lite", "[RECOMMENDED] Default fast Gemini model (250k TPM free tier)"),
-    ("gemini-2.5-flash", "[RECOMMENDED] Balanced speed and deep reasoning"),
-    ("gemini-2.5-pro", "[RECOMMENDED] Deepest architectural and security analysis"),
+    ("gemini-3.8-flash", "[RECOMMENDED] Balanced speed and deep software engineering reasoning"),
+    ("gemini-4-hydrogen", "[RECOMMENDED] Frontier reasoning for complex architecture & security"),
+    ("gemini-4-neon", "[RECOMMENDED] Fast frontier reasoning between Hydrogen and Carbon"),
+    ("gemini-4-carbon", "[RECOMMENDED] Most capable Gemini 4 model for deep pre-release audits"),
 ]
 
 RECOMMENDED_VERTEX_MODELS: list[tuple[str, str]] = [
     ("gemini-3.5-flash-lite", "[RECOMMENDED] Default fast Vertex AI model"),
-    ("gemini-2.5-flash", "[RECOMMENDED] Balanced Vertex AI reasoning model"),
-    ("gemini-2.5-pro", "[RECOMMENDED] Frontier Vertex AI analysis model"),
+    ("gemini-3.8-flash", "[RECOMMENDED] Balanced Vertex AI software engineering model"),
+    ("gemini-4-hydrogen", "[RECOMMENDED] Frontier Vertex AI reasoning model"),
+    ("gemini-4-neon", "[RECOMMENDED] Fast frontier reasoning between Hydrogen and Carbon"),
+    ("gemini-4-carbon", "[RECOMMENDED] Most capable Vertex AI audit model"),
 ]
 
 RECOMMENDED_OPENROUTER_MODELS: list[tuple[str, str]] = [
@@ -207,57 +212,369 @@ RECOMMENDED_OPENROUTER_MODELS: list[tuple[str, str]] = [
         "[RECOMMENDED] Fast free codebase analysis model (262k context)",
     ),
     ("openrouter/free", "[RECOMMENDED] Smart free router with structured outputs"),
-    ("google/gemini-2.5-flash", "[RECOMMENDED] Fast paid structured-output model"),
+    (
+        "google/gemini-3.5-flash-lite",
+        "[RECOMMENDED] Fast low-cost structured-output model",
+    ),
 ]
 
 RECOMMENDED_OPENROUTER_ZDR_MODELS: list[tuple[str, str]] = [
-    ("google/gemini-2.5-flash", "[RECOMMENDED ZDR] Fast low-cost ZDR model"),
-    (
-        "anthropic/claude-sonnet-4.5",
-        "[RECOMMENDED ZDR] High-precision code review ZDR model",
-    ),
-    ("openai/gpt-4o-mini", "[RECOMMENDED ZDR] Fast structured-output ZDR model"),
+    ("google/gemini-3.5-flash-lite", "[RECOMMENDED ZDR] Fast low-cost ZDR model"),
+    ("openai/gpt-6-luna", "[RECOMMENDED ZDR] Ultra-budget zero-violation ZDR model"),
+    ("openai/gpt-6.2-sol", "[RECOMMENDED ZDR] Frontier code review ZDR model"),
+    ("anthropic/claude-sonnet-5.5", "[RECOMMENDED ZDR] High-precision code review ZDR model"),
 ]
 
 RECOMMENDED_OLLAMA_LOCAL_MODELS: list[tuple[str, str]] = [
-    ("qwen3.5:9b", "[RECOMMENDED Local] Default local model (8GB+ VRAM)"),
-    (
-        "qwen2.5-coder:1.5b",
-        "[RECOMMENDED Local] Lightweight local coding model (2GB-4GB VRAM)",
-    ),
+    ("qwen3.5:9b", "[RECOMMENDED Local] Default local model (8-12GB VRAM, 256k context)"),
+    ("gemma4:26b", "[RECOMMENDED Local] Best 24GB VRAM / 32GB Mac MoE model (100% recall)"),
+    ("qwen3.5:4b", "[RECOMMENDED Local] Lightweight local model (6-8GB VRAM, 256k context)"),
 ]
 
 RECOMMENDED_OLLAMA_CLOUD_MODELS: list[tuple[str, str]] = [
-    (
-        "gemma4:31b-cloud",
-        "[RECOMMENDED Ollama Cloud] Default cloud model (via ollama signin)",
-    ),
-    (
-        "qwen3-coder:480b-cloud",
-        "[RECOMMENDED Ollama Cloud] Frontier cloud coding model",
-    ),
-    (
-        "deepseek-v3.1:671b-cloud",
-        "[RECOMMENDED Ollama Cloud] Deep reasoning cloud model",
-    ),
+    ("gemma4:31b-cloud", "[RECOMMENDED Ollama Cloud] Default cloud model (via ollama signin)"),
+    ("gpt-oss:120b-cloud", "[RECOMMENDED Ollama Cloud] Fast low-cost cloud model"),
+    ("kimi-k3.1-pro:cloud", "[RECOMMENDED Ollama Cloud] Frontier precision cloud model"),
 ]
 
 VERTEX_FALLBACK_MODELS: list[str] = [
     "gemini-3.5-flash-lite",
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gemini-3.5-flash",
-    "gemini-3.5-pro",
-    "gemini-3.1-pro-preview",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
     "gemini-3.1-flash-lite",
-    "gemini-2.5-flash-lite",
+    "gemini-4-hydrogen",
+    "gemini-4-neon",
+    "gemini-4-carbon",
+    "gemini-3-flash-preview",
+    "gemini-3.1-pro-preview",
 ]
+
+GEMINI_DEPRECATIONS_DOC_URL = "https://aistudio.google.com/docs/deprecations.md"
+
+KNOWN_DEPRECATED_GEMINI_MODELS: frozenset[str] = frozenset(
+    {
+        "gemini-2.5-pro",
+        "gemini-2.5-flash",
+        "gemini-3-pro-preview",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-3.5-flash",
+        "gemini-3.7-flash",
+        "gemini-4-argon",
+        "gemini-pro",
+        "gemini-pro-vision",
+        "gemini-ultra",
+    }
+)
+
+_LEGACY_GEMINI_FAMILY_PREFIXES: tuple[str, ...] = (
+    "gemini-1.0-",
+    "gemini-1.5-",
+    "gemini-2.0-",
+    "gemini-2.5-pro-",
+    "gemini-2.5-flash-preview-",
+    "gemini-2.5-flash-lite-preview-",
+    "gemini-live-",
+    "gemini-omni-",
+    "gemini-nano-banana",
+)
+
+_NON_TEXT_GEMINI_SUBSTRINGS: tuple[str, ...] = (
+    "embedding",
+    "imagen",
+    "veo",
+    "aqa",
+    "bisheng",
+    "learnlm",
+    "-tts",
+    "-live",
+    "-image",
+    "-transcribe",
+    "-audio",
+    "computer-use",
+    "robotics",
+    "nano-banana",
+    "omni",
+)
+
+_LEGACY_GEMINI_SUFFIXES: tuple[str, ...] = ("-001", "-002", "-latest", "-exp")
+
+_DEPRECATED_DESC_PHRASES: tuple[str, ...] = (
+    "deprecated",
+    "discontinued",
+    "shut down",
+    "shutdown",
+    "automatically route",
+    "no longer available",
+    "legacy ",
+)
+
+_GEMINI_MODEL_ID_RE = re.compile(r"\b(gemini-[a-z0-9][a-z0-9.-]*)\b")
+_TABLE_SEPARATOR_RE = re.compile(r"^\|(?:\s*:?-{2,}:?\s*\|)+\s*$")
+_SUBJECT_DEPRECATION_RE = re.compile(
+    r"\b(gemini-[a-z0-9.-]+)\b`?\s+(?:is|was|will\s+be)\s+(?:deprecated|discontinued|shut\s*down)\b",
+    re.IGNORECASE,
+)
+_NOT_DEPRECATED_RE = re.compile(r"\b(?:is|are|was|were)\s+not\s+deprecated\b", re.IGNORECASE)
+
+
+def is_deprecated_or_non_review_gemini_model(
+    model_id: str,
+    *,
+    description: str = "",
+    extra_deprecated: set[str] | frozenset[str] = frozenset(),
+) -> bool:
+    """Return True if a Gemini model ID is deprecated, legacy, auto-routed, or non-text."""
+    clean = (
+        model_id.removeprefix("publishers/google/models/").removeprefix("models/").strip().lower()
+    )
+    if not clean or not clean.startswith("gemini-"):
+        return True
+
+    if extra_deprecated:
+        extra_norm = {
+            m.removeprefix("publishers/google/models/").removeprefix("models/").strip().lower()
+            for m in extra_deprecated
+        }
+        if clean in extra_norm:
+            return True
+
+    if clean in KNOWN_DEPRECATED_GEMINI_MODELS:
+        return True
+
+    if clean.startswith(_LEGACY_GEMINI_FAMILY_PREFIXES):
+        return True
+
+    if any(sub in clean for sub in _NON_TEXT_GEMINI_SUBSTRINGS):
+        return True
+
+    if clean.endswith(_LEGACY_GEMINI_SUFFIXES) or "-exp-" in clean:
+        return True
+
+    if description:
+        desc_lower = description.lower()
+        if any(phrase in desc_lower for phrase in _DEPRECATED_DESC_PHRASES):
+            return True
+
+    return False
+
+
+_is_excluded_gemini_model = is_deprecated_or_non_review_gemini_model
+
+
+def _extract_gemini_ids(text: str) -> list[str]:
+    return [m.rstrip(".,;:") for m in _GEMINI_MODEL_ID_RE.findall(text.lower())]
+
+
+def _protected_active_gemini_models() -> set[str]:
+    return (
+        {m[0].lower() for m in RECOMMENDED_GEMINI_MODELS}
+        | {m[0].lower() for m in RECOMMENDED_VERTEX_MODELS}
+        | {"gemini-4-neon"}
+    )
+
+
+def _parse_deprecated_gemini_models_from_markdown(markdown_text: str) -> set[str]:
+    """Extract deprecated Gemini model IDs from AI Studio deprecations/models Markdown."""
+    if not markdown_text:
+        return set()
+
+    deprecated: set[str] = set()
+    lines = markdown_text.splitlines()
+    current_heading = ""
+    in_table_body = False
+    is_deprecation_table = False
+
+    for idx, raw_line in enumerate(lines):
+        stripped = raw_line.strip()
+        if not stripped:
+            in_table_body = False
+            is_deprecation_table = False
+            continue
+
+        if stripped.startswith("#"):
+            current_heading = stripped.lstrip("#").strip()
+            in_table_body = False
+            is_deprecation_table = False
+            if not _NOT_DEPRECATED_RE.search(current_heading):
+                for match in _SUBJECT_DEPRECATION_RE.finditer(current_heading):
+                    deprecated.add(match.group(1).rstrip(".,;:").lower())
+            continue
+
+        if stripped.startswith("|"):
+            if _TABLE_SEPARATOR_RE.match(stripped):
+                in_table_body = True
+                continue
+
+            cells = [c.strip() for c in stripped.strip("|").split("|")]
+            next_line = lines[idx + 1].strip() if idx + 1 < len(lines) else ""
+            if _TABLE_SEPARATOR_RE.match(next_line):
+                in_table_body = False
+                header_lower = " ".join(cells).lower()
+                heading_lower = current_heading.lower()
+                is_deprecation_table = any(
+                    kw in header_lower or kw in heading_lower
+                    for kw in (
+                        "deprecated",
+                        "deprecation",
+                        "shutdown",
+                        "shut down",
+                        "discontinued",
+                    )
+                )
+                continue
+
+            if in_table_body and is_deprecation_table and cells:
+                first_cell = cells[0]
+                if not _NOT_DEPRECATED_RE.search(stripped):
+                    deprecated.update(_extract_gemini_ids(first_cell))
+            continue
+
+        in_table_body = False
+        is_deprecation_table = False
+
+        # Only match exact subject-verb deprecation statements, never prose replacement mentions.
+        for match in _SUBJECT_DEPRECATION_RE.finditer(stripped):
+            deprecated.add(match.group(1).rstrip(".,;:").lower())
+
+    return deprecated - _protected_active_gemini_models()
+
+
+def _fetch_gemini_deprecated_models(timeout: float = 5.0) -> set[str]:
+    """Best-effort fetch of deprecated Gemini model IDs from Google AI Studio docs."""
+    import urllib.request
+
+    try:
+        req = urllib.request.Request(
+            GEMINI_DEPRECATIONS_DOC_URL,
+            headers={"User-Agent": "erboard-cli"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            md_text = resp.read().decode("utf-8", errors="replace")
+        return _parse_deprecated_gemini_models_from_markdown(md_text) - (
+            _protected_active_gemini_models()
+        )
+    except Exception:
+        return set()
+
+
+_OPENROUTER_EXCLUDED_NAMESPACES: tuple[str, ...] = (
+    "elevenlabs/",
+    "deepgram/",
+    "assemblyai/",
+    "speechify/",
+    "krea/",
+    "hexgrad/",
+    "canopylabs/",
+    "sesame/",
+    "sentence-transformers/",
+    "baai/",
+    "thenlper/",
+    "intfloat/",
+    "moondream/",
+)
+
+_OPENROUTER_EXCLUDED_SUBSTRINGS: tuple[str, ...] = (
+    "embed",
+    "rerank",
+    "bge-",
+    "gte-",
+    "-tts",
+    "-stt",
+    "-asr",
+    "transcribe",
+    "whisper",
+    "parakeet",
+    "voxtral",
+    "voice",
+    "audio",
+    "lyria",
+    "chirp",
+    "omni",
+    "-image",
+    "nano-banana",
+    "imagen",
+    "veo",
+    "-edit",
+    "llama-guard",
+    "safeguard",
+    "-guard",
+    "classify",
+    "decider",
+    "-decide",
+    "-decisions",
+    "/hy-mt",
+    "bodybuilder",
+    "scaledown/summarize",
+    "scaledown/extract",
+    "relace/relace-apply",
+    "relace/relace-search",
+)
+
+_NON_TEXT_OUTPUT_MODALITIES: frozenset[str] = frozenset({"image", "audio", "video", "embeddings"})
+
+
+def is_excluded_openrouter_model(
+    model_id: str,
+    *,
+    metadata: dict[str, Any] | None = None,
+) -> bool:
+    """Return True if an OpenRouter model ID or metadata is non-text, alias, batch, or utility."""
+    raw = model_id.strip()
+    if not raw:
+        return True
+
+    if raw.startswith("~"):
+        return True
+
+    lower = raw.lower()
+    if lower.endswith(":batch"):
+        return True
+
+    if lower.startswith(_OPENROUTER_EXCLUDED_NAMESPACES):
+        return True
+
+    if any(sub in lower for sub in _OPENROUTER_EXCLUDED_SUBSTRINGS):
+        return True
+
+    if lower.startswith("google/gemini-"):
+        gemini_slug = lower.removeprefix("google/").split(":", 1)[0]
+        if is_deprecated_or_non_review_gemini_model(gemini_slug):
+            return True
+
+    if isinstance(metadata, dict):
+        arch = metadata.get("architecture")
+        if isinstance(arch, dict):
+            input_mods = arch.get("input_modalities")
+            if isinstance(input_mods, list) and input_mods:
+                in_set = {str(m).strip().lower() for m in input_mods if m}
+                if in_set and "text" not in in_set:
+                    return True
+
+            output_mods = arch.get("output_modalities")
+            if isinstance(output_mods, list) and output_mods:
+                out_set = {str(m).strip().lower() for m in output_mods if m}
+                if out_set:
+                    if "text" not in out_set:
+                        return True
+                    if out_set & _NON_TEXT_OUTPUT_MODALITIES:
+                        return True
+
+            modality = arch.get("modality")
+            if isinstance(modality, str) and "->" in modality:
+                out_side = modality.split("->", 1)[1].strip().lower()
+                if "text" not in out_side or any(
+                    k in out_side for k in ("image", "audio", "video", "embed")
+                ):
+                    return True
+
+    return False
+
 
 MODEL_SPECS_GEMINI: list[tuple[str, str]] = RECOMMENDED_GEMINI_MODELS
 
 MODEL_SPECS_OPENROUTER: list[tuple[str, str]] = [
     *RECOMMENDED_OPENROUTER_MODELS,
-    ("anthropic/claude-3.5-sonnet", "OpenRouter model"),
+    ("anthropic/claude-sonnet-5.5", "OpenRouter model"),
     ("meta-llama/llama-3.3-70b-instruct", "OpenRouter model"),
 ]
 
@@ -268,8 +585,8 @@ MODEL_SPECS_OLLAMA: list[tuple[str, str]] = [
 
 MODEL_SPECS_ALL: list[tuple[str, str]] = [
     *RECOMMENDED_GEMINI_MODELS,
-    ("google/gemini-2.5-flash", "OpenRouter model"),
-    ("anthropic/claude-3.5-sonnet", "OpenRouter model"),
+    ("google/gemini-3.5-flash-lite", "OpenRouter model"),
+    ("anthropic/claude-sonnet-5.5", "OpenRouter model"),
     *RECOMMENDED_OLLAMA_LOCAL_MODELS,
     *RECOMMENDED_OLLAMA_CLOUD_MODELS,
 ]
@@ -541,29 +858,23 @@ def load_gemini_models() -> list[tuple[str, str]]:
     if not isinstance(entries, list):
         return results
 
-    excluded_keywords = ("embedding", "imagen", "veo", "aqa", "bisheng", "learnlm")
     for entry in entries:
+        desc = ""
         if isinstance(entry, dict):
             name = str(entry.get("name", "")).strip()
+            desc = str(entry.get("description", "") or "")
             methods = entry.get("supportedGenerationMethods", [])
-            if methods:
-                if "generateContent" not in methods:
-                    continue
-            else:
-                lower = name.lower()
-                clean = lower.removeprefix("models/")
-                if not clean.startswith("gemini-") or any(k in clean for k in excluded_keywords):
-                    continue
+            if methods and "generateContent" not in methods:
+                continue
             val = name.removeprefix("models/").strip()
         elif isinstance(entry, str):
             val = entry.removeprefix("models/").strip()
-            lower = val.lower()
-            if any(k in lower for k in excluded_keywords):
-                continue
         else:
             continue
 
-        if not val or val.lower() in seen:
+        if not val or is_deprecated_or_non_review_gemini_model(val, description=desc):
+            continue
+        if val.lower() in seen:
             continue
         seen.add(val.lower())
         results.append((val, "Google Gemini model"))
@@ -595,15 +906,19 @@ def load_vertex_models() -> list[tuple[str, str]]:
         return results
 
     for entry in entries:
+        desc = ""
         if isinstance(entry, dict):
             name = str(entry.get("name") or entry.get("id") or entry.get("model") or "").strip()
+            desc = str(entry.get("description", "") or "")
         elif isinstance(entry, str):
             name = entry.strip()
         else:
             continue
 
         clean = name.removeprefix("publishers/google/models/").removeprefix("models/").strip()
-        if not clean or not clean.lower().startswith("gemini-") or clean.lower() in seen:
+        if not clean or is_deprecated_or_non_review_gemini_model(clean, description=desc):
+            continue
+        if clean.lower() in seen:
             continue
         seen.add(clean.lower())
         results.append((clean, "Vertex AI publisher model"))
@@ -619,7 +934,7 @@ def load_openrouter_models() -> list[tuple[str, str]]:
     catalog_path = get_completions_dir() / OPENROUTER_MODELS_CACHE
     if not catalog_path.is_file():
         for val, desc in [
-            ("anthropic/claude-3.5-sonnet", "OpenRouter model"),
+            ("anthropic/claude-sonnet-5.5", "OpenRouter model"),
             ("meta-llama/llama-3.3-70b-instruct", "OpenRouter model"),
         ]:
             if val.lower() not in seen:
@@ -642,6 +957,7 @@ def load_openrouter_models() -> list[tuple[str, str]]:
         return results
 
     for entry in entries:
+        meta = entry if isinstance(entry, dict) else None
         if isinstance(entry, dict):
             val = str(entry.get("id") or entry.get("name") or entry.get("model") or "").strip()
         elif isinstance(entry, str):
@@ -649,7 +965,7 @@ def load_openrouter_models() -> list[tuple[str, str]]:
         else:
             continue
 
-        if not val or val.lower() in seen:
+        if not val or is_excluded_openrouter_model(val, metadata=meta) or val.lower() in seen:
             continue
         seen.add(val.lower())
         if _is_free_model(val):
@@ -691,6 +1007,7 @@ def load_openrouter_zdr_models() -> list[tuple[str, str]]:
         return results
 
     for entry in entries:
+        meta = entry if isinstance(entry, dict) else None
         if isinstance(entry, dict):
             val = str(
                 entry.get("model_id")
@@ -707,7 +1024,12 @@ def load_openrouter_zdr_models() -> list[tuple[str, str]]:
         if "|" in val:
             val = val.split("|")[-1].strip()
 
-        if not val or _is_free_model(val) or val.lower() in seen:
+        if (
+            not val
+            or _is_free_model(val)
+            or is_excluded_openrouter_model(val, metadata=meta)
+            or val.lower() in seen
+        ):
             continue
         seen.add(val.lower())
         results.append((val, "[ZDR] Zero Data Retention OpenRouter model"))
@@ -738,6 +1060,30 @@ def _parse_ollama_models(raw: Any) -> list[str]:
     return result
 
 
+_OLLAMA_EXCLUDED_SUBSTRINGS: tuple[str, ...] = (
+    "embed",
+    "rerank",
+    "bge-",
+    "gte-",
+    "e5-",
+    "all-minilm",
+    "paraphrase-",
+    "-tts",
+    "-stt",
+    "-asr",
+    "whisper",
+    "transcribe",
+)
+
+
+def is_excluded_ollama_model(model_id: str) -> bool:
+    """Return True if an Ollama model ID is an embedding, reranker, or audio/TTS/ASR model."""
+    lower = model_id.strip().lower()
+    if not lower:
+        return True
+    return any(sub in lower for sub in _OLLAMA_EXCLUDED_SUBSTRINGS)
+
+
 def load_ollama_local_models() -> list[str]:
     """Load local Ollama models from ollama_local_models.json."""
     catalog_path = get_completions_dir() / OLLAMA_LOCAL_MODELS_CACHE
@@ -745,7 +1091,7 @@ def load_ollama_local_models() -> list[str]:
         return []
     try:
         raw = json.loads(catalog_path.read_text(encoding="utf-8"))
-        return _parse_ollama_models(raw)
+        return [m for m in _parse_ollama_models(raw) if not is_excluded_ollama_model(m)]
     except Exception:
         return []
 
@@ -758,7 +1104,7 @@ def load_ollama_cloud_models() -> list[str]:
     try:
         raw = json.loads(catalog_path.read_text(encoding="utf-8"))
         models = _parse_ollama_models(raw)
-        return [to_ollama_cloud_tag(m) for m in models if m]
+        return [to_ollama_cloud_tag(m) for m in models if m and not is_excluded_ollama_model(m)]
     except Exception:
         return []
 
@@ -786,7 +1132,7 @@ def _quick_check_ollama_local(base_url: str) -> None:
         req = urllib.request.Request(url, headers={"User-Agent": "erboard-cli"})
         with urllib.request.urlopen(req, timeout=0.3) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-            models = _parse_ollama_models(data)
+            models = [m for m in _parse_ollama_models(data) if not is_excluded_ollama_model(m)]
             cache_file = get_completions_dir() / OLLAMA_LOCAL_MODELS_CACHE
             cache_file.parent.mkdir(parents=True, exist_ok=True)
             cache_file.write_text(json.dumps({"models": models}, indent=2), encoding="utf-8")
@@ -802,6 +1148,8 @@ def load_ollama_models_grouped() -> list[tuple[str, str]]:
 
     local_models = load_ollama_local_models()
     for m in local_models:
+        if is_excluded_ollama_model(m):
+            continue
         lower = m.lower()
         if lower.endswith("-cloud") or lower.endswith(":cloud"):
             continue
@@ -814,6 +1162,8 @@ def load_ollama_models_grouped() -> list[tuple[str, str]]:
     seen_cloud: set[str] = {m[0].lower() for m in group2}
 
     for m in local_models:
+        if is_excluded_ollama_model(m):
+            continue
         lower = m.lower()
         if lower.endswith("-cloud") or lower.endswith(":cloud"):
             norm = to_ollama_cloud_tag(m)
@@ -823,6 +1173,8 @@ def load_ollama_models_grouped() -> list[tuple[str, str]]:
 
     cloud_models = load_ollama_cloud_models()
     for m in cloud_models:
+        if is_excluded_ollama_model(m):
+            continue
         norm = to_ollama_cloud_tag(m)
         if norm.lower() not in seen_cloud:
             seen_cloud.add(norm.lower())
@@ -842,36 +1194,59 @@ def refresh_gemini_catalog(api_key: str | None = None) -> tuple[int, str]:
     if not api_key:
         return 0, "Gemini live fetch skipped because ERB_GEMINI_API_KEY is not set"
 
-    url = "https://generativelanguage.googleapis.com/v1beta/models"
+    base_url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"
     headers = {"x-goog-api-key": api_key, "User-Agent": "erboard-cli"}
+    import urllib.parse
     import urllib.request
 
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=10.0) as resp:
-        raw = json.loads(resp.read().decode("utf-8"))
+    is_pytest = "PYTEST_CURRENT_TEST" in os.environ
+    if not is_pytest or _is_mocked(_fetch_gemini_deprecated_models, __name__):
+        extra_deprecated = _fetch_gemini_deprecated_models()
+    else:
+        extra_deprecated = set()
 
-    models_raw = raw.get("models", [])
+    models_raw: list[Any] = []
+    page_token: str | None = None
+    seen_tokens: set[str] = set()
+    for _ in range(5):
+        url = base_url
+        if page_token:
+            url = f"{base_url}&pageToken={urllib.parse.quote(page_token, safe='')}"
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=10.0) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+        page_models = raw.get("models", [])
+        if isinstance(page_models, list):
+            models_raw.extend(page_models)
+        next_token = raw.get("nextPageToken")
+        if not next_token or not isinstance(next_token, str) or next_token in seen_tokens:
+            break
+        seen_tokens.add(next_token)
+        page_token = next_token
+
     filtered_models: list[str] = []
-    excluded_keywords = ("embedding", "imagen", "veo", "aqa", "bisheng", "learnlm")
+    seen_models: set[str] = set()
     for m in models_raw:
+        desc = ""
         if isinstance(m, dict):
             name = str(m.get("name", "")).strip()
+            desc = str(m.get("description", "") or "")
             methods = m.get("supportedGenerationMethods", [])
-            if methods:
-                if "generateContent" not in methods:
-                    continue
-            else:
-                lower = name.lower()
-                clean = lower.removeprefix("models/")
-                if not clean.startswith("gemini-") or any(k in clean for k in excluded_keywords):
-                    continue
+            if methods and "generateContent" not in methods:
+                continue
             clean_name = name.removeprefix("models/").strip()
-            if clean_name and clean_name not in filtered_models:
-                filtered_models.append(clean_name)
         elif isinstance(m, str):
             clean_name = m.removeprefix("models/").strip()
-            if clean_name and clean_name not in filtered_models:
-                filtered_models.append(clean_name)
+        else:
+            continue
+
+        if not clean_name or is_deprecated_or_non_review_gemini_model(
+            clean_name, description=desc, extra_deprecated=extra_deprecated
+        ):
+            continue
+        if clean_name.lower() not in seen_models:
+            seen_models.add(clean_name.lower())
+            filtered_models.append(clean_name)
 
     cache_path = get_completions_dir() / GEMINI_MODELS_CACHE
     cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -935,11 +1310,20 @@ def refresh_vertex_catalog() -> tuple[int, str]:
                 raw = json.loads(resp.read().decode("utf-8"))
             raw_models = raw.get("publisherModels") or raw.get("models") or []
             for m in raw_models:
-                name = m.get("name", "") if isinstance(m, dict) else str(m)
+                if isinstance(m, dict):
+                    name = str(m.get("name", ""))
+                    desc = str(m.get("description", "") or "")
+                else:
+                    name = str(m)
+                    desc = ""
                 clean = (
                     name.removeprefix("publishers/google/models/").removeprefix("models/").strip()
                 )
-                if clean.lower().startswith("gemini-") and clean not in filtered_models:
+                if (
+                    clean
+                    and not is_deprecated_or_non_review_gemini_model(clean, description=desc)
+                    and clean not in filtered_models
+                ):
                     filtered_models.append(clean)
         except Exception:
             filtered_models = []
@@ -953,8 +1337,17 @@ def refresh_vertex_catalog() -> tuple[int, str]:
     return len(filtered_models), f"Successfully cached {len(filtered_models)} Vertex AI models"
 
 
+_OPENROUTER_CACHE_FIELDS: tuple[str, ...] = (
+    "id",
+    "name",
+    "context_length",
+    "architecture",
+    "supported_parameters",
+)
+
+
 def refresh_openrouter_catalog() -> tuple[int, str]:
-    """Fetch and cache OpenRouter models into openrouter_models.json."""
+    """Fetch, filter, and cache OpenRouter text models into openrouter_models.json."""
     url = "https://openrouter.ai/api/v1/models"
     import urllib.request
 
@@ -962,15 +1355,80 @@ def refresh_openrouter_catalog() -> tuple[int, str]:
     with urllib.request.urlopen(req, timeout=10.0) as resp:
         raw = json.loads(resp.read().decode("utf-8"))
 
+    entries = raw.get("data", []) if isinstance(raw, dict) else raw
+    filtered_entries: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    if isinstance(entries, list):
+        for entry in entries:
+            if isinstance(entry, dict):
+                mid = str(entry.get("id") or entry.get("name") or entry.get("model") or "").strip()
+                meta: dict[str, Any] | None = entry
+            elif isinstance(entry, str):
+                mid = entry.strip()
+                meta = None
+            else:
+                continue
+
+            if not mid or is_excluded_openrouter_model(mid, metadata=meta):
+                continue
+            key = mid.lower()
+            if key in seen_ids:
+                continue
+            seen_ids.add(key)
+
+            if isinstance(entry, dict):
+                lean_entry: dict[str, Any] = {
+                    k: entry[k] for k in _OPENROUTER_CACHE_FIELDS if k in entry
+                }
+                lean_entry["id"] = mid
+            else:
+                lean_entry = {"id": mid}
+            filtered_entries.append(lean_entry)
+
     cache_path = get_completions_dir() / OPENROUTER_MODELS_CACHE
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    cache_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-    count = len(raw.get("data", [])) if isinstance(raw, dict) else len(raw)
+    cache_path.write_text(
+        json.dumps({"data": filtered_entries}, indent=2),
+        encoding="utf-8",
+    )
+    count = len(filtered_entries)
     return count, f"Successfully cached {count} OpenRouter models"
 
 
+def _load_known_openrouter_text_ids() -> set[str]:
+    """Load valid text-review OpenRouter model IDs (lowercased) from openrouter_models.json."""
+    catalog_path = get_completions_dir() / OPENROUTER_MODELS_CACHE
+    if not catalog_path.is_file():
+        return set()
+    try:
+        raw = json.loads(catalog_path.read_text(encoding="utf-8"))
+    except Exception:
+        return set()
+
+    entries = None
+    if isinstance(raw, dict):
+        entries = raw.get("data") or raw.get("models")
+    elif isinstance(raw, list):
+        entries = raw
+    if not isinstance(entries, list):
+        return set()
+
+    known: set[str] = set()
+    for entry in entries:
+        meta = entry if isinstance(entry, dict) else None
+        if isinstance(entry, dict):
+            mid = str(entry.get("id") or entry.get("name") or entry.get("model") or "").strip()
+        elif isinstance(entry, str):
+            mid = entry.strip()
+        else:
+            continue
+        if mid and not is_excluded_openrouter_model(mid, metadata=meta):
+            known.add(mid.lower())
+    return known
+
+
 def refresh_openrouter_zdr_catalog() -> tuple[int, str]:
-    """Fetch and cache OpenRouter ZDR endpoints into openrouter_zdr_models.json."""
+    """Fetch, filter, and deduplicate OpenRouter ZDR endpoints into openrouter_zdr_models.json."""
     url = "https://openrouter.ai/api/v1/endpoints/zdr"
     import urllib.request
 
@@ -978,10 +1436,50 @@ def refresh_openrouter_zdr_catalog() -> tuple[int, str]:
     with urllib.request.urlopen(req, timeout=10.0) as resp:
         raw = json.loads(resp.read().decode("utf-8"))
 
+    known_text_models = _load_known_openrouter_text_ids()
+    entries = None
+    if isinstance(raw, dict):
+        entries = raw.get("data") or raw.get("models")
+    elif isinstance(raw, list):
+        entries = raw
+
+    unique_zdr_ids: list[str] = []
+    seen_ids: set[str] = set()
+    if isinstance(entries, list):
+        for entry in entries:
+            meta = entry if isinstance(entry, dict) else None
+            if isinstance(entry, dict):
+                mid = str(
+                    entry.get("model_id")
+                    or entry.get("model")
+                    or entry.get("id")
+                    or entry.get("slug")
+                    or ""
+                ).strip()
+            elif isinstance(entry, str):
+                mid = entry.strip()
+            else:
+                continue
+
+            if "|" in mid:
+                mid = mid.split("|")[-1].strip()
+            if not mid or _is_free_model(mid) or is_excluded_openrouter_model(mid, metadata=meta):
+                continue
+            key = mid.lower()
+            if known_text_models and key not in known_text_models:
+                continue
+            if key in seen_ids:
+                continue
+            seen_ids.add(key)
+            unique_zdr_ids.append(mid)
+
     cache_path = get_completions_dir() / OPENROUTER_ZDR_MODELS_CACHE
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    cache_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-    count = len(raw.get("data", [])) if isinstance(raw, dict) else len(raw)
+    cache_path.write_text(
+        json.dumps({"data": [{"id": mid} for mid in unique_zdr_ids]}, indent=2),
+        encoding="utf-8",
+    )
+    count = len(unique_zdr_ids)
     return count, f"Successfully cached {count} OpenRouter ZDR models"
 
 
@@ -1000,21 +1498,33 @@ def refresh_ollama_local_catalog(base_url: str | None = None) -> tuple[int, str]
     try:
         with urllib.request.urlopen(req, timeout=2.5) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
-        models = _parse_ollama_models(raw)
+        models = [m for m in _parse_ollama_models(raw) if not is_excluded_ollama_model(m)]
     except Exception as e:
         models = []
         cache_path = get_completions_dir() / OLLAMA_LOCAL_MODELS_CACHE
         if cache_path.is_file():
             try:
-                models = _parse_ollama_models(json.loads(cache_path.read_text(encoding="utf-8")))
+                models = [
+                    m
+                    for m in _parse_ollama_models(
+                        json.loads(cache_path.read_text(encoding="utf-8"))
+                    )
+                    if not is_excluded_ollama_model(m)
+                ]
             except Exception:
                 pass
-        return len(models), f"Local Ollama daemon unreachable at {base_url}: {e}"
+        non_cloud_count = sum(
+            1 for m in models if not (m.lower().endswith("-cloud") or m.lower().endswith(":cloud"))
+        )
+        return non_cloud_count, f"Local Ollama daemon unreachable at {base_url}: {e}"
 
     cache_path = get_completions_dir() / OLLAMA_LOCAL_MODELS_CACHE
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path.write_text(json.dumps({"models": models}, indent=2), encoding="utf-8")
-    return len(models), f"Successfully cached {len(models)} local Ollama models"
+    non_cloud_count = sum(
+        1 for m in models if not (m.lower().endswith("-cloud") or m.lower().endswith(":cloud"))
+    )
+    return non_cloud_count, f"Successfully cached {non_cloud_count} local Ollama models"
 
 
 def refresh_ollama_cloud_catalog() -> tuple[int, str]:
@@ -1029,8 +1539,10 @@ def refresh_ollama_cloud_catalog() -> tuple[int, str]:
     models_raw = _parse_ollama_models(raw)
     normalized: list[str] = []
     for m in models_raw:
+        if is_excluded_ollama_model(m):
+            continue
         tag = to_ollama_cloud_tag(m)
-        if tag and tag not in normalized:
+        if tag and not is_excluded_ollama_model(tag) and tag not in normalized:
             normalized.append(tag)
 
     cache_path = get_completions_dir() / OLLAMA_CLOUD_MODELS_CACHE

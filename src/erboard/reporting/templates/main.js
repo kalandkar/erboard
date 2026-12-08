@@ -1,5 +1,9 @@
 /* ERBoard - Interactive Dashboard Engine (Offline, Zero CDN) */
 (() => {
+  const DEFECT_REVIEW_HERO_TITLE = "Engineering Defect Review";
+  const DEFECT_REVIEW_HERO_SUBTITLE =
+    "Evidence-grounded architecture, security, reliability, and code quality review across repository disciplines.";
+
   let currentReportData = null;
   let currentReportFilename = "";
   let allFindings = [];
@@ -290,19 +294,20 @@
     if (existing) existing.remove();
 
     const isError = variant === "error" || variant === "warning";
+    const cleanMessage = String(message || "").replace(/^\s*✓\s*/u, "");
     const toast = document.createElement("div");
-    toast.className = isError ? "toast-notice toast-error no-print" : "toast-notice no-print";
+    toast.className = isError ? "toast-notice toast-error no-print" : "toast-notice toast-success no-print";
     const iconHtml = isError
       ? `<svg class="w-4 h-4 toast-error-icon shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
           <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
           <path stroke-linecap="round" stroke-linejoin="round" d="M7 11V7a5 5 0 0110 0v4"></path>
         </svg>`
-      : `<svg class="w-4 h-4 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+      : `<svg class="w-4 h-4 toast-success-icon shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
           <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
         </svg>`;
     toast.innerHTML = `
       ${iconHtml}
-      <span>${escapeHtml(message)}</span>
+      <span>${escapeHtml(cleanMessage)}</span>
     `;
     document.body.appendChild(toast);
     setTimeout(() => {
@@ -649,27 +654,9 @@
   function showTriageSaveConfirmation(selectEl) {
     if (!selectEl) return;
     selectEl.classList.add("triage-saved-flash");
+    if (selectEl._flashTimer) clearTimeout(selectEl._flashTimer);
 
-    const parent = selectEl.parentElement;
-    if (parent) {
-      let badge = parent.querySelector(".triage-save-badge");
-      if (!badge) {
-        badge = document.createElement("span");
-        badge.className = "triage-save-badge triage-save-indicator";
-        selectEl.insertAdjacentElement("afterend", badge);
-      }
-      badge.innerHTML = `<span style="color: #10b981; font-weight: bold;">✓</span> <span>Saved to report.json</span>`;
-      badge.style.display = "inline-flex";
-      badge.style.opacity = "1";
-      setTimeout(() => {
-        badge.style.opacity = "0";
-        setTimeout(() => {
-          if (badge && badge.parentElement) badge.remove();
-        }, 300);
-      }, 2000);
-    }
-
-    setTimeout(() => {
+    selectEl._flashTimer = setTimeout(() => {
       selectEl.classList.remove("triage-saved-flash");
     }, 2000);
   }
@@ -688,7 +675,7 @@
     setTimeout(() => {
       selectEl.classList.remove("triage-readonly-flash");
     }, 2000);
-    const parent = selectEl.parentElement;
+    const parent = selectEl.closest(".triage-select-wrap") || selectEl.parentElement;
     if (parent) {
       const printSpan = parent.querySelector(".print-only-triage-status");
       if (printSpan) {
@@ -741,20 +728,20 @@
           const respData = await res.json().catch(() => ({}));
           if (respData.updated || respData.saved || res.status === 200) {
             showTriageSaveConfirmation(selectEl);
-            showToast("✓ Saved to report.json");
+            showToast("Saved to report.json", "success");
           } else {
-            showToast("✓ Triage status saved (local storage)");
+            showToast("Triage status saved (local storage)", "success");
           }
         } else {
-          showToast("✓ Triage status saved (local storage)");
+          showToast("Triage status saved (local storage)", "success");
         }
       } catch (err) {
         commitLocalTriage();
-        showToast("✓ Triage status saved (local storage)");
+        showToast("Triage status saved (local storage)", "success");
       }
     } else {
       commitLocalTriage();
-      showToast("✓ Triage status saved (local storage)");
+      showToast("Triage status saved (local storage)", "success");
     }
 
     const selectedTriage = (triageFilter?.value || "ALL").toUpperCase();
@@ -989,11 +976,11 @@
       const archetype = resolveArchetype(null, manifest);
       const projName = manifest.project_name || "engineering-review-board";
       if (projectNameEl) projectNameEl.textContent = projName;
-      if (heroReviewTitle) heroReviewTitle.textContent = `${projName} \u2014 ${archetype.title}`;
-      if (heroReviewSubtitle) heroReviewSubtitle.textContent = archetype.subtitle || "Evidence-backed architecture, reliability, security, and code craft evaluation across 24 engineering disciplines.";
+      if (heroReviewTitle) heroReviewTitle.textContent = `${projName} \u2014 ${DEFECT_REVIEW_HERO_TITLE}`;
+      if (heroReviewSubtitle) heroReviewSubtitle.textContent = DEFECT_REVIEW_HERO_SUBTITLE;
       if (archetypeBadge) archetypeBadge.textContent = archetype.title;
-      if (archetypeBannerTitle) archetypeBannerTitle.textContent = archetype.title;
-      if (archetypeBannerSubtitle) archetypeBannerSubtitle.textContent = archetype.subtitle;
+      if (archetypeBannerTitle) archetypeBannerTitle.textContent = DEFECT_REVIEW_HERO_TITLE;
+      if (archetypeBannerSubtitle) archetypeBannerSubtitle.textContent = DEFECT_REVIEW_HERO_SUBTITLE;
       if (projectTypesContainer && manifest.project_types) {
         projectTypesContainer.innerHTML = "";
         manifest.project_types.forEach(t => {
@@ -1008,7 +995,7 @@
           .map(cat => `<span class="px-2.5 py-1 rounded-full text-xs font-semibold archetype-pill">${escapeHtml(cat)}</span>`)
           .join("");
       }
-      document.title = `${projName} - ${archetype.title}`;
+      document.title = `${projName} \u2014 ${DEFECT_REVIEW_HERO_TITLE}`;
     }
 
     if (manifest && manifest.reports && manifest.reports.length > 0) {
@@ -1315,26 +1302,26 @@
       projectNameEl.textContent = projName;
     }
     if (heroReviewTitle) {
-      heroReviewTitle.textContent = `${projName} \u2014 ${archetype.title}`;
+      heroReviewTitle.textContent = `${projName} \u2014 ${DEFECT_REVIEW_HERO_TITLE}`;
     }
     if (heroReviewSubtitle) {
-      heroReviewSubtitle.textContent = archetype.subtitle || "Evidence-backed architecture, reliability, security, and code craft evaluation across 24 engineering disciplines.";
+      heroReviewSubtitle.textContent = DEFECT_REVIEW_HERO_SUBTITLE;
     }
     if (archetypeBadge) {
       archetypeBadge.textContent = archetype.title;
     }
     if (archetypeBannerTitle) {
-      archetypeBannerTitle.textContent = archetype.title;
+      archetypeBannerTitle.textContent = DEFECT_REVIEW_HERO_TITLE;
     }
     if (archetypeBannerSubtitle) {
-      archetypeBannerSubtitle.textContent = archetype.subtitle;
+      archetypeBannerSubtitle.textContent = DEFECT_REVIEW_HERO_SUBTITLE;
     }
     if (focusBadgesContainer) {
       focusBadgesContainer.innerHTML = (archetype.focus_categories || [])
         .map(cat => `<span class="px-2.5 py-1 rounded-full text-xs font-semibold archetype-pill">${escapeHtml(cat)}</span>`)
         .join("");
     }
-    document.title = `${projName} - ${archetype.title}`;
+    document.title = `${projName} \u2014 ${DEFECT_REVIEW_HERO_TITLE}`;
 
     if (archetype.primary_color) {
       document.documentElement.style.setProperty("--archetype-primary", archetype.primary_color);
@@ -3334,7 +3321,10 @@
       e.stopPropagation();
       await persistTriageStatus(finding, e.target.value, triageSelect);
     });
-    actionsRight.appendChild(triageSelect);
+    const triageWrap = document.createElement("div");
+    triageWrap.className = "triage-select-wrap";
+    triageWrap.appendChild(triageSelect);
+    actionsRight.appendChild(triageWrap);
 
     const copyIssueBtn = document.createElement("button");
     copyIssueBtn.type = "button";
@@ -3488,7 +3478,7 @@
 
     // Title
     const title = document.createElement("h3");
-    title.className = "finding-title text-base font-bold text-slate-900 dark:text-slate-100";
+    title.className = "finding-title text-slate-900 dark:text-slate-100";
     title.textContent = finding.title || "Untitled Finding";
     card.appendChild(title);
 
@@ -3508,7 +3498,7 @@
     // Impact Block
     if (finding.impact) {
       const impactBox = document.createElement("div");
-      impactBox.className = "finding-impact-rec impact-box p-3 rounded-lg text-xs leading-relaxed space-y-1";
+      impactBox.className = "finding-impact-rec impact-box rounded-lg text-sm leading-relaxed space-y-1";
       impactBox.innerHTML = `<span class="font-bold impact-header uppercase tracking-wider block">Impact:</span><span class="impact-text">${escapeHtml(finding.impact)}</span>`;
       details.appendChild(impactBox);
     }
@@ -3516,7 +3506,7 @@
     // Recommendation Block
     if (finding.recommendation) {
       const recBox = document.createElement("div");
-      recBox.className = "finding-impact-rec recommendation-box p-3 rounded-lg text-xs leading-relaxed space-y-1";
+      recBox.className = "finding-impact-rec recommendation-box rounded-lg text-sm leading-relaxed space-y-1";
       recBox.innerHTML = `<span class="font-bold recommendation-header uppercase tracking-wider block">Actionable Recommendation:</span><span class="recommendation-text">${escapeHtml(finding.recommendation)}</span>`;
       details.appendChild(recBox);
     }
@@ -3528,10 +3518,6 @@
     if (hasEvidenceDetails) {
       const evidenceSection = document.createElement("div");
       evidenceSection.className = "evidence-section space-y-2 pt-1";
-
-      const evHeading = document.createElement("div");
-      evHeading.className = "text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400";
-      evidenceSection.appendChild(evHeading);
 
       evidenceDetails.forEach((ed) => {
         const itemBox = document.createElement("div");
@@ -4249,7 +4235,6 @@
       const printStatusSpan = document.createElement("span");
       printStatusSpan.className = "print-only-triage-status";
       printStatusSpan.textContent = currentStatusLabel;
-      triageCell.appendChild(printStatusSpan);
 
       const triageSelect = document.createElement("select");
       triageSelect.className = "triage-status-select triage-select filter-select text-[11px] py-0.5 px-2 h-7 rounded-md font-semibold";
@@ -4268,7 +4253,12 @@
           printStatusSpan.textContent = selectedOpt.label;
         }
       });
-      triageCell.appendChild(triageSelect);
+
+      const triageWrap = document.createElement("div");
+      triageWrap.className = "triage-select-wrap";
+      triageWrap.appendChild(printStatusSpan);
+      triageWrap.appendChild(triageSelect);
+      triageCell.appendChild(triageWrap);
 
       tbody.appendChild(tr);
 
@@ -4428,6 +4418,46 @@
       .replace(/'/g, "&#039;");
   }
 
+  function positionExportPdfDropdown() {
+    if (!exportPdfMenuBtn || !exportPdfDropdown || exportPdfDropdown.classList.contains("hidden")) {
+      return;
+    }
+
+    exportPdfDropdown.style.position = "";
+    exportPdfDropdown.style.top = "";
+    exportPdfDropdown.style.left = "";
+    exportPdfDropdown.style.right = "";
+    exportPdfDropdown.style.width = "";
+    exportPdfDropdown.style.maxWidth = "";
+    exportPdfDropdown.style.maxHeight = "";
+    exportPdfDropdown.style.overflowY = "";
+
+    const btnRect = exportPdfMenuBtn.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    const topPx = Math.round(btnRect.bottom + 8);
+    const maxHeightPx = Math.max(160, vh - Math.round(btnRect.bottom + 20));
+
+    exportPdfDropdown.style.position = "fixed";
+    exportPdfDropdown.style.top = `${topPx}px`;
+    exportPdfDropdown.style.maxHeight = `${maxHeightPx}px`;
+    exportPdfDropdown.style.overflowY = "auto";
+    exportPdfDropdown.style.maxWidth = "calc(100vw - 24px)";
+
+    if (vw <= 640) {
+      exportPdfDropdown.style.left = "12px";
+      exportPdfDropdown.style.right = "12px";
+      exportPdfDropdown.style.width = "auto";
+    } else {
+      const menuWidth = Math.min(340, vw - 24);
+      const idealLeft = btnRect.right - menuWidth;
+      const clampedLeft = Math.max(12, Math.min(idealLeft, vw - menuWidth - 12));
+      exportPdfDropdown.style.left = `${Math.round(clampedLeft)}px`;
+      exportPdfDropdown.style.right = "auto";
+      exportPdfDropdown.style.width = `${Math.round(menuWidth)}px`;
+    }
+  }
+
   // Event Listeners
   if (themeToggle) themeToggle.addEventListener("click", toggleTheme);
   if (exportPdfBtn) {
@@ -4438,7 +4468,12 @@
       e.stopPropagation();
       const isHidden = exportPdfDropdown.classList.toggle("hidden");
       exportPdfMenuBtn.setAttribute("aria-expanded", isHidden ? "false" : "true");
+      if (!isHidden) {
+        positionExportPdfDropdown();
+      }
     });
+    window.addEventListener("resize", positionExportPdfDropdown, { passive: true });
+    window.addEventListener("scroll", positionExportPdfDropdown, { passive: true });
   }
   if (exportPdfStandardBtn) {
     exportPdfStandardBtn.addEventListener("click", (e) => {

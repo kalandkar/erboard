@@ -39,6 +39,8 @@ from erboard.completion import (
     SPECIALIST_AGENT_SPECS,
     SUBCOMMAND_SPECS,
     SUPPORTED_SHELLS,
+    VERTEX_FALLBACK_MODELS,
+    _parse_deprecated_gemini_models_from_markdown,
     complete_dashboard_target,
     complete_fail_on,
     complete_log_agent,
@@ -56,12 +58,21 @@ from erboard.completion import (
     generate_powershell_completion,
     generate_zsh_completion,
     install_completion,
+    is_deprecated_or_non_review_gemini_model,
+    is_excluded_ollama_model,
+    is_excluded_openrouter_model,
     load_gemini_models,
+    load_ollama_local_models,
+    load_ollama_models_grouped,
     load_openrouter_models,
+    load_openrouter_zdr_models,
     load_vertex_models,
     normalize_shell_name,
     refresh_gemini_catalog,
+    refresh_ollama_cloud_catalog,
+    refresh_ollama_local_catalog,
     refresh_openrouter_catalog,
+    refresh_openrouter_zdr_catalog,
     refresh_vertex_catalog,
     resolve_cli_completions,
     run_cli_completion,
@@ -650,10 +661,11 @@ def test_zdr_option_and_model_completion_filters_free_and_uses_zdr_catalog(
         "",
     )
     model_ids = [val for val, _ in completions]
-    assert model_ids[:3] == [
-        "google/gemini-2.5-flash",
-        "anthropic/claude-sonnet-4.5",
-        "openai/gpt-4o-mini",
+    assert model_ids[:4] == [
+        "google/gemini-3.5-flash-lite",
+        "openai/gpt-6-luna",
+        "openai/gpt-6.2-sol",
+        "anthropic/claude-sonnet-5.5",
     ]
     assert "openai/gpt-4.1" in model_ids
     assert all(not m.endswith(":free") and m != "openrouter/free" for m in model_ids)
@@ -663,10 +675,11 @@ def test_zdr_option_and_model_completion_filters_free_and_uses_zdr_catalog(
     mock_ctx = MagicMock()
     mock_ctx.params = {"openrouter": True}
     ctx_models = [val for val, _ in complete_model(mock_ctx, "")]
-    assert ctx_models[:3] == [
-        "google/gemini-2.5-flash",
-        "anthropic/claude-sonnet-4.5",
-        "openai/gpt-4o-mini",
+    assert ctx_models[:4] == [
+        "google/gemini-3.5-flash-lite",
+        "openai/gpt-6-luna",
+        "openai/gpt-6.2-sol",
+        "anthropic/claude-sonnet-5.5",
     ]
     assert "openai/gpt-4.1" in ctx_models
     assert all(not m.endswith(":free") and m != "openrouter/free" for m in ctx_models)
@@ -677,7 +690,7 @@ def test_gemini_models_discovery_header_and_pinning(
 ) -> None:
     """Verifies Gemini models discovery sends x-goog-api-key header (never in URL),
 
-    pins [RECOMMENDED] models first, and uses ~/.erboard/completions/gemini_models.json on disk.
+    pins [RECOMMENDED] models first, filters deprecated/non-text models, and reads disk cache.
     """
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
     monkeypatch.setenv("ERB_GEMINI_API_KEY", "test-secret-key-123")
@@ -685,11 +698,23 @@ def test_gemini_models_discovery_header_and_pinning(
     fake_api_response = {
         "models": [
             {
+                "name": "models/gemini-3.8-flash",
+                "supportedGenerationMethods": ["generateContent"],
+            },
+            {
+                "name": "models/gemini-4-neon",
+                "supportedGenerationMethods": ["generateContent"],
+            },
+            {
                 "name": "models/gemini-2.5-flash",
                 "supportedGenerationMethods": ["generateContent"],
             },
             {
                 "name": "models/gemini-1.5-pro",
+                "supportedGenerationMethods": ["generateContent"],
+            },
+            {
+                "name": "models/gemini-3.8-flash-tts",
                 "supportedGenerationMethods": ["generateContent"],
             },
             {
@@ -723,7 +748,7 @@ def test_gemini_models_discovery_header_and_pinning(
 
     assert len(recorded_requests) == 1
     req = recorded_requests[0]
-    assert req.full_url == "https://generativelanguage.googleapis.com/v1beta/models"
+    assert req.full_url == "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"
     assert "key=" not in req.full_url
     assert req.headers.get("X-goog-api-key") == "test-secret-key-123"
 
@@ -736,15 +761,27 @@ def test_gemini_models_discovery_header_and_pinning(
         "[RECOMMENDED] Default fast Gemini model (250k TPM free tier)",
     )
     assert models[1] == (
-        "gemini-2.5-flash",
-        "[RECOMMENDED] Balanced speed and deep reasoning",
+        "gemini-3.8-flash",
+        "[RECOMMENDED] Balanced speed and deep software engineering reasoning",
     )
     assert models[2] == (
-        "gemini-2.5-pro",
-        "[RECOMMENDED] Deepest architectural and security analysis",
+        "gemini-4-hydrogen",
+        "[RECOMMENDED] Frontier reasoning for complex architecture & security",
     )
-    assert any(m[0] == "gemini-1.5-pro" for m in models)
-    assert all("embedding" not in m[0] for m in models)
+    assert models[3] == (
+        "gemini-4-neon",
+        "[RECOMMENDED] Fast frontier reasoning between Hydrogen and Carbon",
+    )
+    assert models[4] == (
+        "gemini-4-carbon",
+        "[RECOMMENDED] Most capable Gemini 4 model for deep pre-release audits",
+    )
+    model_names = [m[0] for m in models]
+    assert "gemini-4-neon" in model_names
+    assert "gemini-1.5-pro" not in model_names
+    assert "gemini-2.5-flash" not in model_names
+    assert "gemini-3.8-flash-tts" not in model_names
+    assert all("embedding" not in m for m in model_names)
 
     # Subsequent complete_model reads disk cache in 0ms without network call
     recorded_requests.clear()
@@ -753,7 +790,8 @@ def test_gemini_models_discovery_header_and_pinning(
     res = complete_model(mock_ctx, "")
     assert len(recorded_requests) == 0
     assert res[0][0] == "gemini-3.5-flash-lite"
-    assert any(r[0] == "gemini-1.5-pro" for r in res)
+    assert any(r[0] == "gemini-4-neon" for r in res)
+    assert all(r[0] != "gemini-1.5-pro" for r in res)
 
 
 def test_gemini_models_fallback_without_api_key(
@@ -769,8 +807,14 @@ def test_gemini_models_fallback_without_api_key(
     assert "skipped because ERB_GEMINI_API_KEY is not set" in msg
 
     models = load_gemini_models()
-    assert len(models) == 3
-    assert models[0][0] == "gemini-3.5-flash-lite"
+    assert len(models) == 5
+    assert [m[0] for m in models] == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-4-hydrogen",
+        "gemini-4-neon",
+        "gemini-4-carbon",
+    ]
 
 
 def test_vertex_ai_models_discovery_and_fallback(
@@ -798,19 +842,43 @@ def test_vertex_ai_models_discovery_and_fallback(
         "[RECOMMENDED] Default fast Vertex AI model",
     )
     assert models[1] == (
-        "gemini-2.5-flash",
-        "[RECOMMENDED] Balanced Vertex AI reasoning model",
+        "gemini-3.8-flash",
+        "[RECOMMENDED] Balanced Vertex AI software engineering model",
     )
     assert models[2] == (
-        "gemini-2.5-pro",
-        "[RECOMMENDED] Frontier Vertex AI analysis model",
+        "gemini-4-hydrogen",
+        "[RECOMMENDED] Frontier Vertex AI reasoning model",
     )
-    assert any(m[0] == "gemini-3.5-flash" for m in models)
+    assert models[3] == (
+        "gemini-4-neon",
+        "[RECOMMENDED] Fast frontier reasoning between Hydrogen and Carbon",
+    )
+    assert models[4] == (
+        "gemini-4-carbon",
+        "[RECOMMENDED] Most capable Vertex AI audit model",
+    )
+    assert any(m[0] == "gemini-4-neon" for m in models)
+    assert all(
+        m[0] not in ("gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.5-flash") for m in models
+    )
+    assert VERTEX_FALLBACK_MODELS == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.1-flash-lite",
+        "gemini-4-hydrogen",
+        "gemini-4-neon",
+        "gemini-4-carbon",
+        "gemini-3-flash-preview",
+        "gemini-3.1-pro-preview",
+    ]
 
-    # 2. Live discovery with OAuth2 token
+    # 2. Live discovery with OAuth2 token (filters deprecated models)
     recorded_requests = []
     fake_vertex_resp = {
         "publisherModels": [
+            {"name": "publishers/google/models/gemini-3.8-flash"},
+            {"name": "publishers/google/models/gemini-4-neon"},
             {"name": "publishers/google/models/gemini-2.5-flash"},
             {"name": "publishers/google/models/gemini-2.0-flash-exp"},
         ]
@@ -844,7 +912,195 @@ def test_vertex_ai_models_discovery_and_fallback(
     assert "us-central1-aiplatform.googleapis.com" in req.full_url
 
     models_live = load_vertex_models()
-    assert any(m[0] == "gemini-2.0-flash-exp" for m in models_live)
+    live_names = [m[0] for m in models_live]
+    assert "gemini-4-neon" in live_names
+    assert "gemini-2.0-flash-exp" not in live_names
+    assert "gemini-2.5-flash" not in live_names
+
+
+def test_gemini_deprecation_and_non_review_filtering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify deprecated, legacy, auto-routed, and non-text Gemini models are filtered."""
+    deprecated_cases = [
+        "gemini-1.5-pro",
+        "gemini-2.0-flash",
+        "gemini-2.5-pro",
+        "gemini-2.5-flash",
+        "gemini-3.5-flash",
+        "gemini-3.7-flash",
+        "gemini-4-argon",
+        "gemini-3-pro-preview",
+        "gemini-3.8-flash-tts",
+        "gemini-4-live",
+        "gemini-3.1-flash-image",
+        "gemini-nano-banana-2.1",
+        "text-embedding-004",
+    ]
+    for model_id in deprecated_cases:
+        assert is_deprecated_or_non_review_gemini_model(model_id) is True, model_id
+
+    active_cases = [
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.1-flash-lite",
+        "gemini-4-carbon",
+        "gemini-4-neon",
+        "gemini-4-hydrogen",
+        "gemini-3-flash-preview",
+        "gemini-3.1-pro-preview",
+    ]
+    for model_id in active_cases:
+        assert is_deprecated_or_non_review_gemini_model(model_id) is False, model_id
+
+    assert (
+        is_deprecated_or_non_review_gemini_model(
+            "gemini-4-experimental",
+            description="Deprecated: calls automatically route to gemini-4-hydrogen.",
+        )
+        is True
+    )
+
+    # Stale disk cache filtering at load time for both Gemini and Vertex
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    completions_dir = tmp_path / ".erboard" / "completions"
+    completions_dir.mkdir(parents=True, exist_ok=True)
+    (completions_dir / "gemini_models.json").write_text(
+        json.dumps(
+            {
+                "models": [
+                    "gemini-1.5-pro",
+                    "gemini-2.5-flash",
+                    "gemini-3.5-flash",
+                    "gemini-3.8-flash-tts",
+                    "gemini-4-neon",
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (completions_dir / "vertex_models.json").write_text(
+        json.dumps(
+            {
+                "models": [
+                    "gemini-2.0-flash",
+                    "gemini-2.5-pro",
+                    "gemini-3.7-flash",
+                    "gemini-3.6-flash",
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded_gemini = [m[0] for m in load_gemini_models()]
+    assert "gemini-4-neon" in loaded_gemini
+    for stale in ("gemini-1.5-pro", "gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.8-flash-tts"):
+        assert stale not in loaded_gemini
+
+    loaded_vertex = [m[0] for m in load_vertex_models()]
+    assert "gemini-3.6-flash" in loaded_vertex
+    for stale in ("gemini-2.0-flash", "gemini-2.5-pro", "gemini-3.7-flash"):
+        assert stale not in loaded_vertex
+
+
+def test_parse_deprecated_gemini_models_from_markdown_and_pagination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify markdown deprecation parser ignores replacement columns and refresh paginates."""
+    deprecations_md = """# Gemini API Deprecations
+
+## Deprecated models
+
+| Model | Deprecated | Shutdown date | Recommended replacement |
+| --- | --- | --- | --- |
+| `gemini-2.5-flash` | Yes | 2026-12-01 | `gemini-3.8-flash` |
+| `gemini-4-argon` | Yes | 2026-11-15 | `gemini-4-hydrogen` |
+
+- `gemini-3.7-flash` is deprecated; migrate to `gemini-3.8-flash`.
+- `gemini-3.5-flash` will be shut down; use `gemini-3.5-flash-lite` instead.
+gemini-2.5-flash-lite is not deprecated.
+"""
+    parsed = _parse_deprecated_gemini_models_from_markdown(deprecations_md)
+    assert {"gemini-2.5-flash", "gemini-4-argon", "gemini-3.7-flash", "gemini-3.5-flash"} <= parsed
+    assert "gemini-3.8-flash" not in parsed
+    assert "gemini-4-hydrogen" not in parsed
+    assert "gemini-4-carbon" not in parsed
+    assert "gemini-4-neon" not in parsed
+    assert "gemini-3.5-flash-lite" not in parsed
+    assert "gemini-2.5-flash-lite" not in parsed
+
+    # Exact prose regression test: replacement & non-deprecated models must never be flagged
+    prose_only = (
+        "gemini-4-argon is deprecated. Effective December 15, 2026, API requests will "
+        "automatically route to gemini-4-carbon. Consider gemini-4-neon for faster responses.\n"
+        "gemini-2.5-flash-lite is not deprecated\n"
+    )
+    prose_parsed = _parse_deprecated_gemini_models_from_markdown(prose_only)
+    assert "gemini-4-argon" in prose_parsed
+    assert "gemini-4-carbon" not in prose_parsed
+    assert "gemini-4-neon" not in prose_parsed
+    assert "gemini-2.5-flash-lite" not in prose_parsed
+
+    # Verify refresh_gemini_catalog uses mocked deprecation fetch + description + nextPageToken
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    monkeypatch.setenv("ERB_GEMINI_API_KEY", "test-secret-key")
+    monkeypatch.setattr(
+        "erboard.completion._fetch_gemini_deprecated_models",
+        lambda: {"gemini-4-sunset"},
+    )
+
+    page1 = {
+        "models": [
+            {
+                "name": "models/gemini-4-sunset",
+                "supportedGenerationMethods": ["generateContent"],
+            },
+            {
+                "name": "models/gemini-4-routed",
+                "description": "Will automatically route to newer snapshot",
+                "supportedGenerationMethods": ["generateContent"],
+            },
+        ],
+        "nextPageToken": "page2",
+    }
+    page2 = {
+        "models": [
+            {
+                "name": "models/gemini-4-neon",
+                "supportedGenerationMethods": ["generateContent"],
+            },
+        ]
+    }
+    calls: list[str] = []
+
+    class FakeResp:
+        def __init__(self, payload: dict[str, Any]) -> None:
+            self._payload = payload
+
+        def read(self) -> bytes:
+            return json.dumps(self._payload).encode("utf-8")
+
+        def __enter__(self) -> FakeResp:
+            return self
+
+        def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+            pass
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> FakeResp:
+        url = req.full_url
+        calls.append(url)
+        if "pageToken=page2" in url:
+            return FakeResp(page2)
+        return FakeResp(page1)
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    count, _ = refresh_gemini_catalog()
+    assert len(calls) == 2
+    assert count == 1
+    cached = json.loads((tmp_path / ".erboard" / "completions" / "gemini_models.json").read_text())
+    assert cached["models"] == ["gemini-4-neon"]
 
 
 def test_openrouter_standard_pinned_and_catalog(
@@ -879,13 +1135,215 @@ def test_openrouter_standard_pinned_and_catalog(
     assert models[1][0] == "nvidia/nemotron-3.5-lightning:free"
     assert models[2][0] == "recursive/flint:free"
     assert models[3][0] == "openrouter/free"
-    assert models[4][0] == "google/gemini-2.5-flash"
+    assert models[4][0] == "google/gemini-3.5-flash-lite"
 
     # Additional discovered models
     paid_m = [m for m in models if m[0] == "openai/gpt-4o"][0]
     assert paid_m[1] == "OpenRouter model"
     free_m = [m for m in models if m[0] == "meta-llama/llama-3.1-8b:free"][0]
     assert free_m[1] == "[Free] OpenRouter model"
+
+
+def test_openrouter_catalog_filters_non_text_batch_tilde_and_guard_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify refresh_openrouter_catalog and load_openrouter_models exclude non-review models."""
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    fake_or_data = {
+        "data": [
+            # Excluded: image/audio/music & output_modalities containing image
+            {"id": "google/gemini-3.1-flash-image", "name": "Gemini Image"},
+            {"id": "google/gemini-nano-banana-2.1", "name": "Nano Banana"},
+            {"id": "google/lyria-3-pro-preview", "name": "Lyria Music"},
+            {"id": "openai/gpt-audio", "name": "GPT Audio"},
+            {"id": "openai/gpt-5-image", "name": "GPT 5 Image"},
+            {
+                "id": "vendor/multimodal-gen",
+                "architecture": {
+                    "input_modalities": ["text", "image"],
+                    "output_modalities": ["text", "image"],
+                },
+            },
+            {
+                "id": "vendor/legacy-modality-image",
+                "architecture": {"modality": "text->image"},
+            },
+            # Excluded: :batch variants
+            {"id": "google/gemini-4-neon:batch"},
+            {"id": "openai/gpt-6.2-sol:batch"},
+            # Excluded: ~ tilde aliases
+            {"id": "~google/gemini-carbon-latest"},
+            {"id": "~recursive/flint-latest:free"},
+            # Excluded: safety guards & deprecated Gemini slugs
+            {"id": "meta-llama/llama-guard-4-12b"},
+            {"id": "google/gemini-4-argon"},
+            {"id": "google/gemini-2.5-flash"},
+            {"id": "google/gemini-3.1-flash-lite-preview"},
+            # Retained: valid text review models
+            {"id": "qwen/qwen4-35b-a3b", "architecture": {"output_modalities": ["text"]}},
+            {"id": "openai/gpt-6.2-sol", "architecture": {"output_modalities": ["text"]}},
+            {"id": "anthropic/claude-sonnet-5.5", "architecture": {"output_modalities": ["text"]}},
+            {
+                "id": "deepseek/deepseek-v4.1-flash-1017",
+                "architecture": {"output_modalities": ["text"]},
+            },
+            {"id": "cohere/north-mini-code:free"},
+            # Duplicate should be deduplicated
+            {"id": "qwen/qwen4-35b-a3b"},
+        ]
+    }
+
+    class FakeResponse:
+        def read(self) -> bytes:
+            return json.dumps(fake_or_data).encode("utf-8")
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+            pass
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=10.0: FakeResponse())
+    count, _ = refresh_openrouter_catalog()
+    assert count == 5
+
+    loaded_ids = [m[0] for m in load_openrouter_models()]
+    for expected in (
+        "qwen/qwen4-35b-a3b",
+        "openai/gpt-6.2-sol",
+        "anthropic/claude-sonnet-5.5",
+        "deepseek/deepseek-v4.1-flash-1017",
+        "cohere/north-mini-code:free",
+    ):
+        assert expected in loaded_ids
+
+    for excluded in (
+        "google/gemini-3.1-flash-image",
+        "google/gemini-nano-banana-2.1",
+        "google/lyria-3-pro-preview",
+        "openai/gpt-audio",
+        "openai/gpt-5-image",
+        "vendor/multimodal-gen",
+        "vendor/legacy-modality-image",
+        "google/gemini-4-neon:batch",
+        "openai/gpt-6.2-sol:batch",
+        "~google/gemini-carbon-latest",
+        "~recursive/flint-latest:free",
+        "meta-llama/llama-guard-4-12b",
+        "google/gemini-4-argon",
+        "google/gemini-2.5-flash",
+        "google/gemini-3.1-flash-lite-preview",
+    ):
+        assert excluded not in loaded_ids
+
+    # Stale unfiltered disk cache is also cleaned at load time
+    cache_path = tmp_path / ".erboard" / "completions" / "openrouter_models.json"
+    cache_path.write_text(json.dumps(fake_or_data), encoding="utf-8")
+    stale_loaded = [m[0] for m in load_openrouter_models()]
+    assert "qwen/qwen4-35b-a3b" in stale_loaded
+    assert "~google/gemini-carbon-latest" not in stale_loaded
+    assert "openai/gpt-6.2-sol:batch" not in stale_loaded
+    assert "vendor/multimodal-gen" not in stale_loaded
+    assert is_excluded_openrouter_model("scaledown/summarize") is True
+
+
+def test_openrouter_zdr_catalog_deduplicates_and_filters_non_text_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify refresh_openrouter_zdr_catalog & load_openrouter_zdr_models filter and dedup."""
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    # Populate openrouter_models.json with valid text models (missing endpoint-only model)
+    completions_dir = tmp_path / ".erboard" / "completions"
+    completions_dir.mkdir(parents=True, exist_ok=True)
+    (completions_dir / "openrouter_models.json").write_text(
+        json.dumps(
+            {
+                "data": [
+                    {"id": "qwen/qwen4-35b-a3b"},
+                    {"id": "deepseek/deepseek-v4.1-flash-1017"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    fake_zdr_data = {
+        "data": [
+            # Repeated endpoints for same model_id -> deduplicated to 1
+            {"model_id": "qwen/qwen4-35b-a3b", "provider_name": "ProviderA"},
+            {"model_id": "qwen/qwen4-35b-a3b", "provider_name": "ProviderB"},
+            {"model_id": "qwen/qwen4-35b-a3b", "provider_name": "ProviderC"},
+            # Valid second model present in openrouter_models.json
+            {"model_id": "deepseek/deepseek-v4.1-flash-1017"},
+            # Excluded embeddings / rerankers
+            {"model_id": "cohere/embed-v4"},
+            {"model_id": "openai/text-embedding-3-large"},
+            {"model_id": "baai/bge-m3"},
+            {"model_id": "cohere/rerank-4-pro"},
+            {"model_id": "amazon/rerank-v1"},
+            # Excluded TTS / ASR / transcription
+            {"model_id": "elevenlabs/eleven-v4"},
+            {"model_id": "openai/whisper-large-v3"},
+            {"model_id": "deepgram/nova-3"},
+            {"model_id": "microsoft/mai-transcribe-2.5"},
+            {"model_id": "google/gemini-3.8-flash-tts"},
+            # Excluded image generators
+            {"model_id": "microsoft/mai-image-2.7"},
+            {"model_id": "krea/k3-edit"},
+            # Excluded :free model
+            {"model_id": "cohere/north-mini-code:free"},
+            # Excluded because absent from openrouter_models.json (endpoint-only utility)
+            {"model_id": "custom/endpoint-only-utility"},
+        ]
+    }
+
+    class FakeResponse:
+        def read(self) -> bytes:
+            return json.dumps(fake_zdr_data).encode("utf-8")
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+            pass
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=10.0: FakeResponse())
+    count, _ = refresh_openrouter_zdr_catalog()
+    assert count == 2
+
+    zdr_ids = [m[0] for m in load_openrouter_zdr_models()]
+    assert zdr_ids.count("qwen/qwen4-35b-a3b") == 1
+    assert "deepseek/deepseek-v4.1-flash-1017" in zdr_ids
+
+    for excluded in (
+        "cohere/embed-v4",
+        "openai/text-embedding-3-large",
+        "baai/bge-m3",
+        "cohere/rerank-4-pro",
+        "amazon/rerank-v1",
+        "elevenlabs/eleven-v4",
+        "openai/whisper-large-v3",
+        "deepgram/nova-3",
+        "microsoft/mai-transcribe-2.5",
+        "google/gemini-3.8-flash-tts",
+        "microsoft/mai-image-2.7",
+        "krea/k3-edit",
+        "cohere/north-mini-code:free",
+        "custom/endpoint-only-utility",
+    ):
+        assert excluded not in zdr_ids
+
+    # Stale unfiltered ZDR cache on disk is also filtered cleanly at load time
+    (completions_dir / "openrouter_zdr_models.json").write_text(
+        json.dumps(fake_zdr_data), encoding="utf-8"
+    )
+    stale_zdr_ids = [m[0] for m in load_openrouter_zdr_models()]
+    assert "qwen/qwen4-35b-a3b" in stale_zdr_ids
+    assert "cohere/embed-v4" not in stale_zdr_ids
+    assert "elevenlabs/eleven-v4" not in stale_zdr_ids
+    assert "krea/k3-edit" not in stale_zdr_ids
 
 
 def test_ollama_cloud_tag_normalization() -> None:
@@ -953,8 +1411,10 @@ def test_ollama_completion_two_groups_and_fast_check(
     # Group 1 Local
     assert names[0] == "qwen3.5:9b"
     assert "[RECOMMENDED Local]" in descs["qwen3.5:9b"]
-    assert names[1] == "qwen2.5-coder:1.5b"
-    assert "[RECOMMENDED Local]" in descs["qwen2.5-coder:1.5b"]
+    assert names[1] == "gemma4:26b"
+    assert "[RECOMMENDED Local]" in descs["gemma4:26b"]
+    assert names[2] == "qwen3.5:4b"
+    assert "[RECOMMENDED Local]" in descs["qwen3.5:4b"]
     assert "llama3:latest" in names
     assert descs["llama3:latest"] == "[Local] Installed in local Ollama daemon"
 
@@ -963,12 +1423,102 @@ def test_ollama_completion_two_groups_and_fast_check(
     idx_rec_cloud = names.index("gemma4:31b-cloud")
     assert idx_rec_local < idx_rec_cloud
     assert "[RECOMMENDED Ollama Cloud]" in descs["gemma4:31b-cloud"]
-    assert "[RECOMMENDED Ollama Cloud]" in descs["qwen3-coder:480b-cloud"]
-    assert "[RECOMMENDED Ollama Cloud]" in descs["deepseek-v3.1:671b-cloud"]
+    assert "[RECOMMENDED Ollama Cloud]" in descs["gpt-oss:120b-cloud"]
+    assert "[RECOMMENDED Ollama Cloud]" in descs["kimi-k3.1-pro:cloud"]
     assert "nemotron-3-super:cloud" in names
     assert "[Ollama Cloud]" in descs["nemotron-3-super:cloud"]
     assert "custom-cloud:cloud" in names
     assert "[Ollama Cloud]" in descs["custom-cloud:cloud"]
+
+
+def test_ollama_excludes_embeddings_rerankers_and_audio_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify embedding, reranker, and TTS/ASR models are excluded while chat/vision stay."""
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    assert is_excluded_ollama_model("nomic-embed-text:latest") is True
+    assert is_excluded_ollama_model("mxbai-embed-large:latest") is True
+    assert is_excluded_ollama_model("snowflake-arctic-embed:335m") is True
+    assert is_excluded_ollama_model("qwen3-embedding:8b") is True
+    assert is_excluded_ollama_model("bge-m3:latest") is True
+    assert is_excluded_ollama_model("whisper-large-v3") is True
+    assert is_excluded_ollama_model("llava:latest") is False
+    assert is_excluded_ollama_model("qwen3.5:9b") is False
+    assert is_excluded_ollama_model("qwen3.5:4b") is False
+
+    local_payload = {
+        "data": [
+            {"id": "qwen3.5:9b"},
+            {"id": "qwen3.5:4b"},
+            {"id": "llava:latest"},
+            {"id": "nomic-embed-text:latest"},
+            {"id": "mxbai-embed-large:latest"},
+            {"id": "bge-reranker-v2:latest"},
+            {"id": "custom-cloud:cloud"},
+        ]
+    }
+    cloud_payload = {
+        "models": [
+            {"name": "gemma4:31b"},
+            {"name": "nomic-embed-text"},
+            {"name": "qwen3-embedding"},
+            {"name": "whisper-tts"},
+        ]
+    }
+
+    class FakeResp:
+        def __init__(self, payload: dict[str, Any]) -> None:
+            self._payload = payload
+
+        def read(self) -> bytes:
+            return json.dumps(self._payload).encode("utf-8")
+
+        def __enter__(self) -> FakeResp:
+            return self
+
+        def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+            pass
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> FakeResp:
+        url = getattr(req, "full_url", str(req))
+        if "ollama.com/api/tags" in url:
+            return FakeResp(cloud_payload)
+        return FakeResp(local_payload)
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+
+    local_count, _ = refresh_ollama_local_catalog("http://localhost:11434")
+    # 3 non-cloud chat models (qwen3.5:9b, qwen3.5:4b, llava:latest); custom-cloud preserved
+    assert local_count == 3
+
+    cloud_count, _ = refresh_ollama_cloud_catalog()
+    assert cloud_count == 1
+
+    grouped = load_ollama_models_grouped()
+    grouped_names = [m[0] for m in grouped]
+    assert "qwen3.5:9b" in grouped_names
+    assert "qwen3.5:4b" in grouped_names
+    assert "llava:latest" in grouped_names
+    assert "custom-cloud:cloud" in grouped_names
+    assert "nomic-embed-text:latest" not in grouped_names
+    assert "mxbai-embed-large:latest" not in grouped_names
+    assert "bge-reranker-v2:latest" not in grouped_names
+    assert "nomic-embed-text:cloud" not in grouped_names
+    assert "qwen3-embedding:cloud" not in grouped_names
+
+    # Stale unfiltered cache on disk is also filtered at load time
+    local_cache = tmp_path / ".erboard" / "completions" / "ollama_local_models.json"
+    local_cache.write_text(
+        json.dumps(
+            {"models": ["qwen3.5:9b", "nomic-embed-text:latest", "mxbai-embed-large:latest"]}
+        ),
+        encoding="utf-8",
+    )
+    assert load_ollama_local_models() == ["qwen3.5:9b"]
+    stale_grouped_names = [m[0] for m in load_ollama_models_grouped()]
+    assert "nomic-embed-text:latest" not in stale_grouped_names
+    assert "mxbai-embed-large:latest" not in stale_grouped_names
 
 
 def test_smart_ollama_cloud_recognition(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
