@@ -203,11 +203,15 @@ try {
     }
 
     function Remove-ERBoardProfileHook {
+        [CmdletBinding(SupportsShouldProcess = $true)]
         param(
             [string]$FilePath,
             [string]$Mode
         )
         if ([string]::IsNullOrWhiteSpace($FilePath) -or (-not (Test-Path -LiteralPath $FilePath))) {
+            return
+        }
+        if (-not $PSCmdlet.ShouldProcess($FilePath, "Remove ERBoard autocomplete hook")) {
             return
         }
         $bakPath = "$FilePath.bak"
