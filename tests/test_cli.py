@@ -2146,6 +2146,22 @@ def test_rich_help_suggestion_style() -> None:
     assert "[white]'{command_path} {help_option}'[/]" in typer.rich_utils.RICH_HELP
 
 
+def test_typer_force_terminal_disabled_under_ci_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify CI/color environment variables do not force ANSI escapes in CliRunner output."""
+    import typer.rich_utils
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("TERM", "xterm-256color")
+
+    assert typer.rich_utils.FORCE_TERMINAL is False
+
+    wide_runner = CliRunner(env={"COLUMNS": "140"})
+    help_result = wide_runner.invoke(app, ["--help"])
+    assert help_result.exit_code == 0
+    assert "\x1b[" not in help_result.stdout
+    assert "erboard review . --hiring-signals" in help_result.stdout
+
+
 def test_cli_review_help_documents_hiring_signals() -> None:
     """Verify erboard review --help explicitly documents --hiring-signals as an isolated agent."""
     import re
