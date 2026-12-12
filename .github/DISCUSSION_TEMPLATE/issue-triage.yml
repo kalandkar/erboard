@@ -1,29 +1,87 @@
-title: "[Bug]: "
 labels: ["needs-confirmation"]
 body:
   - type: markdown
     attributes:
       value: |
-        ### Issue Triage Guidelines
-        - **Read the [AI Usage & Contribution Policy](https://github.com/kalandkar/erboard/blob/main/AI_POLICY.md) first.** Low-effort LLM-generated slop posts will be closed and locked immediately.
-        - **Confirmed bugs become Issues:** Once a maintainer reproduces your problem here, this Discussion will be converted directly into a GitHub Issue.
-  - type: input
-    id: version
+        > [!IMPORTANT]
+        > Please read [the Discussion Rules](https://github.com/kalandkar/erboard/discussions) and [AI Usage Policy](https://github.com/kalandkar/erboard/blob/main/AI_POLICY.md), review [the ERBoard FAQs](https://erboard.pages.dev/docs/faqs/) and [Q&A](https://github.com/kalandkar/erboard/discussions/categories/q-a), and search existing [Discussions](https://github.com/kalandkar/erboard/discussions?discussions_q=) and [Issues](https://github.com/kalandkar/erboard/issues?q=sort%3Areactions-desc) before opening a new Discussion.
+  - type: markdown
     attributes:
-      label: ERBoard Version
-      description: Paste the output of `erboard version`
-      placeholder: "erboard 0.1.0"
+      value: "# Issue Details"
+  - type: textarea
+    id: description
+    attributes:
+      label: Issue Description
+      description: |
+        Provide a clear description of the issue in your own words. Include relevant context, such as:
+        - The command, profile, provider, or dashboard view where the issue occurs.
+        - Screenshots or screen recordings for dashboard UI, PDF export, or terminal layout bugs (drag and drop directly here).
+        - If this is a regression of a previously closed Issue or Discussion, link the earlier reference.
+
+        > [!TIP]
+        > **Not sure what information to include?**
+        > - **CLI & Review errors:** include the exact command flags, exit code, and redacted log from `erboard logs . --copy .` (re-run with `--debug` if needed).
+        > - **LLM Provider / Auth issues:** include the output of `erboard doctor` (never paste raw API keys) and your `--provider` / `--model` flags.
+        > - **HTML Dashboard & PDF export issues:** include your browser name/version, theme (Dark/Light), and whether `--lan` was enabled.
+        > - **Installer & Autocomplete issues:** include your shell (`bash`, `zsh`, `fish`, PowerShell 5.1 / `pwsh` 7+) and Python 3.13 / `uv` version.
+      placeholder: |
+        When running `erboard review . --profile quality --format json` on a Python repository, the command exits with code 1 even though no HIGH or CRITICAL findings were reported.
     validations:
       required: true
-  - type: dropdown
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: Describe how you expect `erboard` to behave, including any relevant documentation links.
+      placeholder: |
+        `erboard review . --format json` should emit valid JSON to stdout and exit with code 0 when `--fail-on` is not triggered.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behavior
+      description: Describe what actually happened and how it differs from the expected behavior above.
+      placeholder: |
+        A traceback is printed before the JSON output, breaking downstream `jq` parsing.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction Steps
+      description: List the exact commands and steps needed to reproduce this issue.
+      placeholder: |
+        1. Install ERBoard (`uv tool install --python 3.13 erboard`).
+        2. Run `erboard review . --profile quality --format json`.
+        3. Observe the exit code and stderr/stdout output.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: ERBoard Logs / Terminal Output
+      description: |
+        Paste relevant terminal output or attach the redacted session log from `erboard logs . --copy .` (re-run with `--debug` for LLM timing/retry details). Inline secrets and home paths are redacted automatically, though you should still avoid pasting raw API keys.
+      render: shell
+    validations:
+      required: false
+  - type: textarea
+    id: version
+    attributes:
+      label: ERBoard Version & Environment
+      description: Paste the output of `erboard version` (and `erboard doctor` if relevant).
+      placeholder: |
+        Engineering Review Board 0.1.0
+      render: text
+    validations:
+      required: true
+  - type: input
     id: os
     attributes:
       label: Operating System & Shell
-      options:
-        - Linux (bash / zsh / fish)
-        - macOS (zsh / bash / fish)
-        - Windows (PowerShell 7+ / PowerShell 5.1)
-        - Windows (WSL2)
+      description: Specify your OS (name and version) and shell.
+      placeholder: Ubuntu 24.04 (zsh) / macOS 15 (zsh) / Windows 11 (PowerShell 7.4)
     validations:
       required: true
   - type: dropdown
@@ -39,28 +97,29 @@ body:
     validations:
       required: true
   - type: textarea
-    id: reproduction
+    id: config
     attributes:
-      label: Exact Command & Steps to Reproduce
-      description: Explain in your own words what you ran and what happened.
-      placeholder: |
-        1. Ran `erboard review . --profile quality`
-        2. Observed error...
+      label: Minimal Relevant Configuration (Optional)
+      description: If applicable, share the minimal non-secret `ERB_*` flags or `agent_config.json` snippet needed to reproduce the issue (never include API keys).
+      render: text
     validations:
-      required: true
-  - type: textarea
-    id: logs
+      required: false
+  - type: markdown
     attributes:
-      label: Terminal Output / Debug Logs
-      description: |
-        Run `erboard logs . --copy .` (or `erboard logs --path` to locate the latest `.jsonl` session log) and attach or paste the log along with relevant terminal output (re-run with `--debug` to include extra LLM payload diagnostics if needed). Inline secrets and home directory paths are redacted automatically, though you should still avoid pasting raw API keys.
-      render: shell
-    validations:
-      required: true
-  - type: textarea
-    id: screenshot
+      value: |
+        # User Acknowledgements
+        > [!TIP]
+        > Use these links to check existing ERBoard [Discussions](https://github.com/kalandkar/erboard/discussions?discussions_q=) and [Issues](https://github.com/kalandkar/erboard/issues?q=sort%3Areactions-desc) before submitting.
+  - type: checkboxes
+    id: acknowledgements
     attributes:
-      label: Screenshot or Screencast
-      description: Drag and drop or paste a screenshot or screen recording clearly showing the error, terminal output, or dashboard UI issue.
-    validations:
-      required: true
+      label: "I acknowledge that:"
+      options:
+        - label: I have reviewed the ERBoard FAQs and Q&A and confirm my issue is not already answered there.
+          required: true
+        - label: I have searched the ERBoard documentation and confirm there is no existing flag or config option that resolves this.
+          required: true
+        - label: I have searched open and closed Discussions and Issues and confirm this is not a duplicate.
+          required: true
+        - label: I have written this report in my own words (no raw unedited LLM dumps), checked the Preview tab, and wrapped logs/code in triple backticks.
+          required: true

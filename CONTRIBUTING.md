@@ -57,12 +57,12 @@ Every open Issue in the tracker is vetted and ready to implement. Pick an open I
 
 ### Reporting a Bug
 
-Before opening a new thread, search both open and closed [Issues](https://github.com/kalandkar/erboard/issues) and [Discussions](https://github.com/kalandkar/erboard/discussions)—your issue may already be tracked or fixed.
+Before opening a new thread, check the [ERBoard FAQs](https://erboard.pages.dev/docs/faqs/) and [Q&A](https://github.com/kalandkar/erboard/discussions/categories/q-a), and search both open and closed [Issues](https://github.com/kalandkar/erboard/issues) and [Discussions](https://github.com/kalandkar/erboard/discussions)—your issue may already be answered, tracked, or fixed.
 
 > [!NOTE]
 > If an open Issue or Discussion already describes your bug, **do not post `"+1"` or `"me too"` comments unless you have new diagnostic details to add.** Every comment triggers email notifications for all subscribers on the thread. Use the **upvote button** or **emoji reactions** to signal agreement without creating notification noise.
 
-If no existing report matches, open a discussion in **[Issue Triage](https://github.com/kalandkar/erboard/discussions/new?category=issue-triage)** and fill out every template field completely (`erboard version`, OS/shell, LLM provider, exact command, terminal logs, and a mandatory screenshot or screencast).
+If no existing report matches, open a discussion in **[Issue Triage](https://github.com/kalandkar/erboard/discussions/new?category=issue-triage)** and complete all required fields (Issue Description, Expected/Actual behavior, reproduction steps, `erboard version`, OS/shell, and LLM provider); terminal logs (`erboard logs . --copy .`) plus a screenshot or screencast are strongly recommended when applicable.
 
 > [!WARNING]
 > **Never submit bug reports under Q&A or Feature Requests.** Those categories omit required environment and reproduction fields, forcing maintainers to request system details manually or close the post. Always use **Issue Triage** for bugs.
