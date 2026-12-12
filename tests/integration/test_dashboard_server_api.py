@@ -595,3 +595,54 @@ def test_api_file_content_blocks_secret_and_ignored_files_and_redacts_inline(
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_security_headers_on_html_assets_api_and_error_responses(
+    dashboard: tuple[ManagedDashboardServer, Path],
+) -> None:
+    """Verify strict offline security headers on HTML, CSS, JSON API, and 403 responses."""
+    server, reports_dir = dashboard
+    (reports_dir / "hiring-signals-report.html").write_text(
+        "<!DOCTYPE html><html><body>Signals</body></html>",
+        encoding="utf-8",
+    )
+
+    expected_csp = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; "
+        "font-src 'self' data:; "
+        "connect-src 'self'; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "frame-ancestors 'none'"
+    )
+
+    def _assert_security_headers(headers: dict[str, str], label: str) -> None:
+        assert headers.get("x-content-type-options") == "nosniff", label
+        assert headers.get("x-frame-options") == "DENY", label
+        assert headers.get("referrer-policy") == "no-referrer", label
+        assert headers.get("content-security-policy") == expected_csp, label
+
+    for route in ("/defects", "/signals", "/style.css", "/api/reports"):
+        status, headers, _ = _http_get(f"{server.url}{route}")
+        assert status == 200, f"Unexpected status {status} for {route}"
+        _assert_security_headers(headers, route)
+
+    # 403 JSON error via path traversal on /api/triage
+    status_403, headers_403, _ = _http_post(
+        f"{server.url}/api/triage",
+        {
+            "report_filename": "../../../etc/passwd.json",
+            "finding_id": "sec:1",
+            "triage_status": "open",
+        },
+    )
+    assert status_403 == 403
+    _assert_security_headers(headers_403, "403 /api/triage")
+
+    # 403 JSON error via sensitive file on /api/file-content
+    status_file_403, headers_file_403, _ = _http_get(f"{server.url}/api/file-content?path=.env")
+    assert status_file_403 == 403
+    _assert_security_headers(headers_file_403, "403 /api/file-content")

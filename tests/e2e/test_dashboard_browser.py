@@ -599,3 +599,148 @@ def test_triage_save_zero_layout_shift(
     )
     assert impact_px >= 14.0, f"Expected Impact body >= 14px, got {impact_px}"
     assert rec_px >= 14.0, f"Expected Recommendation body >= 14px, got {rec_px}"
+
+
+def test_csp_headers_allow_defects_and_signals_with_zero_console_errors(
+    tmp_path: Path,
+    page: Page,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify /defects and /signals run modals, triage, and PDF export with 0 CSP errors."""
+    from erboard.reporting import server as server_mod
+    from erboard.reporting.html_dashboard import (
+        refresh_dashboard_ui,
+        refresh_portfolio_dashboard_ui,
+    )
+    from tests.support.dashboard import serve_dashboard
+
+    reports_dir = tmp_path / "planted-issues"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+
+    defect_report_name = "planted-issues_report_01012026_120000.json"
+    defect_report = {
+        "version": "1.0",
+        "repository": "planted-issues",
+        "report_filename": defect_report_name,
+        "generated_at": "2026-01-01T12:00:00Z",
+        "findings": [
+            {
+                "id": "sec:1",
+                "category": "security",
+                "severity": "HIGH",
+                "title": "CSP Verification Finding",
+                "summary": "Verify strict CSP permits all dashboard flows.",
+                "triage_status": "open",
+            }
+        ],
+        "statistics": {"total_findings": 1, "high": 1},
+        "repository_overview": {"name": "planted-issues"},
+    }
+    (reports_dir / defect_report_name).write_text(
+        json.dumps(defect_report, indent=2), encoding="utf-8"
+    )
+
+    signals_report_name = "planted-issues_hiring-signals_report_01012026_120000.json"
+    signals_report = {
+        "version": "1.0",
+        "repository": "planted-issues",
+        "report_filename": signals_report_name,
+        "generated_at": "2026-01-01T12:00:00Z",
+        "hiring_signals": {
+            "enabled": True,
+            "demonstrated_count": 1,
+            "signals": [
+                {
+                    "title": "Strict Security Headers",
+                    "status": "demonstrated",
+                    "signal_dimension": "SECURITY",
+                    "summary": "Enforces strict CSP without external requests.",
+                    "confidence": 0.95,
+                }
+            ],
+        },
+        "repository_overview": {"name": "planted-issues"},
+    }
+    (reports_dir / signals_report_name).write_text(
+        json.dumps(signals_report, indent=2), encoding="utf-8"
+    )
+
+    refresh_dashboard_ui(reports_dir, project_name="planted-issues", project_types=["python"])
+    refresh_portfolio_dashboard_ui(
+        reports_dir, project_name="planted-issues", project_types=["python"]
+    )
+
+    monkeypatch.setattr(
+        server_mod,
+        "render_html_to_pdf_bytes",
+        lambda *args, **kwargs: b"%PDF-1.4\n%%EOF",
+    )
+
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    csp_violations: list[str] = []
+    page.on(
+        "console",
+        lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+    )
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+    server = serve_dashboard(reports_dir)
+    try:
+        # 1. /defects: load, modal, triage POST, Blob PDF download
+        page.goto(f"{server.url}/defects")
+        page.evaluate(
+            """() => {
+                window.__cspViolations = [];
+                document.addEventListener("securitypolicyviolation", (e) => {
+                    window.__cspViolations.push(e.violatedDirective + ": " + e.blockedURI);
+                });
+            }"""
+        )
+        expect(page.locator("#findings-container .finding-card").first).to_be_visible()
+
+        info_btn = page.locator(".section-info-btn").first
+        info_btn.click()
+        expect(page.locator("#section-doc-modal")).not_to_have_class(re.compile(r"\bhidden\b"))
+        page.locator("#doc-modal-close-btn").click()
+
+        page.locator("#findings-container .triage-status-select").first.select_option(
+            "ACKNOWLEDGED"
+        )
+        expect(page.locator(".toast-notice.toast-success")).to_be_visible()
+
+        with page.expect_download() as dl_info:
+            page.locator("#export-pdf-menu-btn").click()
+            page.locator("#export-pdf-standard-btn").click()
+        assert dl_info.value.suggested_filename.endswith(".pdf")
+
+        csp_violations.extend(page.evaluate("() => window.__cspViolations || []"))
+
+        # 2. /signals: load, modal, Blob PDF download
+        page.goto(f"{server.url}/signals")
+        page.evaluate(
+            """() => {
+                window.__cspViolations = [];
+                document.addEventListener("securitypolicyviolation", (e) => {
+                    window.__cspViolations.push(e.violatedDirective + ": " + e.blockedURI);
+                });
+            }"""
+        )
+        expect(page.locator("#project-name")).to_be_visible()
+
+        sig_info_btn = page.locator(".section-info-btn").first
+        sig_info_btn.click()
+        expect(page.locator("#section-doc-modal")).not_to_have_class(re.compile(r"\bhidden\b"))
+        page.locator("#doc-modal-close-btn").click()
+
+        with page.expect_download() as sig_dl_info:
+            page.locator("#export-pdf-btn").click()
+        assert sig_dl_info.value.suggested_filename.endswith(".pdf")
+
+        csp_violations.extend(page.evaluate("() => window.__cspViolations || []"))
+
+        assert csp_violations == [], f"CSP violations detected: {csp_violations}"
+        assert page_errors == [], f"Page errors detected: {page_errors}"
+        assert console_errors == [], f"Console errors detected: {console_errors}"
+    finally:
+        server.stop()
