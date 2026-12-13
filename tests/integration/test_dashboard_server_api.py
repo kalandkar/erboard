@@ -572,8 +572,9 @@ def test_api_file_content_blocks_secret_and_ignored_files_and_redacts_inline(
     (repo_dir / "ignored_local.txt").write_text("secret_ignored\n", encoding="utf-8")
     (repo_dir / "keys.json").write_text('{"api_key": "secret"}\n', encoding="utf-8")
     (repo_dir / "secrets.yml").write_text("token: secret\n", encoding="utf-8")
+    fake_vertex_key = "AQ." + "FakeVertexTestToken0123456789abcdef"
     (repo_dir / "config.json").write_text(
-        '{"ERB_GEMINI_API_KEY": "AQ.Ab8RN6Lxa2FNlalC1gl07rPYp8uce7BXj3nE243_OIibtLZ-6g"}\n',
+        f'{{"ERB_GEMINI_API_KEY": "{fake_vertex_key}"}}\n',
         encoding="utf-8",
     )
 
@@ -590,7 +591,7 @@ def test_api_file_content_blocks_secret_and_ignored_files_and_redacts_inline(
         status, _, body = _http_get(f"{base_url}/api/file-content?path=config.json")
         assert status == 200
         data = json.loads(body.decode("utf-8"))
-        assert "AQ.Ab8RN6" not in data["content"]
+        assert fake_vertex_key not in data["content"]
         assert "<REDACTED_SECRET:google_vertex_key>" in data["content"]
     finally:
         server.shutdown()

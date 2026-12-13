@@ -261,8 +261,9 @@ def test_generate_repo_context_dump_excludes_expanded_secrets_and_redacts_tracke
         'API_KEY = "AIzaSyD-9xYzAbCdEfGhIjKlMnOpQrStUvWxYz12345"\n',
         encoding="utf-8",
     )
+    fake_vertex_key = "AQ." + "FakeVertexTestToken0123456789abcdef"
     (tmp_path / "config.json").write_text(
-        '{"ERB_GEMINI_API_KEY": "AQ.Ab8RN6Lxa2FNlalC1gl07rPYp8uce7BXj3nE243_OIibtLZ-6g"}\n',
+        f'{{"ERB_GEMINI_API_KEY": "{fake_vertex_key}"}}\n',
         encoding="utf-8",
     )
     (tmp_path / "ignored_config.json").write_text(
@@ -291,7 +292,7 @@ def test_generate_repo_context_dump_excludes_expanded_secrets_and_redacts_tracke
     assert dump.redacted_files_count == 2
     assert dump.total_redactions == 2
     assert "AIzaSyD" not in dump.full_text
-    assert "AQ.Ab8RN6" not in dump.full_text
+    assert fake_vertex_key not in dump.full_text
     assert "SHOULD_NOT_BE_READ" not in dump.full_text
     assert "<REDACTED_SECRET:google_api_key>" in dump.full_text
     assert "<REDACTED_SECRET:google_vertex_key>" in dump.full_text

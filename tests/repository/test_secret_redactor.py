@@ -4,10 +4,11 @@ from erboard.repository.secret_redactor import redact_secrets
 
 
 def test_redact_secrets_tier_a_provider_and_structured_tokens() -> None:
+    fake_vertex_key = "AQ." + "FakeVertexTestToken0123456789abcdef"
     sample = "\n".join(
         [
             'GOOGLE_KEY = "AIzaSyD-9xYzAbCdEfGhIjKlMnOpQrStUvWxYz12345"',
-            'VERTEX_KEY = "AQ.Ab8RN6Lxa2FNlalC1gl07rPYp8uce7BXj3nE243_OIibtLZ-6g"',
+            f'VERTEX_KEY = "{fake_vertex_key}"',
             (
                 "OPENROUTER = "
                 '"sk-or-v1-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"'
@@ -30,7 +31,7 @@ def test_redact_secrets_tier_a_provider_and_structured_tokens() -> None:
 
     assert res.redaction_count == 10
     assert "AIzaSyD" not in res.text
-    assert "AQ.Ab8RN6" not in res.text
+    assert fake_vertex_key not in res.text
     assert "sk-or-v1-" not in res.text
     assert "sk-proj-" not in res.text
     assert "AKIAIOSFODNN7EXAMPLE" not in res.text
@@ -77,9 +78,10 @@ def test_redact_secrets_multiline_pem_preserves_line_numbers() -> None:
 
 
 def test_redact_secrets_tier_b_json_yaml_and_python_literals() -> None:
+    fake_vertex_key = "AQ." + "FakeVertexTestToken0123456789abcdef"
     content = "\n".join(
         [
-            '{"ERB_GEMINI_API_KEY": "AQ.Ab8RN6Lxa2FNlalC1gl07rPYp8uce7BXj3nE243_OIibtLZ-6g"}',
+            f'{{"ERB_GEMINI_API_KEY": "{fake_vertex_key}"}}',
             'db_password: "ProdPassword!99"',
             'api_key = "real_random_secret_987654321"',
             "redis_password: BareProdPass!77",
@@ -89,7 +91,7 @@ def test_redact_secrets_tier_b_json_yaml_and_python_literals() -> None:
     res = redact_secrets(content)
 
     assert res.redaction_count == 4
-    assert "AQ.Ab8RN6" not in res.text
+    assert fake_vertex_key not in res.text
     assert "ProdPassword!99" not in res.text
     assert "real_random_secret_987654321" not in res.text
     assert "BareProdPass!77" not in res.text
@@ -110,7 +112,7 @@ def test_redact_secrets_preserves_non_secrets_and_placeholders() -> None:
             "token = process.env.AUTH_TOKEN",
             '{"ERB_GEMINI_API_KEY": "REPLACE_WITH_GEMINI_KEY_1"}',
             'api_key = "dummy-guardrail-key"',
-            'masked = "AQ.…Z-6g"',
+            'masked = "AQ.…abcd"',
             'doc_hint = "AIza..."',
             'db_url = "postgres://user:password@localhost/app"',
             'api_key_env = "ERB_GEMINI_API_KEY"',
