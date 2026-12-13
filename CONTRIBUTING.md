@@ -136,7 +136,7 @@ Before submitting your Pull Request, verify that:
 
 - [ ] Your GitHub handle is listed in [`.github/CONTRIBUTORS.td`](.github/CONTRIBUTORS.td).
 - [ ] The PR description links an open Issue (`Fixes #<number>`).
-- [ ] All AI assistance is disclosed in the PR template, and you can explain in your own words what your changes do and how they interact with the rest of the ERBoard system without relying on AI tools.
+- [ ] All AI assistance is disclosed in the PR description, and you can explain in your own words what your changes do and how they interact with the rest of the ERBoard system without relying on AI tools.
 - [ ] A screenshot or screencast demonstrating the terminal output, test run, or dashboard UI behavior is attached to the PR description.
 - [ ] `uv run ruff check .` and `uv run ruff format --check .` pass with zero errors.
 - [ ] `uv run pytest -q -p no:randomly --ignore=tests/integration --ignore=tests/e2e` passes 100%.
