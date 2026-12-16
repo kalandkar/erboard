@@ -18,7 +18,7 @@ from erboard.llm.models import (
 )
 from erboard.llm.provider import LLMProvider, LLMProviderClient
 from erboard.llm.runtime import create_llm_service
-from erboard.llm.service import LLMService
+from erboard.llm.service import LLMService, resolve_llm_usage
 from erboard.llm.settings import ensure_vertex_locations_file, load_vertex_locations
 
 __all__ = [
@@ -44,4 +44,5 @@ __all__ = [
     "create_llm_service",
     "ensure_vertex_locations_file",
     "load_vertex_locations",
+    "resolve_llm_usage",
 ]

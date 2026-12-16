@@ -16,11 +16,16 @@ from erboard.llm.format_retry import (
     build_critical_retry_instruction,
     calculate_retry_temperature,
     emit_format_retry_diagnostic,
+    raise_if_budget_exhausted,
 )
 from erboard.llm.json_utils import append_schema_to_prompt
 from erboard.llm.models import LLMUsage
 from erboard.llm.provider import LLMProvider
-from erboard.llm.retry import execute_with_retry, is_auth_error
+from erboard.llm.retry import (
+    create_retry_budget,
+    execute_with_retry,
+    is_non_format_fallback_error,
+)
 from erboard.llm.structured import parse_structured_output
 from erboard.logging import get_logger, log_event
 
@@ -100,6 +105,98 @@ class OpenRouterProvider(LLMProvider):
             else ((prompt_tokens or 0) + (completion_tokens or 0)),
         )
 
+    @staticmethod
+    def _is_empty_unparsed_response(response: Any) -> bool:
+        """Return True if parse() returned parsed=None alongside empty content."""
+        choice = response.choices[0] if getattr(response, "choices", None) else None
+        msg = getattr(choice, "message", None) if choice else None
+        if msg is None or getattr(msg, "parsed", None) is not None:
+            return False
+        raw_c = getattr(msg, "content", None) or ""
+        return not raw_c.strip()
+
+    def _fallback_create_structured(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float | None,
+    ) -> Any:
+        """Fall back from json_schema to json_object, then plain completion on format errors."""
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "max_tokens": 8192,
+        }
+        if temperature is not None:
+            kwargs["temperature"] = temperature
+        extra_body = self._extra_body()
+        if extra_body is not None:
+            kwargs["extra_body"] = extra_body
+        try:
+            kwargs["response_format"] = {"type": "json_object"}
+            return self.client.chat.completions.create(**kwargs)
+        except Exception as exc:
+            if is_non_format_fallback_error(exc):
+                raise
+            kwargs.pop("response_format", None)
+            return self.client.chat.completions.create(**kwargs)
+
+    def _call_structured_once(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        response_model: type[BaseModel],
+        temperature: float | None,
+        prefix: str,
+    ) -> Any:
+        """Execute one structured call via parse(), falling back only on schema/format errors."""
+        parse_kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "response_format": response_model,
+        }
+        if temperature is not None:
+            parse_kwargs["temperature"] = temperature
+        extra_body = self._extra_body()
+        if extra_body is not None:
+            parse_kwargs["extra_body"] = extra_body
+
+        try:
+            resp = self.client.beta.chat.completions.parse(**parse_kwargs)
+        except Exception as exc:
+            if is_non_format_fallback_error(exc):
+                raise
+            if self.debug:
+                self._emit_debug(
+                    f"{prefix} parse() failed ({exc}); falling back to chat.completions.create"
+                )
+            return self._fallback_create_structured(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                temperature=temperature,
+            )
+
+        if self._is_empty_unparsed_response(resp):
+            if self.debug:
+                self._emit_debug(
+                    f"{prefix} parse() returned parsed=None with empty content; "
+                    "falling back to chat.completions.create"
+                )
+            return self._fallback_create_structured(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                temperature=temperature,
+            )
+        return resp
+
     def generate(
         self,
         *,
@@ -155,12 +252,22 @@ class OpenRouterProvider(LLMProvider):
             self._emit_debug(f"{prefix} LLM request started")
             self._emit_debug(f"{prefix} model: {self.model}")
 
-        total_format_attempts = 1 if self.max_retries == 0 else max(5, 1 + self.max_retries)
+        total_format_attempts = 1 if self.max_retries <= 0 else max(5, 1 + self.max_retries)
+        budget = create_retry_budget(max_retries=self.max_retries, timeout=self.timeout)
         last_error: Exception | None = None
         current_user_prompt = user_prompt
 
         for attempt in range(1, total_format_attempts + 1):
             if attempt > 1 and last_error is not None:
+                raise_if_budget_exhausted(
+                    budget,
+                    prefix=prefix,
+                    format_attempt=attempt,
+                    error=last_error,
+                    provider_label="OpenRouter",
+                    model_name=response_model.__name__,
+                    logger=_logger,
+                )
                 instruction = build_critical_retry_instruction(last_error)
                 current_user_prompt = append_retry_instruction(user_prompt, instruction)
                 emit_format_retry_diagnostic(
@@ -178,77 +285,20 @@ class OpenRouterProvider(LLMProvider):
                 system_prompt, current_user_prompt, response_model
             )
 
-            def _fallback_create(
-                sys_p: str = eff_system_prompt,
-                usr_p: str = eff_user_prompt,
-                temp: float | None = current_temp,
-            ) -> Any:
-                kwargs: dict[str, Any] = {
-                    "model": self.model,
-                    "messages": [
-                        {"role": "system", "content": sys_p},
-                        {"role": "user", "content": usr_p},
-                    ],
-                    "max_tokens": 8192,
-                }
-                if temp is not None:
-                    kwargs["temperature"] = temp
-                extra_body = self._extra_body()
-                if extra_body is not None:
-                    kwargs["extra_body"] = extra_body
-                try:
-                    kwargs["response_format"] = {"type": "json_object"}
-                    return self.client.chat.completions.create(**kwargs)
-                except Exception as exc:
-                    if is_auth_error(exc):
-                        raise
-                    kwargs.pop("response_format", None)
-                    return self.client.chat.completions.create(**kwargs)
-
             def _call(
                 sys_p: str = eff_system_prompt,
                 usr_p: str = eff_user_prompt,
                 temp: float | None = current_temp,
             ) -> Any:
-                try:
-                    parse_kwargs: dict[str, Any] = {
-                        "model": self.model,
-                        "messages": [
-                            {"role": "system", "content": sys_p},
-                            {"role": "user", "content": usr_p},
-                        ],
-                        "response_format": response_model,
-                    }
-                    if temp is not None:
-                        parse_kwargs["temperature"] = temp
-                    extra_body = self._extra_body()
-                    if extra_body is not None:
-                        parse_kwargs["extra_body"] = extra_body
-                    resp = self.client.beta.chat.completions.parse(**parse_kwargs)
-                    choice = resp.choices[0] if getattr(resp, "choices", None) else None
-                    msg = getattr(choice, "message", None) if choice else None
-                    if msg is not None and getattr(msg, "parsed", None) is None:
-                        raw_c = getattr(msg, "content", None) or ""
-                        if not raw_c.strip():
-                            if self.debug:
-                                self._emit_debug(
-                                    f"{prefix} parse() returned parsed=None with empty content; "
-                                    "falling back to chat.completions.create"
-                                )
-                            return _fallback_create(sys_p, usr_p, temp)
-                    return resp
-                except Exception as exc:
-                    if is_auth_error(exc):
-                        raise
-                    if "connection" in str(exc).lower() or "timeout" in str(exc).lower():
-                        raise
-                    if self.debug:
-                        self._emit_debug(
-                            f"{prefix} parse() failed ({exc}); "
-                            "falling back to chat.completions.create"
-                        )
-                    return _fallback_create(sys_p, usr_p, temp)
+                return self._call_structured_once(
+                    system_prompt=sys_p,
+                    user_prompt=usr_p,
+                    response_model=response_model,
+                    temperature=temp,
+                    prefix=prefix,
+                )
 
+            content: str | None = None
             try:
                 response = execute_with_retry(
                     _call,
@@ -256,6 +306,7 @@ class OpenRouterProvider(LLMProvider):
                     agent_name=self.active_agent,
                     debug=self.debug,
                     debug_sink=self.debug_sink,
+                    retry_budget=budget,
                 )
 
                 self.last_usage = self._extract_usage(response)
@@ -328,6 +379,16 @@ class OpenRouterProvider(LLMProvider):
                         if val_err:
                             self._emit_debug(f"{prefix} validation error details:\n{val_err}")
                     raise
+                raise_if_budget_exhausted(
+                    budget,
+                    prefix=prefix,
+                    format_attempt=attempt,
+                    error=exc,
+                    provider_label="OpenRouter",
+                    model_name=response_model.__name__,
+                    raw_response=content,
+                    logger=_logger,
+                )
 
         if last_error is not None:
             raise last_error

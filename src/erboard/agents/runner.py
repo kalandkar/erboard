@@ -19,6 +19,7 @@ from erboard.core.findings import Finding, FindingCategory
 from erboard.core.validation import FindingValidationError
 from erboard.llm.models import LLMUsage
 from erboard.llm.provider import LLMProvider
+from erboard.llm.service import resolve_llm_usage
 from erboard.logging import get_logger, log_context, log_event, log_review_summary
 from erboard.progress import (
     AgentCompleted,
@@ -173,13 +174,7 @@ def _execute_and_validate_agent(
 
 def _resolve_agent_usage(result: AgentResult, llm: LLMProvider | None) -> LLMUsage | None:
     """Resolve LLMUsage from an AgentResult or provider fallback."""
-    agent_usage: LLMUsage | None = getattr(result, "usage", None)
-    if agent_usage is None and llm is not None:
-        if hasattr(llm, "get_last_usage"):
-            agent_usage = llm.get_last_usage()
-        else:
-            agent_usage = getattr(llm, "last_usage", None)
-    return agent_usage
+    return resolve_llm_usage(result, llm)
 
 
 class AgentRunner:
@@ -1127,12 +1122,7 @@ class AgentRunner:
                     synthesis_agent = ReviewSynthesisAgent(llm=self.llm)
                     synthesis = synthesis_agent.synthesize(source_findings)
 
-                    synthesis_usage = getattr(synthesis, "usage", None)
-                    if synthesis_usage is None and self.llm is not None:
-                        if hasattr(self.llm, "get_last_usage"):
-                            synthesis_usage = self.llm.get_last_usage()
-                        else:
-                            synthesis_usage = getattr(self.llm, "last_usage", None)
+                    synthesis_usage = resolve_llm_usage(synthesis, self.llm)
 
                     if synthesis_usage is not None:
                         synthesis.usage = synthesis_usage

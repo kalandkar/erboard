@@ -10,6 +10,28 @@ from erboard.llm.provider import LLMProvider
 T = TypeVar("T", bound=BaseModel)
 
 
+def resolve_llm_usage(result: Any = None, llm: Any = None) -> LLMUsage | None:
+    """Resolve an LLMUsage instance from a result object or LLM client fallback."""
+    if result is not None:
+        usage = getattr(result, "usage", None)
+        if isinstance(usage, LLMUsage):
+            return usage
+
+    if llm is not None:
+        getter = getattr(llm, "get_last_usage", None)
+        if callable(getter):
+            usage = getter()
+            if isinstance(usage, LLMUsage):
+                return usage
+            if usage is None:
+                return None
+        usage = getattr(llm, "last_usage", None)
+        if isinstance(usage, LLMUsage):
+            return usage
+
+    return None
+
+
 class LLMService:
     """Application-level interface for LLM generation."""
 
@@ -35,9 +57,7 @@ class LLMService:
         return getattr(self.provider, "last_usage", None)
 
     def get_last_usage(self) -> LLMUsage | None:
-        if hasattr(self.provider, "get_last_usage"):
-            return self.provider.get_last_usage()
-        return getattr(self.provider, "last_usage", None)
+        return resolve_llm_usage(llm=self.provider)
 
     def reset_usage(self) -> None:
         if hasattr(self.provider, "reset_usage"):
