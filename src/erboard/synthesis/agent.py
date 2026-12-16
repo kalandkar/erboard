@@ -8,7 +8,7 @@ from typing import Any
 from erboard.core.agent import AgentResult
 from erboard.core.findings import Finding
 from erboard.llm.provider import LLMProvider
-from erboard.llm.service import LLMService
+from erboard.llm.service import LLMService, resolve_llm_usage
 from erboard.logging import get_logger, log_event
 from erboard.synthesis.deduplication import (
     SEVERITY_ORDER,
@@ -73,10 +73,7 @@ class ReviewSynthesisAgent:
                 )
 
             if raw_synthesis.usage is None:
-                synthesis_usage = getattr(self.llm, "last_usage", None)
-                if hasattr(self.llm, "get_last_usage"):
-                    synthesis_usage = self.llm.get_last_usage() or synthesis_usage
-                raw_synthesis.usage = synthesis_usage
+                raw_synthesis.usage = resolve_llm_usage(raw_synthesis, self.llm)
 
             return self._post_process(raw_synthesis, source_findings, alias_map)
         except Exception as exc:
@@ -119,10 +116,7 @@ class ReviewSynthesisAgent:
                 sys.stderr.flush()
 
             fallback = synthesize_deterministically(source_findings)
-            synthesis_usage = getattr(self.llm, "last_usage", None)
-            if hasattr(self.llm, "get_last_usage"):
-                synthesis_usage = self.llm.get_last_usage() or synthesis_usage
-            fallback.usage = synthesis_usage
+            fallback.usage = resolve_llm_usage(llm=self.llm)
             fallback.used_deterministic_fallback = True
             fallback.fallback_reason = str(exc) or exc.__class__.__name__
             return fallback

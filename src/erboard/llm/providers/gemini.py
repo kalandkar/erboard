@@ -23,6 +23,7 @@ from erboard.llm.format_retry import (
     build_critical_retry_instruction,
     calculate_retry_temperature,
     emit_format_retry_diagnostic,
+    raise_if_budget_exhausted,
 )
 from erboard.llm.models import (
     LLMProvider as LLMProviderEnum,
@@ -33,7 +34,7 @@ from erboard.llm.models import (
     LLMUsage,
 )
 from erboard.llm.provider import LLMProvider
-from erboard.llm.retry import execute_with_retry
+from erboard.llm.retry import create_retry_budget, execute_with_retry
 from erboard.llm.structured import parse_structured_output
 from erboard.logging import get_logger, log_event
 
@@ -277,12 +278,22 @@ class GeminiProvider(LLMProvider):
             raise LLMResponseError("LLM request must contain at least one user message.")
 
         prefix = f"[{self.active_agent}]" if self.active_agent else "[gemini]"
-        total_format_attempts = 1 if self.max_retries == 0 else max(5, 1 + self.max_retries)
+        total_format_attempts = 1 if self.max_retries <= 0 else max(5, 1 + self.max_retries)
+        budget = create_retry_budget(max_retries=self.max_retries, timeout=self.timeout)
         last_error: Exception | None = None
         current_user_content = base_user_content
 
         for attempt in range(1, total_format_attempts + 1):
             if attempt > 1 and last_error is not None:
+                raise_if_budget_exhausted(
+                    budget,
+                    prefix=prefix,
+                    format_attempt=attempt,
+                    error=last_error,
+                    provider_label="Gemini",
+                    model_name=target_model.__name__,
+                    logger=_logger,
+                )
                 instruction = build_critical_retry_instruction(last_error)
                 current_user_content = append_retry_instruction(base_user_content, instruction)
                 emit_format_retry_diagnostic(
@@ -327,6 +338,7 @@ class GeminiProvider(LLMProvider):
                     agent_name=self.active_agent,
                     debug=self.debug,
                     debug_sink=self.debug_sink,
+                    retry_budget=budget,
                 )
                 self.last_usage = self._extract_usage(response)
                 content = getattr(response, "text", None)
@@ -390,6 +402,16 @@ class GeminiProvider(LLMProvider):
                         raw_response=content,
                         validation_error=exc if isinstance(exc, ValidationError) else None,
                     ) from exc
+                raise_if_budget_exhausted(
+                    budget,
+                    prefix=prefix,
+                    format_attempt=attempt,
+                    error=exc,
+                    provider_label="Gemini",
+                    model_name=target_model.__name__,
+                    raw_response=content,
+                    logger=_logger,
+                )
             except Exception as exc:
                 err_text = _format_gemini_error(exc, is_vertex=self.vertexai)
                 raise LLMProviderError(f"Gemini request failed: {err_text}") from exc

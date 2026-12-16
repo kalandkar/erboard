@@ -17,11 +17,16 @@ from erboard.llm.format_retry import (
     build_critical_retry_instruction,
     calculate_retry_temperature,
     emit_format_retry_diagnostic,
+    raise_if_budget_exhausted,
 )
 from erboard.llm.json_utils import append_schema_to_prompt
 from erboard.llm.models import LLMUsage
 from erboard.llm.provider import LLMProvider
-from erboard.llm.retry import execute_with_retry, is_auth_error
+from erboard.llm.retry import (
+    create_retry_budget,
+    execute_with_retry,
+    is_non_format_fallback_error,
+)
 from erboard.llm.structured import parse_structured_output
 from erboard.logging import get_logger, log_event
 
@@ -295,6 +300,65 @@ class OllamaProvider(LLMProvider):
 
         return content
 
+    def _fallback_json_object_or_plain(self, kwargs: dict[str, Any]) -> Any:
+        """Fall back from json_object to plain completion only on schema/format errors."""
+        kwargs["response_format"] = {"type": "json_object"}
+        try:
+            return self.client.chat.completions.create(**kwargs)
+        except Exception as inner_exc:
+            if is_non_format_fallback_error(inner_exc):
+                raise
+            kwargs.pop("response_format", None)
+            return self.client.chat.completions.create(**kwargs)
+
+    def _call_structured_once(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        response_model: type[BaseModel],
+        temperature: float | None,
+        prefix: str,
+    ) -> Any:
+        """Execute one structured call, downgrading response_format only on format errors."""
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": system_prompt,
+                },
+                {
+                    "role": "user",
+                    "content": user_prompt,
+                },
+            ],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": response_model.__name__,
+                    "schema": response_model.model_json_schema(),
+                    "strict": True,
+                },
+            },
+        }
+        if temperature is not None:
+            kwargs["temperature"] = temperature
+        if self.reasoning_effort:
+            kwargs["extra_body"] = {"reasoning_effort": self.reasoning_effort}
+
+        try:
+            return self.client.chat.completions.create(**kwargs)
+        except Exception as exc:
+            if is_non_format_fallback_error(exc):
+                raise
+            if self.debug:
+                self._emit_debug(
+                    f"{prefix} json_schema response_format rejected ({exc}); "
+                    "falling back to json_object"
+                )
+            return self._fallback_json_object_or_plain(kwargs)
+
     def generate_structured(
         self,
         *,
@@ -307,12 +371,22 @@ class OllamaProvider(LLMProvider):
             self._emit_debug(f"{prefix} LLM request started")
             self._emit_debug(f"{prefix} model: {self.model}")
 
-        total_format_attempts = 1 if self.max_retries == 0 else max(5, 1 + self.max_retries)
+        total_format_attempts = 1 if self.max_retries <= 0 else max(5, 1 + self.max_retries)
+        budget = create_retry_budget(max_retries=self.max_retries, timeout=self.timeout)
         last_error: Exception | None = None
         current_user_prompt = user_prompt
 
         for attempt in range(1, total_format_attempts + 1):
             if attempt > 1 and last_error is not None:
+                raise_if_budget_exhausted(
+                    budget,
+                    prefix=prefix,
+                    format_attempt=attempt,
+                    error=last_error,
+                    provider_label="Ollama",
+                    model_name=response_model.__name__,
+                    logger=_logger,
+                )
                 instruction = build_critical_retry_instruction(last_error)
                 current_user_prompt = append_retry_instruction(user_prompt, instruction)
                 emit_format_retry_diagnostic(
@@ -335,53 +409,15 @@ class OllamaProvider(LLMProvider):
                 usr_p: str = eff_user_prompt,
                 temp: float | None = current_temp,
             ) -> Any:
-                kwargs: dict[str, Any] = {
-                    "model": self.model,
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": sys_p,
-                        },
-                        {
-                            "role": "user",
-                            "content": usr_p,
-                        },
-                    ],
-                    "response_format": {
-                        "type": "json_schema",
-                        "json_schema": {
-                            "name": response_model.__name__,
-                            "schema": response_model.model_json_schema(),
-                            "strict": True,
-                        },
-                    },
-                }
-                if temp is not None:
-                    kwargs["temperature"] = temp
-                if self.reasoning_effort:
-                    kwargs["extra_body"] = {"reasoning_effort": self.reasoning_effort}
+                return self._call_structured_once(
+                    system_prompt=sys_p,
+                    user_prompt=usr_p,
+                    response_model=response_model,
+                    temperature=temp,
+                    prefix=prefix,
+                )
 
-                try:
-                    return self.client.chat.completions.create(**kwargs)
-                except Exception as exc:
-                    if is_auth_error(exc):
-                        raise
-                    if "connection" in str(exc).lower() or "timeout" in str(exc).lower():
-                        raise
-                    if self.debug:
-                        self._emit_debug(
-                            f"{prefix} json_schema response_format rejected ({exc}); "
-                            "falling back to json_object"
-                        )
-                    kwargs["response_format"] = {"type": "json_object"}
-                    try:
-                        return self.client.chat.completions.create(**kwargs)
-                    except Exception as inner_exc:
-                        if is_auth_error(inner_exc):
-                            raise
-                        kwargs.pop("response_format", None)
-                        return self.client.chat.completions.create(**kwargs)
-
+            content: str | None = None
             try:
                 response = execute_with_retry(
                     _call,
@@ -389,6 +425,7 @@ class OllamaProvider(LLMProvider):
                     agent_name=self.active_agent,
                     debug=self.debug,
                     debug_sink=self.debug_sink,
+                    retry_budget=budget,
                 )
 
                 self.last_usage = self._extract_usage(response)
@@ -472,6 +509,16 @@ class OllamaProvider(LLMProvider):
                         if val_err:
                             self._emit_debug(f"{prefix} validation error details:\n{val_err}")
                     raise
+                raise_if_budget_exhausted(
+                    budget,
+                    prefix=prefix,
+                    format_attempt=attempt,
+                    error=exc,
+                    provider_label="Ollama",
+                    model_name=response_model.__name__,
+                    raw_response=content,
+                    logger=_logger,
+                )
 
         if last_error is not None:
             raise last_error

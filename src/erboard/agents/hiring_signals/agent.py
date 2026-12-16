@@ -24,7 +24,7 @@ from erboard.evidence.source_roles import SourceRole
 from erboard.llm.models import LLMUsage
 from erboard.llm.provider import LLMProvider
 from erboard.llm.rate_pacer import AdaptiveRatePacer, get_global_rate_pacer
-from erboard.llm.service import LLMService
+from erboard.llm.service import LLMService, resolve_llm_usage
 from erboard.logging import get_logger, log_context, log_event
 from erboard.progress import (
     AgentCompleted,
@@ -739,11 +739,7 @@ class HiringSignalAgent(Agent):
                         chunk_provider = active_provider
                         chunk_model = active_model
 
-                        chunk_usage = getattr(chunk_result, "usage", None)
-                        if chunk_usage is None and hasattr(self.llm, "get_last_usage"):
-                            chunk_usage = self.llm.get_last_usage()
-                        elif chunk_usage is None and hasattr(self.llm, "last_usage"):
-                            chunk_usage = getattr(self.llm, "last_usage", None)
+                        chunk_usage = resolve_llm_usage(chunk_result, self.llm)
 
                         # Record request usage in adaptive rate pacer
                         actual_input_tokens = (
