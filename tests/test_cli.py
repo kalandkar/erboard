@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
+import erboard
 from erboard.cli import app
 from erboard.core.findings import FindingCategory, FindingSeverity
 from erboard.llm.config import LLMConfig, LLMProviderName
@@ -265,7 +266,7 @@ def test_version() -> None:
     result = runner.invoke(app, ["version"])
 
     assert result.exit_code == 0
-    assert "Engineering Review Board 0.1.0" in result.stdout
+    assert f"Engineering Review Board {erboard.__version__}" in result.stdout
 
 
 def test_cli_rejects_conflicting_providers(tmp_path: Path) -> None:
