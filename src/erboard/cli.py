@@ -3281,7 +3281,7 @@ def completion_install(
     effective_shell = norm_shell or detect_shell()
     target = norm_shell or "detected shell(s)"
     console.print(
-        f"[green]✓[/green] Installed blue-themed autocomplete for {target} "
+        f"[green]\\[OK][/green] Installed blue-themed autocomplete for {target} "
         f"({len(installed)} files written)."
     )
     if effective_shell == "powershell":
@@ -3315,7 +3315,7 @@ def completion_uninstall() -> None:
     """Uninstall ERBoard terminal autocomplete scripts and remove configuration hooks."""
     removed = uninstall_completion()
     console.print(
-        f"[green]✓[/green] Uninstalled ERBoard autocomplete scripts and cleaned up "
+        f"[green]\\[OK][/green] Uninstalled ERBoard autocomplete scripts and cleaned up "
         f"shell configurations ({len(removed)} paths updated/removed)."
     )
 

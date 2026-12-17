@@ -40,6 +40,8 @@ jobs:
             code:
               - "**"
               - "!.github/CONTRIBUTORS.td"
+              - "!.github/DISCUSSION_TEMPLATE/**"
+              - "!.github/ISSUE_TEMPLATE/**"
 
       - name: Determine skip
         id: determine
@@ -107,6 +109,10 @@ jobs:
           version: "0.13.9"
           require-checksums: true
 
+      - name: Install completion test shells (zsh, fish)
+        run: |
+          sudo apt-get update && sudo apt-get install -y zsh fish
+
       - name: Install dependencies and Playwright
         run: |
           uv sync --locked --group dev
@@ -132,9 +138,6 @@ jobs:
     if: needs.skip.outputs.skip != 'true'
     runs-on: windows-latest
     timeout-minutes: 15
-    # Marked continue-on-error: true until it has passed 3 consecutive runs in CI;
-    # once stable, remove continue-on-error and add windows-install to `required.needs`.
-    continue-on-error: true
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -189,6 +192,12 @@ jobs:
             Write-Host "Confirmed: Get-Command erboard failed as expected (command removed)."
           }
 
+      - name: Run Windows PowerShell E2E tests
+        shell: pwsh
+        run: |
+          uv sync --locked --group dev
+          uv run pytest -q tests/e2e/test_install_ps1.py
+
   required:
     name: "Required Checks: CI"
     if: always()
@@ -198,6 +207,7 @@ jobs:
       - skip
       - lint-unit
       - integration-e2e
+      - windows-install
     steps:
       - name: Check required job results
         run: |

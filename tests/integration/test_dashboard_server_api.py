@@ -424,6 +424,130 @@ def test_concurrent_triage_thread_safety(
     assert final_triage_state.get(finding_id) in statuses
 
 
+def test_concurrent_mixed_requests_stress(
+    dashboard: tuple[ManagedDashboardServer, Path],
+) -> None:
+    """Stress-test ThreadingHTTPServer with concurrent GET and POST /api/triage traffic."""
+    server, reports_dir = dashboard
+    assert server.host == "127.0.0.1"
+    assert server.port > 0
+
+    report_files = [
+        f for f in reports_dir.glob("planted-issues_report_*.json") if "hiring" not in f.name
+    ]
+    assert report_files, "No primary report file found"
+    target_report_file = report_files[0]
+    report_data = json.loads(target_report_file.read_text(encoding="utf-8"))
+    findings = report_data.get("findings", [])
+    assert findings, "No findings in report to triage"
+    finding_id = findings[0]["id"]
+
+    statuses = ["open", "in_progress", "acknowledged", "false_positive"]
+
+    def worker(idx: int) -> tuple[str, int]:
+        op = idx % 4
+        if op == 0:
+            code, _, body = _http_get(f"{server.url}/defects")
+            assert b"Engineering Defect Review" in body
+            return "GET /defects", code
+        if op == 1:
+            code, _, body = _http_get(f"{server.url}/api/reports")
+            parsed = json.loads(body.decode("utf-8"))
+            assert isinstance(parsed, dict) and isinstance(parsed.get("reports"), list)
+            return "GET /api/reports", code
+        if op == 2:
+            code, _, body = _http_get(f"{server.url}/docs.json")
+            parsed = json.loads(body.decode("utf-8"))
+            assert isinstance(parsed, dict) and isinstance(parsed.get("sections"), dict)
+            return "GET /docs.json", code
+
+        status_to_set = statuses[(idx // 4) % len(statuses)]
+        code, _, body = _http_post(
+            f"{server.url}/api/triage",
+            {
+                "report_filename": target_report_file.name,
+                "finding_id": finding_id,
+                "triage_status": status_to_set,
+            },
+        )
+        parsed = json.loads(body.decode("utf-8"))
+        assert parsed.get("status") == "ok"
+        assert parsed.get("triage_status") == status_to_set
+        return "POST /api/triage", code
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+        results = list(executor.map(worker, range(32)))
+
+    assert all(code == 200 for _, code in results), f"Concurrent stress failures: {results}"
+
+    triage_state_path = reports_dir / "triage_state.json"
+    assert triage_state_path.is_file()
+    final_triage_state = json.loads(triage_state_path.read_text(encoding="utf-8"))
+    assert final_triage_state.get(finding_id) in statuses
+
+    final_report = json.loads(target_report_file.read_text(encoding="utf-8"))
+    assert "findings" in final_report
+
+
+def test_api_export_pdf_negative_cascade_returns_501_and_cleans_temp_files(
+    dashboard: tuple[ManagedDashboardServer, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify /api/export-pdf returns 501 fallback and cleans temp files when all engines fail."""
+    import importlib
+    import subprocess
+    import types
+
+    from erboard.reporting import pdf_renderer
+    from erboard.reporting import server as server_mod
+
+    server, reports_dir = dashboard
+    assert server.host == "127.0.0.1"
+    assert server.port > 0
+
+    def failing_chromium_runner(
+        cmd: list[str], **kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="chromium crashed")
+
+    class FailingHTML:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def write_pdf(self) -> bytes:
+            raise RuntimeError("weasyprint failed")
+
+    class FailingSyncPlaywright:
+        def __enter__(self) -> object:
+            raise RuntimeError("playwright failed")
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+    real_import_module = importlib.import_module
+
+    def failing_import_module(name: str, package: str | None = None) -> object:
+        if name == "weasyprint":
+            return types.SimpleNamespace(HTML=FailingHTML)
+        if name == "playwright.sync_api":
+            return types.SimpleNamespace(sync_playwright=lambda: FailingSyncPlaywright())
+        return real_import_module(name, package=package)
+
+    monkeypatch.setattr(server_mod, "find_headless_browser_binary", lambda: "/usr/bin/fake-chrome")
+    monkeypatch.setattr(server_mod.subprocess, "run", failing_chromium_runner)
+    monkeypatch.setattr(pdf_renderer.importlib, "import_module", failing_import_module)
+
+    status, headers, body = _http_post(
+        f"{server.url}/api/export-pdf",
+        {"html": "<html><body><h1>Cascade Failure Test</h1></body></html>", "filename": "fail.pdf"},
+    )
+    assert status == 501
+    assert "application/json" in headers.get("content-type", "")
+    resp = json.loads(body.decode("utf-8"))
+    assert resp.get("status") == "fallback"
+    assert list(reports_dir.rglob(".tmp_export_*")) == []
+
+
 def test_api_export_pdf_success_and_fallback(
     dashboard: tuple[ManagedDashboardServer, Path],
     monkeypatch: pytest.MonkeyPatch,

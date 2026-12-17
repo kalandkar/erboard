@@ -178,7 +178,7 @@
         "Output Tokens: Total structured JSON response tokens generated across all specialist prompts.",
         "Total Tokens: Combined input and output LLM tokens used for the run.",
         "Provider(s): Active LLM provider(s) used (e.g., gemini, openrouter, ollama). Pluralizes to PROVIDERS when a resumed checkpoint spans multiple providers.",
-        "Model(s): Exact LLM model(s) used (e.g., gemini-2.5-flash). Pluralizes to MODELS when multiple models contributed.",
+        "Model(s): Exact LLM model(s) used (e.g., gemini-3.5-flash-lite). Pluralizes to MODELS when multiple models contributed.",
         "Profile: Active review profile used (auto, full, quality, architecture, security, etc.).",
         "Speed: Average output generation speed in completion tokens per second (tok/s)."
       ],
@@ -190,7 +190,7 @@
         "Gives full visibility into local and CI/CD LLM token usage and execution speed.",
         "Helps teams compare model speed and token efficiency across different review profiles."
       ],
-      "how_to_use_tip": "For fast CI pull-request checks, use '--profile quality' or '--profile auto' with 'gemini-2.5-flash' for sub-30-second reviews using under 50k tokens."
+      "how_to_use_tip": "For fast CI pull-request checks, use '--profile quality' or '--profile auto' with 'gemini-3.5-flash-lite' for sub-30-second reviews using under 50k tokens."
     },
     "delta_comparator": {
       "title": "Run-over-Run Delta Analysis Banner",
@@ -334,7 +334,7 @@
       "what_it_does": [
         "Switches smoothly between inspecting a single point-in-time report and viewing cumulative portfolio progress across multiple runs.",
         "Copies a complete recruiting summary formatted as clean Markdown.",
-        "Exports either a Compact Executive PDF (tailored for recruiters and hiring managers) or a Full Technical PDF (including code excerpts for technical interviewers)."
+        "Exports the active Hiring Signals view as a clean PDF matching your current Compact/Detailed layout and expanded code excerpts."
       ],
       "how_to_use_tip": "Use Consolidated Mode during interview debriefs to see which strengths show up consistently across runs and whether earlier portfolio gaps were fixed over time."
     },

@@ -98,9 +98,9 @@ bash -n install.sh uninstall.sh
 
 ## Testing & Verification Tiers
 
-ERBoard uses a **4-layer test architecture** (`tests/`). Standard PRs never require paid LLM API keys—all unit, integration, and browser E2E tests run deterministically offline.
+ERBoard uses a **three-tier test architecture** (`tests/`, see [`tests/README.md`](tests/README.md)) plus an optional Live LLM Evaluation tier. Standard PRs never require paid LLM API keys—all unit, integration, and browser E2E tests run deterministically offline.
 
-### 1. Unit & Contract Tests (Fast — Seconds)
+### 1. Tier 1: Unit & Contract Tests (Fast — Seconds)
 
 Tests pure domain logic, Pydantic v2 schemas, static analyzers, agent category contracts, and CLI flags using `MockLLMProvider`:
 
@@ -114,18 +114,33 @@ With coverage reporting:
 uv run pytest --cov=erboard -p no:randomly --ignore=tests/integration --ignore=tests/e2e
 ```
 
-### 2. Integration & Browser E2E Tests
+### 2. Tier 2: Integration Tests
 
-Exercises real loopback HTTP servers (`127.0.0.1:0`), real `git blame -w` repositories, OS subprocesses (`SIGINT` cancellation and `stdout` purity), installer scripts, and headless Chromium via Playwright:
+Exercises real loopback HTTP servers (`127.0.0.1:0` via `FakeLLMServer` and `ManagedDashboardServer`), retry/fallback mechanics, format healing, dashboard server REST API, and full review pipeline without internal patching:
 
 ```shell
+uv run pytest tests/integration -v
+```
+
+### 3. Tier 3: End-to-End (E2E) & Browser Tests
+
+Exercises full black-box CLI subprocess execution (`SIGINT` cancellation and `stdout` purity), real `git blame -w` repositories, installer/completion scripts, and headless Chromium via Playwright (`e2e_browser`):
+
+```shell
+# CLI subprocess & installation E2E tests
+uv run pytest tests/e2e -m "not e2e_browser and not live_llm" -v
+
+# Browser UI E2E tests (requires Playwright Chromium)
+uv run pytest tests/e2e/test_dashboard_browser.py -m e2e_browser -v
+
+# Combined Tier 2 Integration + Tier 3 E2E suite in parallel
 uv run pytest -m "(integration or e2e) and not live_llm" -n auto
 ```
 
 > [!IMPORTANT]
 > **Test Isolation Rule:** Integration and E2E tests must never read or mutate a developer's real `~/.erboard` directory. Always sandbox `HOME` and `ERB_HOME` using pytest's `tmp_path` fixture and bind test HTTP servers to ephemeral port `0` (`127.0.0.1:0`).
 
-### 3. Live LLM Contract Evaluation (Maintainer CI)
+### Optional: Live LLM Evaluation (Optional / On-Demand)
 
 Validates planted-defect recall and schema compliance against live model endpoints:
 

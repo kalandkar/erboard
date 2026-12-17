@@ -22,7 +22,7 @@
 | AI Engineering Pillar | Core Engineering Focus | How ERBoard Implements It | Primary Codebase Modules |
 | :--- | :--- | :--- | :--- |
 | **01. Building & Deploying AI Applications** | Reliable systems from unpredictable LLMs, context grounding, agentic workflows, guardrails, and production telemetry | Custom topological multi-agent DAG, intent-specific context grounding, Pydantic v2 self-healing schemas, deterministic `P0–P3` priority matrices, and adaptive rate pacing | `src/erboard/review/`, `src/erboard/agents/`, `src/erboard/llm/`, `src/erboard/evidence/`, `src/erboard/synthesis/` |
-| **02. Software Engineering Fundamentals** | Full-stack/CLI architecture, data management, security, resilience, and testing | Python `>= 3.13` modular package, layered `.env` & JSON config resolution, atomic checkpointing, secret exclusion, offline HTML5/JS dashboards, and 4-layer `pytest` verification | `src/erboard/cli.py`, `src/erboard/reporting/`, `src/erboard/policy/`, `tests/` |
+| **02. Software Engineering Fundamentals** | Full-stack/CLI architecture, data management, security, resilience, and testing | Python `>= 3.13` modular package, layered `.env` & JSON config resolution, atomic checkpointing, secret exclusion, offline HTML5/JS dashboards, and three-tier `pytest` verification | `src/erboard/cli.py`, `src/erboard/reporting/`, `src/erboard/policy/`, `tests/` |
 | **03. Using Coding Agents** | Directing workflows, enabling agent autonomy, reviewing outputs, and verifying agentic changes | Spec-driven development workflows (Spec Kit / BMAD principles), copy-ready AI fix prompts inside reports, and automated `pytest` + `ruff` verification gates | `docs/`, `src/erboard/reporting/templates/`, `pyproject.toml` |
 | **04. Shaping the Build** | Product decisions, driving the build loop, communicating across stakeholders, and high-agency ownership | Dual execution intents (Defect Review vs. Hiring Signals), 3 role-based stakeholder lenses, run-over-run delta diffing, and self-documenting `docs.json` `ⓘ` modals | `src/erboard/agents/hiring_signals/`, `src/erboard/reporting/templates/` |
 
@@ -71,7 +71,7 @@ flowchart TD
 **Industry Standard:** *Understand tokenization, context windows, sampling, reasoning effort, tool/schema calling, and choosing the right model mix or self-hosting.*
 
 **ERBoard Implementation:**
-* **Token Budgeting & Boundary-Aware Chunking:** Tracks exact prompt, completion, and total tokens per agent. For full-repository hiring assessments (`context.md`), ERBoard estimates tokens and partitions dumps along `FILE:` boundaries into `<= 175,000`-token chunks so files stay intact (splitting into bounded sub-parts only when a single file itself exceeds the chunk budget).
+* **Token Budgeting & Boundary-Aware Chunking:** Tracks exact prompt, completion, and total tokens per agent. For full-repository hiring assessments (`context.md`), ERBoard estimates tokens and partitions dumps along `FILE:` boundaries into `<= 120,000`-token chunks so files stay intact (splitting into bounded sub-parts only when a single file itself exceeds the chunk budget).
 
 * **Provider-Agnostic Model Mix (`src/erboard/llm/`):** Unified `LLMService` abstraction across **Google Gemini AI Studio**, **Google Cloud Vertex AI** (both IAM/ADC and Express API key modes), **OpenRouter**, and **Local/Cloud Ollama**.
 
@@ -104,7 +104,7 @@ flowchart TD
 * **Intent-Driven Context Strategy (Two Distinct Pipelines):**
   * **Intent 1 — Engineering Defect Review (`EvidenceSelector`):** Instead of naive vector RAG that misses structural relationships, ERBoard statically indexes files by architectural role (`SERVICE`, `API`, `DATA`, `CONFIG`, `TEST`, `INFRA`) and slices targeted sets of **12–24 files** per specialist according to declarative `EvidencePolicy` rules (`max_files`, `source_roles`, line budgets).
 
-  * **Intent 2 — Hiring & Craft Signals (`context_dump.py`):** Dumps 100% of the repository into a structured `context.md` artifact partitioned into `<= 175k`-token chunks, evaluating all **18 hiring dimensions** in a single unified pass per chunk (`1x` token cost instead of `18x`).
+  * **Intent 2 — Hiring & Craft Signals (`context_dump.py`):** Dumps 100% of the repository into a structured `context.md` artifact partitioned into `<= 120k`-token chunks, evaluating all **18 hiring dimensions** in a single unified pass per chunk (`1x` token cost instead of `18x`).
 
 * **Verifiable Evidence Provenance (`ev-...`):** Every code slice is registered with a deterministic evidence ID (`ev-...`) mapped to exact `file_path:line_start-line_end` coordinates. Findings lacking valid registered evidence IDs are rejected or coerced (`evidence_coercion.py`).
 
@@ -160,7 +160,7 @@ flowchart TD
 **Industry Standard:** *Iteratively evaluate system behavior, manage rate limits/latency/cost in production, and build observability around AI components.*
 
 **ERBoard Implementation:**
-* **Planted-Issue Evaluations & Regression Suite:** Validates defect recall, false-claim guards, and schema compliance via `tests/evals/test_score.py`, `tests/e2e/test_live_eval.py`, and the scheduled `live-llm` GitHub Actions job (`.github/workflows/tests.yml`), backed by deterministic unit, integration, and browser E2E `pytest` suites.
+* **Planted-Issue Evaluations & Regression Suite:** Validates defect recall, false-claim guards, and schema compliance via `tests/evals/test_score.py` and on-demand live evaluation (`tests/e2e/test_live_eval.py`), backed by deterministic unit, integration, and browser E2E `pytest` suites.
 
 * **Adaptive Rate Pacing (`AdaptiveRatePacer`):** Zero-config sliding-window pacer that runs at `0s` delay on paid API tiers and automatically throttles requests on free/constrained tiers by inspecting quota headers and `HTTP 429` reset windows—differentiating rate limits (`429`) from transient capacity overload (`503`).
 
@@ -178,7 +178,7 @@ AI engineering succeeds only when anchored in disciplined software engineering. 
 
 * **Modular, Strictly Typed Python `>= 3.13` Architecture:** Clean separation of domain contracts (`src/erboard/core/`), static intelligence (`src/erboard/repository/`), evidence slicing (`src/erboard/evidence/`), LLM providers (`src/erboard/llm/`), orchestration (`src/erboard/review/`), synthesis (`src/erboard/synthesis/`), policy gates (`src/erboard/policy/`), and local reporting (`src/erboard/reporting/`).
 
-* **Layered Configuration Precedence:** Deterministic resolution order (`CLI Flags` $\rightarrow$ `Repository .env` $\rightarrow$ `Global ~/.erboard/.env` $\rightarrow$ `agent_config.json` $\rightarrow$ `Built-in Defaults`), guarded against read-only filesystems in CI runners.
+* **Layered Configuration Precedence:** Deterministic resolution order (`CLI Flags` $\rightarrow$ `Trusted Repo .erboard/.env or .env (--trust-repo-env)` $\rightarrow$ `Global ~/.erboard/.env` $\rightarrow$ `agent_config.json` $\rightarrow$ `Built-in Defaults`), guarded against read-only filesystems in CI runners.
 
 * **Git-Aware Attribution & Fingerprinting:** Uses `git blame -w` (`GitContributorResolver`) to attribute findings accurately while ignoring whitespace-only commits, and computes deterministic finding fingerprints (`category::normalized_title::primary_path`) for historical delta comparison.
 
@@ -216,9 +216,9 @@ High-agency AI engineering requires making clear product and architectural trade
 
 In alignment with core AI systems engineering principles—*knowing when to use deterministic code versus an autonomous LLM*—ERBoard makes two intentional architectural choices:
 
-1. **Bounded Deterministic Slicing over Open-Ended Tool Loops:** Rather than granting agents unrestricted CLI/MCP shell loops that can spiral in token cost and latency, ERBoard pre-computes static repository intelligence and feeds bounded, verifiable evidence slices (`EvidenceSelector`) or deterministic `<= 175k`-token chunks (`context.md`).
+1. **Bounded Deterministic Slicing over Open-Ended Tool Loops:** Rather than granting agents unrestricted CLI/MCP shell loops that can spiral in token cost and latency, ERBoard pre-computes static repository intelligence and feeds bounded, verifiable evidence slices (`EvidenceSelector`) or deterministic `<= 120k`-token chunks (`context.md`).
 
-2. **Cross-Model Evaluation Matrix Evolution:** ERBoard already validates planted-defect recall and schema stability via `tests/evals/test_score.py`, `tests/e2e/test_live_eval.py`, and the scheduled `live-llm` CI job in `.github/workflows/tests.yml`. Expanding those automated runs into a historical cross-model precision/recall matrix across provider releases (Gemini, Vertex AI, OpenRouter, and Ollama) is the next natural evolution of its evaluation pipeline.
+2. **Cross-Model Evaluation Matrix Evolution:** ERBoard already validates planted-defect recall and schema stability via `tests/evals/test_score.py` and on-demand live runs in `tests/e2e/test_live_eval.py`. Expanding those evaluations into an automated historical cross-model precision/recall matrix across provider releases (Gemini, Vertex AI, OpenRouter, and Ollama) is the next natural evolution of its evaluation pipeline.
 
 ---
 

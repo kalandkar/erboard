@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from evals.score import score_review
+from evals.score import format_human_summary, score_review
 from tests.support.cli import run_erb_cli
 
 pytestmark = [pytest.mark.live_llm, pytest.mark.e2e]
@@ -182,4 +182,23 @@ def test_live_llm_planted_issues_evaluation(
 
     score_result = score_review(report_data, expected_data)
     assert isinstance(score_result, dict)
-    assert "total_findings" in score_result
+    summary = format_human_summary(score_result)
+
+    assert score_result["total_findings"] > 0, (
+        f"Expected at least one finding from live LLM evaluation.\n{summary}"
+    )
+    assert score_result["must_find_total"] == len(expected_data.get("must_find", [])), (
+        f"Unexpected must_find_total mismatch.\n{summary}"
+    )
+    assert score_result["recall"] > 0.0, (
+        f"Live LLM missed all expected planted issues (recall={score_result['recall']}).\n{summary}"
+    )
+    assert score_result["must_not_claim_violations"] == [], (
+        f"False-claim violations detected: {score_result['must_not_claim_violations']}\n{summary}"
+    )
+    assert score_result["severity_violations"] == [], (
+        f"Severity range violations detected: {score_result['severity_violations']}\n{summary}"
+    )
+    assert score_result["max_severity_violations"] == [], (
+        f"Max severity violations detected: {score_result['max_severity_violations']}\n{summary}"
+    )

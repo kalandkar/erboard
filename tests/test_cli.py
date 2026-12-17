@@ -3070,7 +3070,7 @@ def test_cli_review_zdr_with_non_openrouter_provider_exits_2(
             assert result.exit_code == 2, f"Expected exit 2 for {args}, got {result.exit_code}"
             flat = " ".join(result.output.split())
             assert "--zdr is only supported with --openrouter" in flat
-            assert "Vertex AI ZDR project configuration guide" in flat
+            assert "https://erboard.pages.dev/docs/providers-and-models/" in flat
             assert "--ollama" in flat
             mock_analyzer.assert_not_called()
             mock_factory.assert_not_called()

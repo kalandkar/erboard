@@ -101,9 +101,10 @@ def get_loaded_env_files() -> list[str]:
 def get_env_source(key: str) -> str | None:
     """Return the source description of an environment variable.
 
-    Returns '~/.erboard/.env' if loaded from global config, '<repo>/.env' if loaded
-    from a repository-level .env file, the env var name itself if set via process
-    environment, or None if not present in os.environ.
+    Returns '~/.erboard/.env' if loaded from global config, '<repo>/.erboard/.env'
+    or '<repo>/.env' if loaded from a repository-level .env file (when
+    trust_repo_env=True), the env var name itself if set via process environment,
+    or None if not present in os.environ.
     """
     if key not in os.environ:
         return None

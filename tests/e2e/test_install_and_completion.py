@@ -4,7 +4,10 @@ import os
 import shutil
 import subprocess
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
+
+import pytest
 
 from erboard.completion import (
     generate_bash_completion,
@@ -149,67 +152,96 @@ def test_uninstall_script_keep_data_vs_purge_lifecycle(tmp_path: Path) -> None:
     assert not erb_dir.exists(), "~/.erboard directory was not purged by uninstall --purge"
 
 
-def test_completion_generation_and_shell_syntax() -> None:
-    """Verify generated autocomplete scripts for bash, zsh, and fish pass syntax validation."""
-    # 1. Bash completion syntax
+def test_completion_generation_scripts() -> None:
+    """Verify generated autocomplete scripts contain expected markers across all shells."""
     bash_code = generate_bash_completion()
     assert "_erboard" in bash_code
     assert "COMPREPLY" in bash_code
-    if shutil.which("bash"):
-        proc_bash = subprocess.run(
-            ["bash", "-n"],
-            input=bash_code,
-            text=True,
-            capture_output=True,
-        )
-        assert proc_bash.returncode == 0, f"Bash script syntax error: {proc_bash.stderr}"
 
-    # 2. Zsh completion syntax
     zsh_code = generate_zsh_completion()
     assert "#compdef erboard" in zsh_code
-    if shutil.which("zsh"):
-        proc_zsh = subprocess.run(
-            ["zsh", "-n"],
-            input=zsh_code,
-            text=True,
-            capture_output=True,
-        )
-        assert proc_zsh.returncode == 0, f"Zsh script syntax error: {proc_zsh.stderr}"
 
-    # 3. Fish completion syntax
     fish_code = generate_fish_completion()
     assert "complete -c erboard" in fish_code
-    if shutil.which("fish"):
-        proc_fish = subprocess.run(
-            ["fish", "--no-execute"],
-            input=fish_code,
-            text=True,
-            capture_output=True,
-        )
-        assert proc_fish.returncode == 0, f"Fish script syntax error: {proc_fish.stderr}"
 
-    # 4. PowerShell completion syntax
     ps_code = generate_powershell_completion()
     assert ps_code.isascii()
     assert "Register-ArgumentCompleter -Native" in ps_code
-    if shutil.which("pwsh"):
-        parse_cmd = (
-            "$code = [Console]::In.ReadToEnd(); "
-            "$tokens = $null; $errors = $null; "
-            "[System.Management.Automation.Language.Parser]::ParseInput("
-            "$code, [ref]$tokens, [ref]$errors) | Out-Null; "
-            "if ($errors.Count -gt 0) { "
-            "  $errors | ForEach-Object { Write-Error $_.ToString() }; "
-            "  exit 1 "
-            "}"
-        )
-        proc_pwsh = subprocess.run(
-            ["pwsh", "-NoProfile", "-Command", parse_cmd],
-            input=ps_code,
-            text=True,
-            capture_output=True,
-        )
-        assert proc_pwsh.returncode == 0, f"PowerShell script syntax error: {proc_pwsh.stderr}"
+
+
+@pytest.mark.parametrize(
+    ("shell", "cmd", "generator"),
+    [
+        pytest.param(
+            "bash",
+            ["bash", "-n"],
+            generate_bash_completion,
+            marks=pytest.mark.skipif(
+                shutil.which("bash") is None,
+                reason="bash is not installed on PATH",
+            ),
+            id="bash",
+        ),
+        pytest.param(
+            "zsh",
+            ["zsh", "-n"],
+            generate_zsh_completion,
+            marks=pytest.mark.skipif(
+                shutil.which("zsh") is None,
+                reason="zsh is not installed on PATH",
+            ),
+            id="zsh",
+        ),
+        pytest.param(
+            "fish",
+            ["fish", "--no-execute"],
+            generate_fish_completion,
+            marks=pytest.mark.skipif(
+                shutil.which("fish") is None,
+                reason="fish is not installed on PATH",
+            ),
+            id="fish",
+        ),
+        pytest.param(
+            "pwsh",
+            [
+                "pwsh",
+                "-NoProfile",
+                "-Command",
+                (
+                    "$code = [Console]::In.ReadToEnd(); "
+                    "$tokens = $null; $errors = $null; "
+                    "[System.Management.Automation.Language.Parser]::ParseInput("
+                    "$code, [ref]$tokens, [ref]$errors) | Out-Null; "
+                    "if ($errors.Count -gt 0) { "
+                    "  $errors | ForEach-Object { Write-Error $_.ToString() }; "
+                    "  exit 1 "
+                    "}"
+                ),
+            ],
+            generate_powershell_completion,
+            marks=pytest.mark.skipif(
+                shutil.which("pwsh") is None,
+                reason="pwsh is not installed on PATH",
+            ),
+            id="pwsh",
+        ),
+    ],
+)
+def test_completion_shell_syntax(
+    shell: str,
+    cmd: list[str],
+    generator: Callable[[], str],
+) -> None:
+    """Verify generated autocomplete scripts pass native shell syntax validation."""
+    script = generator()
+    proc = subprocess.run(
+        cmd,
+        input=script,
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 0, f"{shell} script syntax error: {proc.stderr}"
 
 
 def test_completion_install_and_uninstall_lifecycle(tmp_path: Path) -> None:

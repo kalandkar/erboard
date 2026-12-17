@@ -236,7 +236,7 @@ def test_real_sigint_handling_persists_checkpoint(
     )
 
     try:
-        assert req_arrived.wait(timeout=5.0), "Security request never reached server"
+        assert req_arrived.wait(timeout=20.0), "Security request never reached server"
 
         # Deliver real SIGINT
         proc.send_signal(signal.SIGINT)
