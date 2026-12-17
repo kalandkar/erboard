@@ -34,7 +34,12 @@ def test_dashboard_initial_load_dom_and_zero_errors(
     """Verify dashboard loads HTML, renders key DOM metrics, and produces 0 uncaught errors."""
     server, _ = dashboard
 
+    console_errors: list[str] = []
     page_errors: list[str] = []
+    page.on(
+        "console",
+        lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+    )
     page.on("pageerror", lambda err: page_errors.append(str(err)))
 
     page.goto(server.url)
@@ -59,7 +64,8 @@ def test_dashboard_initial_load_dom_and_zero_errors(
     finding_cards = findings_container.locator(".finding-card")
     expect(finding_cards.first).to_be_visible()
 
-    # 4. Zero uncaught JavaScript errors occurred during load
+    # 4. Zero uncaught JavaScript or console errors occurred during load
+    assert console_errors == [], f"Console errors detected: {console_errors}"
     assert len(page_errors) == 0, f"Uncaught page errors detected: {page_errors}"
 
 
@@ -211,47 +217,81 @@ def test_view_mode_switching_and_filtering(
     expect(cards.first).to_be_visible()
 
     # 3. Filter by Severity: Select CRITICAL
+    initial_cards = page.locator("#findings-container .finding-card")
+    initial_count = initial_cards.count()
+    assert initial_count > 0
+    non_critical_badges = page.locator(
+        "#findings-container .finding-card span.rounded-full",
+        has_text=re.compile(r"^(high|medium|low|info)$", re.IGNORECASE),
+    )
+    assert non_critical_badges.count() > 0, "Fixture should include non-critical findings"
+
     severity_select = page.locator("#severity-filter")
     expect(severity_select).to_be_visible()
     severity_select.select_option("CRITICAL")
 
-    # Filtered cards should all be critical
+    # Filtered cards should all be critical and non-critical cards must be hidden
     visible_cards = page.locator("#findings-container .finding-card")
-    count = visible_cards.count()
-    if count > 0:
-        expect(visible_cards.first).to_be_visible()
+    filtered_count = visible_cards.count()
+    assert 0 < filtered_count < initial_count, (
+        f"Expected subset of cards for CRITICAL filter, got {filtered_count}/{initial_count}"
+    )
+    for idx in range(filtered_count):
+        card = visible_cards.nth(idx)
+        expect(card).to_be_visible()
+        expect(
+            card.locator(
+                "span.rounded-full",
+                has_text=re.compile(r"^critical$", re.IGNORECASE),
+            )
+        ).to_be_visible()
+    expect(non_critical_badges).to_have_count(0)
 
     # Reset filter back to ALL
     severity_select.select_option("ALL")
-    expect(page.locator("#findings-container .finding-card").first).to_be_visible()
+    expect(page.locator("#findings-container .finding-card")).to_have_count(initial_count)
 
 
 def test_section_documentation_modal_interaction(
     dashboard: tuple[ManagedDashboardServer, Path],
     page: Page,
 ) -> None:
-    """Verify section guidance docs modal opens on button click and closes cleanly."""
+    """Verify section guidance docs modal opens, populates content, and closes via all triggers."""
     server, _ = dashboard
 
     page.goto(server.url)
 
-    # Click first section guidance info button
     info_button = page.locator(".section-info-btn").first
-    if info_button.is_visible():
+    expect(info_button).to_be_visible()
+
+    modal = page.locator("#section-doc-modal")
+    modal_title = page.locator("#doc-modal-title")
+    modal_body = page.locator("#doc-modal-body")
+    close_btn = page.locator("#doc-modal-close-btn")
+
+    def _open_and_assert_populated() -> None:
         info_button.click()
-
-        # Modal should open and not have hidden class
-        modal = page.locator("#section-doc-modal")
         expect(modal).not_to_have_class(re.compile(r"\bhidden\b"))
-        expect(page.locator("#doc-modal-body")).not_to_be_empty()
+        expect(modal_title).to_be_visible()
+        expect(modal_title).not_to_be_empty()
+        assert (modal_title.text_content() or "").strip() != "Section Title"
+        expect(modal_body).not_to_be_empty()
 
-        # Close modal
-        close_btn = page.locator("#doc-modal-close-btn")
-        expect(close_btn).to_be_visible()
-        close_btn.click()
+    # 1. Open and close with Escape key
+    _open_and_assert_populated()
+    page.keyboard.press("Escape")
+    expect(modal).to_have_class(re.compile(r"\bhidden\b"))
 
-        # Modal should be hidden again
-        expect(modal).to_have_class(re.compile(r"\bhidden\b"))
+    # 2. Re-open and close by clicking the backdrop outside .doc-modal-card
+    _open_and_assert_populated()
+    modal.click(position={"x": 5, "y": 5})
+    expect(modal).to_have_class(re.compile(r"\bhidden\b"))
+
+    # 3. Re-open and close via #doc-modal-close-btn
+    _open_and_assert_populated()
+    expect(close_btn).to_be_visible()
+    close_btn.click()
+    expect(modal).to_have_class(re.compile(r"\bhidden\b"))
 
 
 def test_dashboard_run_comparison_delta_banner(tmp_path: Path, page: Page) -> None:
@@ -366,7 +406,12 @@ def test_dashboard_run_comparison_delta_banner(tmp_path: Path, page: Page) -> No
 
     server = serve_dashboard(reports_dir)
     try:
+        console_errors: list[str] = []
         page_errors: list[str] = []
+        page.on(
+            "console",
+            lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+        )
         page.on("pageerror", lambda err: page_errors.append(str(err)))
 
         page.goto(server.url)
@@ -390,6 +435,7 @@ def test_dashboard_run_comparison_delta_banner(tmp_path: Path, page: Page) -> No
         expect(page.locator("#delta-count-active")).to_have_text("2")
 
         # Zero console / page errors occurred
+        assert console_errors == [], f"Console errors: {console_errors}"
         assert len(page_errors) == 0, f"Uncaught page errors: {page_errors}"
     finally:
         server.stop()
@@ -498,7 +544,12 @@ def test_hiring_signals_dashboard_consolidated_and_contributor_filter(
 
     server = serve_dashboard(reports_dir)
     try:
+        console_errors: list[str] = []
         page_errors: list[str] = []
+        page.on(
+            "console",
+            lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+        )
         page.on("pageerror", lambda err: page_errors.append(str(err)))
 
         page.goto(f"{server.url}/hiring-signals-report.html")
@@ -685,21 +736,23 @@ def test_csp_headers_allow_defects_and_signals_with_zero_console_errors(
     )
     page.on("pageerror", lambda err: page_errors.append(str(err)))
 
+    page.add_init_script(
+        """(() => {
+            window.__cspViolations = [];
+            document.addEventListener("securitypolicyviolation", (e) => {
+                window.__cspViolations.push(e.violatedDirective + ": " + e.blockedURI);
+            });
+        })();"""
+    )
+
     server = serve_dashboard(reports_dir)
     try:
         # 1. /defects: load, modal, triage POST, Blob PDF download
         page.goto(f"{server.url}/defects")
-        page.evaluate(
-            """() => {
-                window.__cspViolations = [];
-                document.addEventListener("securitypolicyviolation", (e) => {
-                    window.__cspViolations.push(e.violatedDirective + ": " + e.blockedURI);
-                });
-            }"""
-        )
         expect(page.locator("#findings-container .finding-card").first).to_be_visible()
 
         info_btn = page.locator(".section-info-btn").first
+        expect(info_btn).to_be_visible()
         info_btn.click()
         expect(page.locator("#section-doc-modal")).not_to_have_class(re.compile(r"\bhidden\b"))
         page.locator("#doc-modal-close-btn").click()
@@ -714,21 +767,18 @@ def test_csp_headers_allow_defects_and_signals_with_zero_console_errors(
             page.locator("#export-pdf-standard-btn").click()
         assert dl_info.value.suggested_filename.endswith(".pdf")
 
-        csp_violations.extend(page.evaluate("() => window.__cspViolations || []"))
+        defects_csp = page.evaluate("() => window.__cspViolations")
+        assert isinstance(defects_csp, list), (
+            f"Expected CSP violations array on /defects, got {defects_csp!r}"
+        )
+        csp_violations.extend(defects_csp)
 
         # 2. /signals: load, modal, Blob PDF download
         page.goto(f"{server.url}/signals")
-        page.evaluate(
-            """() => {
-                window.__cspViolations = [];
-                document.addEventListener("securitypolicyviolation", (e) => {
-                    window.__cspViolations.push(e.violatedDirective + ": " + e.blockedURI);
-                });
-            }"""
-        )
         expect(page.locator("#project-name")).to_be_visible()
 
         sig_info_btn = page.locator(".section-info-btn").first
+        expect(sig_info_btn).to_be_visible()
         sig_info_btn.click()
         expect(page.locator("#section-doc-modal")).not_to_have_class(re.compile(r"\bhidden\b"))
         page.locator("#doc-modal-close-btn").click()
@@ -737,9 +787,15 @@ def test_csp_headers_allow_defects_and_signals_with_zero_console_errors(
             page.locator("#export-pdf-btn").click()
         assert sig_dl_info.value.suggested_filename.endswith(".pdf")
 
-        csp_violations.extend(page.evaluate("() => window.__cspViolations || []"))
+        signals_csp = page.evaluate("() => window.__cspViolations")
+        assert isinstance(signals_csp, list), (
+            f"Expected CSP violations array on /signals, got {signals_csp!r}"
+        )
+        csp_violations.extend(signals_csp)
 
-        assert csp_violations == [], f"CSP violations detected: {csp_violations}"
+        assert isinstance(csp_violations, list) and csp_violations == [], (
+            f"CSP violations detected: {csp_violations}"
+        )
         assert page_errors == [], f"Page errors detected: {page_errors}"
         assert console_errors == [], f"Console errors detected: {console_errors}"
     finally:

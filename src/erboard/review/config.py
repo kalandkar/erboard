@@ -16,7 +16,7 @@ from erboard.review.skip import parse_skip_agents
 
 _NON_OPENROUTER_ZDR_ERROR = (
     "--zdr is only supported with --openrouter. For Vertex AI Zero Data Retention, "
-    "see the Vertex AI ZDR project configuration guide in README.md; for 100% local "
+    "see https://erboard.pages.dev/docs/providers-and-models/; for 100% local "
     "offline execution, use --ollama."
 )
 

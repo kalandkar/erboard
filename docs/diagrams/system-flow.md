@@ -35,7 +35,7 @@ flowchart TD
 
     %% Isolated Hiring Signals Path
     Decision -->|"--hiring-signals"| DumpContext["Step 1: Dump Full Repository Context (context.md)<br/>Summarize Lockfiles, Skip Noise"]
-    DumpContext --> ChunkTokens["Step 2: Safe Token Chunker<br/>Partition along file boundaries (<= 175k tokens)"]
+    DumpContext --> ChunkTokens["Step 2: Safe Token Chunker<br/>Partition along file boundaries (<= 120k tokens)"]
     ChunkTokens --> SequentialHiring["Step 3: Sequential HiringSignalAgent Execution<br/>AdaptiveRatePacer & Forward Prior Signals"]
     SequentialHiring --> GenerateHiringReports["Emit hiring-signals JSON & hiring-signals-report.html"]
     GenerateHiringReports --> ExitCode

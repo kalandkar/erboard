@@ -43,7 +43,7 @@ def build_isolated_env(
     venv_bin = str(Path(sys.executable).parent)
     if "PATH" in env:
         if venv_bin not in env["PATH"]:
-            env["PATH"] = f"{venv_bin}:{env['PATH']}"
+            env["PATH"] = f"{venv_bin}{os.pathsep}{env['PATH']}"
     else:
         env["PATH"] = venv_bin
 

@@ -63,6 +63,10 @@ jobs:
         run: |
           uv run pytest -q -p no:randomly --ignore=tests/integration --ignore=tests/e2e
 
+      - name: Run Integration & Non-Browser E2E Tests
+        run: |
+          uv run pytest -m "(integration or e2e) and not live_llm and not e2e_browser" -n auto
+
       - name: Verify Wheel Package Data Integrity
         run: |
           uv run pytest -q tests/e2e/test_install_and_completion.py -k test_wheel_build_and_package_data_integrity
@@ -179,7 +183,7 @@ jobs:
         run: |
           rm -rf dist
           uv build
-          uvx --python 3.13 twine check --strict dist/*
+          uv run twine check --strict dist/*
           unzip -l dist/*.whl
           WHEEL="$(realpath dist/*.whl | head -n 1)"
           (cd /tmp && uvx --isolated --python 3.13 --from "$WHEEL" erboard version)

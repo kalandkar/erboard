@@ -442,6 +442,7 @@ def test_powershell_installed_profile_hook_ast_and_runtime(tmp_path: Path) -> No
     for use_erb_home in (True, False):
         run_env = os.environ.copy()
         run_env["HOME"] = str(fake_home)
+        run_env["USERPROFILE"] = str(fake_home)
         if use_erb_home:
             run_env["ERB_HOME"] = str(fake_home)
         else:
@@ -471,3 +472,51 @@ def test_powershell_installed_profile_hook_ast_and_runtime(tmp_path: Path) -> No
             f"Profile execution failed (use_erb_home={use_erb_home}):\n"
             f"Stdout: {proc_exec.stdout}\nStderr: {proc_exec.stderr}"
         )
+
+
+@pytest.mark.e2e
+def test_powershell_completion_install_and_uninstall_cp1252_stdout(tmp_path: Path) -> None:
+    """Verify completion install/uninstall powershell work under strict cp1252 stdout."""
+    import sys
+
+    from tests.support.cli import build_isolated_env
+
+    explicit_profile = tmp_path / "cp1252_profile.ps1"
+    env = build_isolated_env(
+        tmp_path,
+        extra_env={
+            "ERB_PWSH_PROFILE": str(explicit_profile),
+            "PYTHONIOENCODING": "cp1252",
+            "PYTHONUTF8": "0",
+        },
+    )
+
+    res_install = subprocess.run(
+        [sys.executable, "-m", "erboard.cli", "completion", "install", "powershell"],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="cp1252",
+        timeout=30.0,
+        check=False,
+    )
+    assert res_install.returncode == 0, (
+        f"completion install powershell failed under cp1252:\n{res_install.stderr}"
+    )
+    assert "[OK] Installed blue-themed autocomplete for powershell" in res_install.stdout
+    assert "UnicodeEncodeError" not in res_install.stderr
+
+    res_uninstall = subprocess.run(
+        [sys.executable, "-m", "erboard.cli", "completion", "uninstall"],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="cp1252",
+        timeout=30.0,
+        check=False,
+    )
+    assert res_uninstall.returncode == 0, (
+        f"completion uninstall failed under cp1252:\n{res_uninstall.stderr}"
+    )
+    assert "[OK] Uninstalled ERBoard autocomplete scripts" in res_uninstall.stdout
+    assert "UnicodeEncodeError" not in res_uninstall.stderr

@@ -59,6 +59,7 @@ dev = [
     "pytest-xdist>=3.8,<4",
     "pytest-playwright>=0.10,<1",
     "playwright==1.62.0",
+    "twine>=6,<7",
 ]
 
 [build-system]
