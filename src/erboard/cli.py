@@ -35,6 +35,7 @@ from erboard.completion import (
     complete_profile,
     complete_provider,
     complete_skip_agents,
+    complete_thinking_level,
     complete_vertex_location,
     detect_shell,
     generate_completion_script,
@@ -122,6 +123,15 @@ app = typer.Typer(
 
 console = Console()
 _cli_logger = get_logger("erboard.cli")
+
+
+def _complete_thinking_level_cli(
+    ctx: Any = None,
+    incomplete: str = "",
+) -> list[tuple[str, str]]:
+    """Typer-compatible wrapper forwarding to complete_thinking_level."""
+    return complete_thinking_level(ctx=ctx, incomplete=incomplete)
+
 
 REPOSITORY_ARGUMENT = typer.Argument(
     ...,
@@ -1736,6 +1746,12 @@ def review(
         help="LLM model override.",
         autocompletion=complete_model,
     ),
+    thinking_level: str | None = typer.Option(
+        None,
+        "--thinking-level",
+        help="Gemini / Vertex AI reasoning depth (minimal, low, medium, high, xhigh).",
+        autocompletion=_complete_thinking_level_cli,
+    ),
     profile: list[str] = typer.Option(
         [ReviewProfile.AUTO.value],
         "--profile",
@@ -1845,6 +1861,7 @@ def review(
                 vertex_location=vertex_location,
                 zdr=selected_zdr,
                 model=selected_model,
+                thinking_level=thinking_level,
                 profile=profile,
                 progress=True,
                 debug=selected_debug,
@@ -1880,34 +1897,69 @@ def review(
             raise typer.BadParameter(str(exc)) from exc
 
         try:
+            if review_config.thinking_level is not None and review_config.provider in (
+                LLMProviderName.OPENROUTER,
+                LLMProviderName.OLLAMA,
+            ):
+                err_console = Console(stderr=True)
+                err_console.print(
+                    "Warning: --thinking-level applies only to Gemini and Vertex AI providers; "
+                    f"ignoring '--thinking-level {review_config.thinking_level}' for "
+                    f"{review_config.provider.value}.",
+                    highlight=False,
+                    soft_wrap=True,
+                )
             skip_confirmation = _should_skip_privacy_confirmation(
                 no_confirmation=no_confirmation,
                 root_state=root_state,
             )
             config = review_config.build_llm_config()
+            if (
+                config.provider in (LLMProviderName.GEMINI, LLMProviderName.VERTEX_AI)
+                and config.thinking_level is not None
+            ):
+                from erboard.completion import get_model_thinking_info
+
+                thinking_info = get_model_thinking_info(config.model)
+                if thinking_info is not None:
+                    supported_levels = thinking_info.get("supported_levels", [])
+                    if not supported_levels:
+                        raise LLMConfigurationError(
+                            f"Model '{config.model}' does not support --thinking-level "
+                            "(uses thinking_budget on generateContent)."
+                        )
+                    if config.thinking_level not in supported_levels:
+                        supported_str = ", ".join(supported_levels)
+                        raise LLMConfigurationError(
+                            f"Model '{config.model}' does not support --thinking-level "
+                            f"{config.thinking_level}. Supported levels: {supported_str}."
+                        )
             is_hiring_signals = (
                 hiring_signals is True
                 or review_config.include_hiring_signals is True
                 or ReviewProfile.HIRING_SIGNALS in review_config.profiles
             )
 
+            settings_data: dict[str, Any] = {
+                "provider": str(config.provider),
+                "model": config.model,
+                "profile": review_config.profile_str,
+                "fail_on": str(review_config.fail_on.value),
+                "zdr": bool(config.openrouter_zdr),
+                "output_format": str(review_config.output_format.value),
+                "hiring_signals": is_hiring_signals,
+                "fresh": fresh,
+                "fail_fast": fail_fast,
+            }
+            if config.thinking_level is not None:
+                settings_data["thinking_level"] = config.thinking_level
             log_event(
                 _cli_logger,
                 logging.INFO,
                 "settings_resolved",
                 f"Resolved review settings (provider={config.provider}, model={config.model}, "
                 f"profile={review_config.profile_str})",
-                data={
-                    "provider": str(config.provider),
-                    "model": config.model,
-                    "profile": review_config.profile_str,
-                    "fail_on": str(review_config.fail_on.value),
-                    "zdr": bool(config.openrouter_zdr),
-                    "output_format": str(review_config.output_format.value),
-                    "hiring_signals": is_hiring_signals,
-                    "fresh": fresh,
-                    "fail_fast": fail_fast,
-                },
+                data=settings_data,
                 provider=str(config.provider),
                 model=config.model,
             )
@@ -2074,6 +2126,7 @@ def review(
                     progress=progress_reporter,
                     fail_fast=fail_fast,
                     zdr=config.openrouter_zdr,
+                    thinking_level=config.thinking_level,
                 )
 
                 state = runner.run_review(
@@ -2565,6 +2618,7 @@ def _run_hiring_signals_workflow(
                 project_types=detected_types or None,
                 auth_line=auth_line,
                 zdr=bool(config.openrouter_zdr),
+                thinking_level=config.thinking_level,
             )
         )
         progress_reporter.on_event(RepositoryAnalysisCompleted(duration=analysis_duration))

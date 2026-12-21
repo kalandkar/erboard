@@ -3478,3 +3478,220 @@ def test_cli_review_trust_repo_env_and_trust_repo_config_threading(
     assert mock_runner_cls.call_args.kwargs.get("model") == "gemini-2.5-flash"
     trusted_agents = [a.name for a in mock_runner_cls.call_args.kwargs.get("agents")]
     assert trusted_agents == ["repository-analyst", "testing", "documentation"]
+
+
+def test_cli_thinking_level_precedence_and_repo_env_allowlist(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from erboard.llm.settings import REPO_ENV_ALLOWLIST
+
+    assert "ERB_GEMINI_THINKING_LEVEL" in REPO_ENV_ALLOWLIST
+
+    _clear_erb_env(monkeypatch)
+    monkeypatch.setenv("ERB_GEMINI_THINKING_LEVEL", "high")
+    mock_state = _mock_review_state(tmp_path)
+    runner = CliRunner()
+
+    # Env var applies when CLI flag is omitted
+    with (
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        res_env = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--gemini", "--no-serve", "-y"],
+        )
+        assert res_env.exit_code == 0, res_env.output
+        assert mock_factory.call_args[0][0].thinking_level == "high"
+        assert mock_runner_cls.call_args.kwargs.get("thinking_level") == "high"
+
+    # CLI flag overrides ERB_GEMINI_THINKING_LEVEL
+    with (
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        res_cli = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--gemini",
+                "--thinking-level",
+                "LOW",
+                "--no-serve",
+                "-y",
+            ],
+        )
+        assert res_cli.exit_code == 0, res_cli.output
+        assert mock_factory.call_args[0][0].thinking_level == "low"
+        assert mock_runner_cls.call_args.kwargs.get("thinking_level") == "low"
+
+
+def test_cli_thinking_level_invalid_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_erb_env(monkeypatch)
+    runner = CliRunner()
+
+    with (
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
+    ):
+        res = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--gemini",
+                "--thinking-level",
+                "extreme",
+                "--no-serve",
+                "-y",
+            ],
+        )
+        assert res.exit_code == 2
+        stderr_text = getattr(res, "stderr", "") or res.output
+        flat_stderr = " ".join(stderr_text.replace("│", " ").split())
+        assert "Invalid thinking-level: 'extreme'" in flat_stderr
+        assert "minimal, low, medium, high, xhigh" in flat_stderr
+        mock_factory.assert_not_called()
+        mock_runner_cls.assert_not_called()
+
+
+def test_cli_thinking_level_warns_for_non_gemini_providers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_erb_env(monkeypatch)
+    mock_state = _mock_review_state(tmp_path)
+    runner = CliRunner()
+
+    for flag in ("--openrouter", "--ollama"):
+        with (
+            patch("erboard.cli.create_llm_provider") as mock_factory,
+            patch("erboard.cli.AgentRunner") as mock_runner_cls,
+        ):
+            mock_runner_cls.return_value.run_review.return_value = mock_state
+            res = runner.invoke(
+                app,
+                [
+                    "review",
+                    str(tmp_path),
+                    flag,
+                    "--thinking-level",
+                    "medium",
+                    "--no-serve",
+                    "-y",
+                ],
+            )
+            assert res.exit_code == 0, res.output
+            stderr_text = getattr(res, "stderr", "") or ""
+            assert "--thinking-level applies only to Gemini and Vertex AI providers" in stderr_text
+            assert mock_factory.call_args[0][0].thinking_level is None
+            assert mock_runner_cls.call_args.kwargs.get("thinking_level") is None
+
+
+def test_progress_review_started_thinking_level_header() -> None:
+    import io
+
+    from rich.console import Console
+
+    from erboard.progress import CLIProgressReporter, ReviewStarted
+
+    buf_unset = io.StringIO()
+    reporter_unset = CLIProgressReporter(console=Console(file=buf_unset, no_color=True))
+    reporter_unset.on_event(
+        ReviewStarted(
+            repository_name="demo",
+            profile="auto",
+            provider="gemini",
+            model="gemini-3.5-flash-lite",
+            total_agents=3,
+        )
+    )
+    out_unset = buf_unset.getvalue()
+    assert "Model:      gemini-3.5-flash-lite\n" in out_unset
+    assert "thinking:" not in out_unset
+
+    buf_set = io.StringIO()
+    reporter_set = CLIProgressReporter(console=Console(file=buf_set, no_color=True))
+    reporter_set.on_event(
+        ReviewStarted(
+            repository_name="demo",
+            profile="auto",
+            provider="gemini",
+            model="gemini-4-hydrogen",
+            total_agents=3,
+            thinking_level="medium",
+        )
+    )
+    out_set = buf_set.getvalue()
+    assert "Model:      gemini-4-hydrogen (thinking: medium)" in out_set
+
+
+def test_cli_thinking_level_incompatible_model_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_erb_env(monkeypatch)
+    runner = CliRunner()
+
+    # Case 1: Unsupported level for a Gemini 3/4 model (gemini-3.8-flash + minimal)
+    with (
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
+    ):
+        res = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--gemini",
+                "--model",
+                "gemini-3.8-flash",
+                "--thinking-level",
+                "minimal",
+                "--no-serve",
+                "-y",
+            ],
+        )
+        assert res.exit_code == 2
+        stderr_text = getattr(res, "stderr", "") or res.output
+        flat_stderr = " ".join(stderr_text.replace("│", " ").split())
+        assert "gemini-3.8-flash" in flat_stderr
+        assert "does not support --thinking-level minimal" in flat_stderr
+        assert "low, medium, high" in flat_stderr
+        mock_factory.assert_not_called()
+        mock_runner_cls.assert_not_called()
+
+    # Case 2: Legacy model that uses thinking_budget on generateContent
+    with (
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
+    ):
+        res = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--gemini",
+                "--model",
+                "gemini-2.5-flash-lite",
+                "--thinking-level",
+                "low",
+                "--no-serve",
+                "-y",
+            ],
+        )
+        assert res.exit_code == 2
+        stderr_text = getattr(res, "stderr", "") or res.output
+        flat_stderr = " ".join(stderr_text.replace("│", " ").split())
+        assert "gemini-2.5-flash-lite" in flat_stderr
+        assert "does not support --thinking-level" in flat_stderr
+        assert "thinking_budget" in flat_stderr
+        mock_factory.assert_not_called()
+        mock_runner_cls.assert_not_called()

@@ -66,6 +66,7 @@ REVIEW_OPTION_SPECS: list[tuple[str, str]] = [
     ("--format", "Output report format (terminal, json, text)"),
     ("--output", "Write report to file path instead of stdout"),
     ("--model", "Override the default LLM model name"),
+    ("--thinking-level", "Gemini/Vertex AI reasoning depth (minimal, low, medium, high, xhigh)"),
     ("--gemini", "Use Google Gemini provider (default)"),
     ("--vertex-ai", "Use Google Cloud Vertex AI provider"),
     ("--vertex", "Alias for --vertex-ai"),
@@ -165,6 +166,14 @@ PROVIDER_SPECS: list[tuple[str, str]] = [
     ("ollama", "Local Ollama inference"),
 ]
 
+THINKING_LEVEL_SPECS: list[tuple[str, str]] = [
+    ("medium", "Balanced reasoning depth and latency (recommended default)"),
+    ("low", "Faster reasoning for quick multi-agent reviews"),
+    ("high", "Deep reasoning for thorough architecture and security audits"),
+    ("minimal", "Minimal reasoning overhead for maximum speed"),
+    ("xhigh", "Maximum reasoning depth for critical deep audits"),
+]
+
 MODELS_OPTION_SPECS: list[tuple[str, str]] = [
     ("--refresh", "Refresh model catalogs from upstream provider endpoints"),
     ("--gemini", "Filter or refresh Google Gemini models"),
@@ -250,6 +259,100 @@ VERTEX_FALLBACK_MODELS: list[str] = [
 ]
 
 GEMINI_DEPRECATIONS_DOC_URL = "https://aistudio.google.com/docs/deprecations.md"
+GEMINI_THINKING_DOC_URL = "https://aistudio.google.com/docs/thinking.md"
+GEMINI_THINKING_LEVELS_CACHE = "gemini_thinking_levels.json"
+
+_ALLOWED_THINKING_LEVELS: tuple[str, ...] = ("minimal", "low", "medium", "high", "xhigh")
+
+_LEGACY_THINKING_BUDGET_PREFIXES: tuple[str, ...] = (
+    "gemini-2.5-",
+    "gemini-2.0-",
+    "gemini-1.5-",
+    "gemini-1.0-",
+)
+
+_THINKING_NON_TEXT_EXCLUDES: tuple[str, ...] = (
+    "nano-banana",
+    "image",
+    "robotics",
+    "live",
+    "tts",
+    "transcribe",
+    "omni",
+    "genie",
+    "lyria",
+    "embedding",
+    "decision",
+)
+
+GEMINI_MODEL_ALIASES: dict[str, str] = {
+    "gemini-4-helium": "gemini-helium",
+}
+
+_THINKING_MODEL_ALIASES = GEMINI_MODEL_ALIASES
+
+DEFAULT_GEMINI_THINKING_LEVELS: dict[str, dict[str, Any]] = {
+    "gemini-4-carbon": {
+        "enabled_by_default": True,
+        "default_level": "medium",
+        "supported_levels": ["low", "medium", "high"],
+    },
+    "gemini-4-neon": {
+        "enabled_by_default": True,
+        "default_level": "high",
+        "supported_levels": ["low", "medium", "high", "xhigh"],
+    },
+    "gemini-helium": {
+        "enabled_by_default": True,
+        "default_level": "high",
+        "supported_levels": ["minimal", "low", "medium", "high", "xhigh"],
+    },
+    "gemini-4-hydrogen": {
+        "enabled_by_default": True,
+        "default_level": "high",
+        "supported_levels": ["low", "medium", "high", "xhigh"],
+    },
+    "gemini-3.8-flash": {
+        "enabled_by_default": True,
+        "default_level": "medium",
+        "supported_levels": ["low", "medium", "high"],
+    },
+    "gemini-3.6-flash": {
+        "enabled_by_default": True,
+        "default_level": "medium",
+        "supported_levels": ["minimal", "low", "medium", "high"],
+    },
+    "gemini-3.5-flash-lite": {
+        "enabled_by_default": True,
+        "default_level": "minimal",
+        "supported_levels": ["minimal", "low", "medium", "high"],
+    },
+    "gemini-3.1-pro-preview": {
+        "enabled_by_default": True,
+        "default_level": "high",
+        "supported_levels": ["low", "medium", "high"],
+    },
+    "gemini-3.1-flash-lite": {
+        "enabled_by_default": True,
+        "default_level": "minimal",
+        "supported_levels": ["minimal", "low", "medium", "high"],
+    },
+    "gemini-3-flash-preview": {
+        "enabled_by_default": True,
+        "default_level": "high",
+        "supported_levels": ["minimal", "low", "medium", "high"],
+    },
+    "gemini-3-pro-preview": {
+        "enabled_by_default": True,
+        "default_level": "high",
+        "supported_levels": ["low", "high"],
+    },
+    "gemini-2.5-flash-lite": {
+        "enabled_by_default": False,
+        "default_level": None,
+        "supported_levels": [],
+    },
+}
 
 KNOWN_DEPRECATED_GEMINI_MODELS: frozenset[str] = frozenset(
     {
@@ -339,6 +442,9 @@ def is_deprecated_or_non_review_gemini_model(
             return True
 
     if clean in KNOWN_DEPRECATED_GEMINI_MODELS:
+        return True
+
+    if clean in GEMINI_MODEL_ALIASES:
         return True
 
     if clean.startswith(_LEGACY_GEMINI_FAMILY_PREFIXES):
@@ -455,6 +561,251 @@ def _fetch_gemini_deprecated_models(timeout: float = 5.0) -> set[str]:
         )
     except Exception:
         return set()
+
+
+_THINKING_SECTION_RE = re.compile(r"^##\s+Controlling thinking\b.*$", re.IGNORECASE)
+_THINKING_DEFAULT_ON_RE = re.compile(r"\bon\s*\(\s*([a-z]+)\s*\)", re.IGNORECASE)
+
+
+def _normalize_gemini_model_id(model_id: str) -> str:
+    return (
+        model_id.removeprefix("publishers/google/models/").removeprefix("models/").strip().lower()
+    )
+
+
+def _is_non_text_thinking_model(model_id: str) -> bool:
+    if not model_id.startswith("gemini-"):
+        return True
+    if any(sub in model_id for sub in _THINKING_NON_TEXT_EXCLUDES):
+        return True
+    return any(sub in model_id for sub in _NON_TEXT_GEMINI_SUBSTRINGS)
+
+
+def _copy_thinking_info(entry: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "enabled_by_default": bool(entry.get("enabled_by_default", False)),
+        "default_level": (
+            str(entry["default_level"]).lower() if entry.get("default_level") else None
+        ),
+        "supported_levels": [
+            str(lvl).lower()
+            for lvl in entry.get("supported_levels", [])
+            if str(lvl).lower() in _ALLOWED_THINKING_LEVELS
+        ],
+    }
+
+
+def parse_thinking_levels_from_markdown(md_text: str) -> dict[str, dict[str, Any]]:
+    """Parse per-model thinking_level support from Google AI Studio thinking.md."""
+    if not md_text:
+        return {}
+
+    lines = md_text.splitlines()
+    section_start: int | None = None
+    for idx, raw_line in enumerate(lines):
+        if _THINKING_SECTION_RE.match(raw_line.strip()):
+            section_start = idx + 1
+            break
+
+    if section_start is None:
+        return {}
+
+    in_table_body = False
+    is_thinking_table = False
+    parsed: dict[str, dict[str, Any]] = {}
+
+    for idx in range(section_start, len(lines)):
+        stripped = lines[idx].strip()
+        if re.match(r"^#{2,3}\s+", stripped):
+            break
+        if not stripped:
+            if in_table_body and parsed:
+                break
+            continue
+
+        if not stripped.startswith("|"):
+            if in_table_body and parsed:
+                break
+            continue
+
+        if _TABLE_SEPARATOR_RE.match(stripped):
+            if is_thinking_table:
+                in_table_body = True
+            continue
+
+        cells = [c.strip() for c in stripped.strip("|").split("|")]
+        next_line = lines[idx + 1].strip() if idx + 1 < len(lines) else ""
+        if not in_table_body and _TABLE_SEPARATOR_RE.match(next_line):
+            header_lower = " ".join(cells).lower()
+            is_thinking_table = (
+                "model" in header_lower and "default" in header_lower and "level" in header_lower
+            )
+            continue
+
+        if not in_table_body or not is_thinking_table or len(cells) < 3:
+            continue
+
+        model_match = _GEMINI_MODEL_ID_RE.search(cells[0].lower())
+        if model_match is None:
+            continue
+        model_id = _normalize_gemini_model_id(model_match.group(1).rstrip(".,;:"))
+        if _is_non_text_thinking_model(model_id):
+            continue
+
+        default_cell = cells[1].strip("`").strip()
+        default_lower = default_cell.lower()
+        on_match = _THINKING_DEFAULT_ON_RE.search(default_lower)
+        if on_match:
+            enabled_by_default = True
+            lvl = on_match.group(1).lower()
+            default_level: str | None = lvl if lvl in _ALLOWED_THINKING_LEVELS else None
+        elif default_lower.startswith("on"):
+            enabled_by_default = True
+            default_level = None
+        else:
+            enabled_by_default = False
+            default_level = None
+
+        # generateContent rejects thinking_level on Gemini 2.5 and earlier (thinking_budget only).
+        if model_id.startswith(_LEGACY_THINKING_BUDGET_PREFIXES):
+            enabled_by_default = False
+            default_level = None
+            supported_levels: list[str] = []
+        else:
+            supported_levels = []
+            seen_levels: set[str] = set()
+            for raw_lvl in cells[2].split(","):
+                clean_lvl = raw_lvl.strip().strip("`*").strip().lower()
+                if clean_lvl in _ALLOWED_THINKING_LEVELS and clean_lvl not in seen_levels:
+                    seen_levels.add(clean_lvl)
+                    supported_levels.append(clean_lvl)
+            if default_level is not None and default_level not in supported_levels:
+                default_level = None
+
+        parsed[model_id] = {
+            "enabled_by_default": enabled_by_default,
+            "default_level": default_level,
+            "supported_levels": supported_levels,
+        }
+
+    return parsed
+
+
+def _write_thinking_levels_cache(cache_path: Path, data: dict[str, dict[str, Any]]) -> None:
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _read_thinking_levels_cache_file(cache_path: Path) -> dict[str, dict[str, Any]] | None:
+    if not cache_path.is_file():
+        return None
+    try:
+        raw = json.loads(cache_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(raw, dict) or not raw:
+        return None
+    cleaned: dict[str, dict[str, Any]] = {}
+    for key, val in raw.items():
+        if (
+            isinstance(key, str)
+            and isinstance(val, dict)
+            and isinstance(val.get("supported_levels"), list)
+        ):
+            cleaned[_normalize_gemini_model_id(key)] = _copy_thinking_info(val)
+    return cleaned or None
+
+
+def load_gemini_thinking_levels() -> dict[str, dict[str, Any]]:
+    """Load cached per-model Gemini thinking levels, falling back to built-in defaults."""
+    cache_path = get_completions_dir() / GEMINI_THINKING_LEVELS_CACHE
+    cached = _read_thinking_levels_cache_file(cache_path)
+    if cached is not None:
+        return cached
+    return {k: _copy_thinking_info(v) for k, v in DEFAULT_GEMINI_THINKING_LEVELS.items()}
+
+
+def get_model_thinking_info(model_id: str | None) -> dict[str, Any] | None:
+    """Look up thinking_level metadata for a Gemini/Vertex AI model ID.
+
+    Returns None (fail-open) for unknown future models or empty inputs.
+    """
+    if not model_id or not isinstance(model_id, str):
+        return None
+    clean = _normalize_gemini_model_id(model_id)
+    if not clean:
+        return None
+
+    levels = load_gemini_thinking_levels()
+    if clean in levels:
+        return _copy_thinking_info(levels[clean])
+
+    alias_target = _THINKING_MODEL_ALIASES.get(clean)
+    if alias_target and alias_target in levels:
+        return _copy_thinking_info(levels[alias_target])
+
+    if clean.endswith("-customtools"):
+        base = clean.removesuffix("-customtools")
+        if base in levels:
+            return _copy_thinking_info(levels[base])
+        base_alias = _THINKING_MODEL_ALIASES.get(base)
+        if base_alias and base_alias in levels:
+            return _copy_thinking_info(levels[base_alias])
+
+    if clean.startswith(_LEGACY_THINKING_BUDGET_PREFIXES):
+        return {
+            "enabled_by_default": False,
+            "default_level": None,
+            "supported_levels": [],
+        }
+
+    return None
+
+
+def refresh_gemini_thinking_levels_catalog(timeout: float = 10.0) -> tuple[int, str]:
+    """Fetch and cache per-model Gemini thinking levels from aistudio.google.com."""
+    import urllib.request
+
+    cache_path = get_completions_dir() / GEMINI_THINKING_LEVELS_CACHE
+    is_pytest = "PYTEST_CURRENT_TEST" in os.environ
+    is_urlopen_mocked = _is_mocked(urllib.request.urlopen, "urllib.request")
+
+    parsed: dict[str, dict[str, Any]] = {}
+    if not is_pytest or is_urlopen_mocked:
+        try:
+            req = urllib.request.Request(
+                GEMINI_THINKING_DOC_URL,
+                headers={"User-Agent": "erboard-cli"},
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                md_text = resp.read().decode("utf-8", errors="replace")
+            parsed = parse_thinking_levels_from_markdown(md_text)
+        except Exception:
+            parsed = {}
+
+    if parsed:
+        _write_thinking_levels_cache(cache_path, parsed)
+        return (
+            len(parsed),
+            f"Successfully cached thinking levels for {len(parsed)} Gemini models",
+        )
+
+    existing = _read_thinking_levels_cache_file(cache_path)
+    if existing is not None:
+        return (
+            len(existing),
+            f"Preserved existing thinking levels cache ({len(existing)} models)",
+        )
+
+    fallback = {k: _copy_thinking_info(v) for k, v in DEFAULT_GEMINI_THINKING_LEVELS.items()}
+    try:
+        _write_thinking_levels_cache(cache_path, fallback)
+    except OSError:
+        pass
+    return (
+        len(fallback),
+        f"Cached built-in fallback thinking levels for {len(fallback)} Gemini models",
+    )
 
 
 _OPENROUTER_EXCLUDED_NAMESPACES: tuple[str, ...] = (
@@ -775,6 +1126,45 @@ def complete_provider(
         incomplete = ctx
     inc_lower = incomplete.lower()
     return [(val, desc) for val, desc in PROVIDER_SPECS if val.lower().startswith(inc_lower)]
+
+
+def complete_thinking_level(
+    ctx: Any = None,
+    incomplete: str = "",
+    *,
+    model: str | None = None,
+) -> list[tuple[str, str]]:
+    """Complete Gemini / Vertex AI thinking levels, filtered by model support when known."""
+    if isinstance(ctx, str) and not incomplete:
+        incomplete = ctx
+        ctx = None
+
+    if model is None and ctx is not None and hasattr(ctx, "params"):
+        params = ctx.params
+        if isinstance(params, dict):
+            raw_model = params.get("model")
+            if isinstance(raw_model, str) and raw_model.strip():
+                model = raw_model.strip()
+
+    inc_lower = incomplete.lower()
+    info = get_model_thinking_info(model)
+    if info is not None:
+        supported = {str(lvl).lower() for lvl in info.get("supported_levels", [])}
+        if not supported:
+            return []
+        default_lvl = str(info["default_level"]).lower() if info.get("default_level") else None
+        results: list[tuple[str, str]] = []
+        for val, desc in THINKING_LEVEL_SPECS:
+            if val.lower() not in supported:
+                continue
+            if not val.lower().startswith(inc_lower):
+                continue
+            if default_lvl and val.lower() == default_lvl and "[model default]" not in desc.lower():
+                desc = f"{desc} [model default]"
+            results.append((val, desc))
+        return results
+
+    return [(val, desc) for val, desc in THINKING_LEVEL_SPECS if val.lower().startswith(inc_lower)]
 
 
 def complete_vertex_location(
@@ -1622,6 +2012,13 @@ def refresh_model_catalogs(
             except Exception:
                 results["vertex-ai"] = 0
 
+    if all_providers or gemini or vertex_ai:
+        if not is_pytest or is_mocked:
+            try:
+                refresh_gemini_thinking_levels_catalog()
+            except Exception:
+                pass
+
     if all_providers or openrouter:
         if is_pytest and not is_mocked:
             pass
@@ -1850,6 +2247,7 @@ _VALUE_TAKING_OPTIONS: frozenset[str] = frozenset(
         "-o",
         "--model",
         "-m",
+        "--thinking-level",
         "--provider",
         "-p",
         "--api-key",
@@ -1980,6 +2378,19 @@ def resolve_cli_completions(
         return complete_provider(incomplete=incomplete)
     if prev_word == "--vertex-location":
         return complete_vertex_location(incomplete=incomplete)
+    if prev_word == "--thinking-level":
+        selected_model: str | None = None
+        for i in range(1, cword - 1):
+            word = clean_words[i]
+            if word in ("--model", "-m") and i + 1 < len(clean_words):
+                candidate = clean_words[i + 1].strip()
+                if candidate and not candidate.startswith("-"):
+                    selected_model = candidate
+            elif word.startswith("--model="):
+                candidate = word.split("=", 1)[1].strip()
+                if candidate:
+                    selected_model = candidate
+        return complete_thinking_level(incomplete=incomplete, model=selected_model)
     if prev_word == "--level":
         return complete_log_level(incomplete=incomplete)
     if prev_word == "--agent":
@@ -2171,7 +2582,8 @@ compdef _erboard erboard 2>/dev/null || true
 _erboard_magic_space() {
   zle self-insert
   local flag_pat="^[[:space:]]*erboard[[:space:]]+(--profile|--skip|--fail-on|"
-  flag_pat+="--format|--output-format|--provider|--model|--vertex-location|--level|--agent|"
+  flag_pat+="--format|--output-format|--provider|--model|--thinking-level|--vertex-location|"
+  flag_pat+="--level|--agent|"
   flag_pat+="dashboard|reports|logs|setup|configure|doctor|models|completion)[[:space:]]+$"
   if [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+$ ]] || \
      [[ "$LBUFFER" =~ $flag_pat ]] || \
@@ -2437,7 +2849,7 @@ function Test-ERBoardSpaceTrigger {
     if ($Line -match ($prefix + '\s+(?:' + $targetCmds + ')\s+(?!-)\S+\s$')) { return $true }
     $flags = (
         '--profile|--skip|--fail-on|--format|--output-format|--provider|-p|' +
-        '--model|-m|--vertex-location|--level|--agent|--gemini|--vertex-ai|' +
+        '--model|-m|--thinking-level|--vertex-location|--level|--agent|--gemini|--vertex-ai|' +
         '--vertex|--openrouter|--ollama|--zdr'
     )
     if ($Line -match ('(?:^|\s)(?:' + $flags + ')\s$')) { return $true }

@@ -25,6 +25,7 @@ def create_llm_provider(
             timeout=config.timeout,
             max_retries=config.max_retries,
             debug=config.debug,
+            thinking_level=config.thinking_level,
         )
 
     if config.provider in (
@@ -52,6 +53,7 @@ def create_llm_provider(
                 timeout=config.timeout,
                 max_retries=config.max_retries,
                 debug=config.debug,
+                thinking_level=config.thinking_level,
                 vertexai=True,
                 project=auth_state.project,
                 location=auth_state.location,
@@ -63,6 +65,7 @@ def create_llm_provider(
             timeout=config.timeout,
             max_retries=config.max_retries,
             debug=config.debug,
+            thinking_level=config.thinking_level,
             vertexai=True,
             project=None,
             location=None,

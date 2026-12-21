@@ -24,6 +24,7 @@ class ReviewStarted:
     mode: str | None = None
     auth_line: str | None = None
     zdr: bool = False
+    thinking_level: str | None = None
 
 
 @dataclass(frozen=True)
@@ -276,7 +277,12 @@ class CLIProgressReporter:
             else:
                 provider_display = event.provider.capitalize()
             self.console.print(f"Provider:   [cyan]{provider_display}[/cyan]")
-            self.console.print(f"Model:      [cyan]{event.model}[/cyan]")
+            if event.thinking_level:
+                self.console.print(
+                    f"Model:      [cyan]{event.model}[/cyan] (thinking: {event.thinking_level})"
+                )
+            else:
+                self.console.print(f"Model:      [cyan]{event.model}[/cyan]")
             if event.auth_line:
                 self.console.print(event.auth_line)
             self.console.print()

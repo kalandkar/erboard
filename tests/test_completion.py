@@ -15,9 +15,11 @@ from erboard.cli import app
 from erboard.completion import (
     ANALYZE_OPTION_SPECS,
     DASHBOARD_OPTION_SPECS,
+    DEFAULT_GEMINI_THINKING_LEVELS,
     DOCTOR_OPTION_SPECS,
     EVIDENCE_OPTION_SPECS,
     FAIL_ON_SPECS,
+    GEMINI_THINKING_LEVELS_CACHE,
     LOG_LEVEL_SPECS,
     LOGS_OPTION_SPECS,
     MODEL_SPECS_ALL,
@@ -39,6 +41,7 @@ from erboard.completion import (
     SPECIALIST_AGENT_SPECS,
     SUBCOMMAND_SPECS,
     SUPPORTED_SHELLS,
+    THINKING_LEVEL_SPECS,
     VERTEX_FALLBACK_MODELS,
     _parse_deprecated_gemini_models_from_markdown,
     complete_dashboard_target,
@@ -51,24 +54,29 @@ from erboard.completion import (
     complete_profile,
     complete_provider,
     complete_skip_agents,
+    complete_thinking_level,
     complete_vertex_location,
     detect_shell,
     generate_bash_completion,
     generate_fish_completion,
     generate_powershell_completion,
     generate_zsh_completion,
+    get_model_thinking_info,
     install_completion,
     is_deprecated_or_non_review_gemini_model,
     is_excluded_ollama_model,
     is_excluded_openrouter_model,
     load_gemini_models,
+    load_gemini_thinking_levels,
     load_ollama_local_models,
     load_ollama_models_grouped,
     load_openrouter_models,
     load_openrouter_zdr_models,
     load_vertex_models,
     normalize_shell_name,
+    parse_thinking_levels_from_markdown,
     refresh_gemini_catalog,
+    refresh_gemini_thinking_levels_catalog,
     refresh_ollama_cloud_catalog,
     refresh_ollama_local_catalog,
     refresh_openrouter_catalog,
@@ -1876,3 +1884,312 @@ def test_cli_completion_commands_powershell(
     assert res_uninstall.exit_code == 0
     assert not (tmp_path / ".erboard" / "completions").exists()
     assert "# ERBOARD CLI Autocomplete" not in explicit_profile.read_text(encoding="utf-8")
+
+
+def test_complete_thinking_level_order_and_cli_integration() -> None:
+    """Verifies THINKING_LEVEL_SPECS ordering, pure ASCII descriptions, and shell triggers."""
+    expected_order = ["medium", "low", "high", "minimal", "xhigh"]
+
+    assert [name for name, _ in THINKING_LEVEL_SPECS] == expected_order
+    all_levels = complete_thinking_level(None, "")
+    assert [name for name, _ in all_levels] == expected_order
+    for _val, desc in all_levels:
+        assert desc.isascii()
+        assert len(desc) > 0
+
+    assert [name for name, _ in complete_thinking_level(None, "m")] == ["medium", "minimal"]
+    assert [name for name, _ in complete_thinking_level(None, "x")] == ["xhigh"]
+
+    # Option appears in review option specs and CLI completions
+    review_opts = [opt for opt, _ in REVIEW_OPTION_SPECS]
+    assert "--thinking-level" in review_opts
+    opt_desc = dict(REVIEW_OPTION_SPECS)["--thinking-level"]
+    assert opt_desc.isascii()
+
+    # Value completions via resolve_cli_completions
+    resolved = resolve_cli_completions(["erboard", "review", ".", "--thinking-level"], 4, "")
+    assert [name for name, _ in resolved] == expected_order
+
+    # --thinking-level consumes its argument so positional target detection stays accurate
+    after_flag = resolve_cli_completions(
+        ["erboard", "review", "--thinking-level", "low", ""], 4, ""
+    )
+    after_vals = [name for name, _ in after_flag]
+    assert "." in after_vals
+
+    # Zsh and PowerShell space triggers include --thinking-level
+    zsh = generate_zsh_completion()
+    assert "--thinking-level" in zsh
+    ps = generate_powershell_completion()
+    assert "--thinking-level" in ps
+
+
+def test_parse_thinking_levels_from_markdown() -> None:
+    """Verifies thinking.md parsing, non-text exclusions, and legacy 2.5 budget override."""
+    sample_md = """
+# Thinking
+
+Intro text.
+
+## Controlling thinking {#thinking-levels}
+
+| Model | Default Thinking | Levels Supported |
+| :--- | :--- | :--- |
+| `gemini-4-hydrogen` | On (high) | low, medium, high, xhigh |
+| `gemini-3.8-flash` | On (medium) | low, medium, high |
+| `gemini-helium` | On (high) | minimal, low, medium, high, xhigh |
+| `gemini-2.5-flash-lite` | Off | low, medium, high |
+| `gemini-nano-banana-3` | On (medium) | minimal, low, medium, high |
+| `gemini-3.1-flash-lite-image` | On (minimal) | minimal, low, medium, high |
+| `gemini-robotics-er-2-preview` | On (low) | low, medium, high |
+
+### Next section
+
+| Model | Default Thinking | Levels Supported |
+| :--- | :--- | :--- |
+| `gemini-9-ignored` | On (high) | high |
+"""
+    parsed = parse_thinking_levels_from_markdown(sample_md)
+
+    assert parsed["gemini-4-hydrogen"] == {
+        "enabled_by_default": True,
+        "default_level": "high",
+        "supported_levels": ["low", "medium", "high", "xhigh"],
+    }
+    assert parsed["gemini-3.8-flash"] == {
+        "enabled_by_default": True,
+        "default_level": "medium",
+        "supported_levels": ["low", "medium", "high"],
+    }
+    assert parsed["gemini-helium"] == {
+        "enabled_by_default": True,
+        "default_level": "high",
+        "supported_levels": ["minimal", "low", "medium", "high", "xhigh"],
+    }
+    # generateContent rejects thinking_level on Gemini 2.5 models
+    assert parsed["gemini-2.5-flash-lite"] == {
+        "enabled_by_default": False,
+        "default_level": None,
+        "supported_levels": [],
+    }
+    # Non-text models excluded
+    assert "gemini-nano-banana-3" not in parsed
+    assert "gemini-3.1-flash-lite-image" not in parsed
+    assert "gemini-robotics-er-2-preview" not in parsed
+    # Subsequent heading stops parsing
+    assert "gemini-9-ignored" not in parsed
+
+    # Malformed / missing section returns empty dict safely
+    assert parse_thinking_levels_from_markdown("# No section here\n") == {}
+
+
+def test_refresh_gemini_thinking_levels_catalog_and_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies live fetch writes cache and network errors preserve cache or fall back."""
+    import urllib.error
+    from unittest.mock import patch
+
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    cache_path = tmp_path / ".erboard" / "completions" / GEMINI_THINKING_LEVELS_CACHE
+
+    sample_md = """
+## Controlling thinking {#thinking-levels}
+
+| Model | Default Thinking | Levels Supported |
+| :--- | :--- | :--- |
+| `gemini-3.8-flash` | On (medium) | low, medium, high |
+| `gemini-4-hydrogen` | On (high) | low, medium, high, xhigh |
+"""
+
+    class _FakeResp:
+        def __init__(self, body: bytes) -> None:
+            self._body = body
+
+        def read(self) -> bytes:
+            return self._body
+
+        def __enter__(self) -> _FakeResp:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    # 1. Network error with no existing cache writes built-in fallback
+    with patch(
+        "urllib.request.urlopen",
+        side_effect=urllib.error.URLError("offline"),
+    ):
+        cnt, msg = refresh_gemini_thinking_levels_catalog()
+    assert cnt == len(DEFAULT_GEMINI_THINKING_LEVELS)
+    assert "fallback" in msg.lower()
+    assert cache_path.is_file()
+    assert json.loads(cache_path.read_text(encoding="utf-8")) == DEFAULT_GEMINI_THINKING_LEVELS
+
+    # 2. Successful mocked fetch updates cache file
+    with patch(
+        "urllib.request.urlopen",
+        return_value=_FakeResp(sample_md.encode("utf-8")),
+    ):
+        cnt, _ = refresh_gemini_thinking_levels_catalog()
+    assert cnt == 2
+    saved = json.loads(cache_path.read_text(encoding="utf-8"))
+    assert set(saved.keys()) == {"gemini-3.8-flash", "gemini-4-hydrogen"}
+
+    # 3. Subsequent network error preserves existing valid cache
+    with patch(
+        "urllib.request.urlopen",
+        side_effect=urllib.error.URLError("timeout"),
+    ):
+        cnt, msg = refresh_gemini_thinking_levels_catalog()
+    assert cnt == 2
+    assert "preserved" in msg.lower()
+    assert set(load_gemini_thinking_levels().keys()) == {"gemini-3.8-flash", "gemini-4-hydrogen"}
+
+
+def test_resolve_cli_completions_model_aware_thinking_level(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies model-aware filtering, default tagging, variants, and fail-open behavior."""
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+
+    # gemini-3.8-flash: medium (default), low, high
+    res_38 = resolve_cli_completions(
+        ["erboard", "review", ".", "--model", "gemini-3.8-flash", "--thinking-level"],
+        6,
+        "",
+    )
+    assert [name for name, _ in res_38] == ["medium", "low", "high"]
+    res_38_map = dict(res_38)
+    assert "[model default]" in res_38_map["medium"]
+    assert "[model default]" not in res_38_map["low"]
+    assert all(desc.isascii() for _, desc in res_38)
+
+    # gemini-4-hydrogen: medium, low, high (default), xhigh (omits minimal)
+    res_h = resolve_cli_completions(
+        ["erboard", "review", ".", "--model", "gemini-4-hydrogen", "--thinking-level"],
+        6,
+        "",
+    )
+    assert [name for name, _ in res_h] == ["medium", "low", "high", "xhigh"]
+    assert "[model default]" in dict(res_h)["high"]
+
+    # gemini-helium and alias gemini-4-helium: all 5 levels
+    res_he = resolve_cli_completions(
+        ["erboard", "review", ".", "--model", "gemini-helium", "--thinking-level"],
+        6,
+        "",
+    )
+    assert [name for name, _ in res_he] == ["medium", "low", "high", "minimal", "xhigh"]
+    assert get_model_thinking_info("gemini-4-helium") == get_model_thinking_info("gemini-helium")
+
+    # gemini-2.5-flash-lite: unsupported on generateContent -> []
+    res_25 = resolve_cli_completions(
+        ["erboard", "review", ".", "--model", "gemini-2.5-flash-lite", "--thinking-level"],
+        6,
+        "",
+    )
+    assert res_25 == []
+
+    # gemini-3.1-pro-preview-customtools inherits gemini-3.1-pro-preview
+    res_ct = resolve_cli_completions(
+        [
+            "erboard",
+            "review",
+            ".",
+            "--model",
+            "gemini-3.1-pro-preview-customtools",
+            "--thinking-level",
+        ],
+        6,
+        "",
+    )
+    assert [name for name, _ in res_ct] == ["medium", "low", "high"]
+    assert "[model default]" in dict(res_ct)["high"]
+
+    # Unknown future model fails open (None) and returns all 5 levels
+    assert get_model_thinking_info("gemini-99-future-preview") is None
+    res_future = resolve_cli_completions(
+        ["erboard", "review", ".", "--model", "gemini-99-future-preview", "--thinking-level"],
+        6,
+        "",
+    )
+    assert [name for name, _ in res_future] == ["medium", "low", "high", "minimal", "xhigh"]
+
+    # No --model flag returns all 5 levels
+    res_no_model = resolve_cli_completions(
+        ["erboard", "review", ".", "--thinking-level"],
+        4,
+        "",
+    )
+    assert [name for name, _ in res_no_model] == ["medium", "low", "high", "minimal", "xhigh"]
+
+
+def test_gemini_model_aliases_excluded_from_catalog_and_cache(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies duplicate alias gemini-4-helium is excluded while gemini-helium stays."""
+    from unittest.mock import patch
+
+    monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    monkeypatch.setenv("ERB_GEMINI_API_KEY", "test-key")
+
+    # Direct filter checks
+    assert is_deprecated_or_non_review_gemini_model("gemini-4-helium") is True
+    assert is_deprecated_or_non_review_gemini_model("models/gemini-4-helium") is True
+    assert is_deprecated_or_non_review_gemini_model("gemini-helium") is False
+
+    # Stale cache on disk containing both canonical and alias IDs
+    completions_dir = tmp_path / ".erboard" / "completions"
+    completions_dir.mkdir(parents=True, exist_ok=True)
+    cache_path = completions_dir / "gemini_models.json"
+    cache_path.write_text(
+        json.dumps({"models": ["gemini-helium", "gemini-4-helium"]}),
+        encoding="utf-8",
+    )
+    loaded_names = [name for name, _ in load_gemini_models()]
+    assert "gemini-helium" in loaded_names
+    assert "gemini-4-helium" not in loaded_names
+
+    # Live /v1beta/models refresh containing both canonical and alias IDs
+    class _FakeResp:
+        def __init__(self, payload: dict[str, Any]) -> None:
+            self._body = json.dumps(payload).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._body
+
+        def __enter__(self) -> _FakeResp:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    fake_payload = {
+        "models": [
+            {"name": "models/gemini-helium", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-4-helium", "supportedGenerationMethods": ["generateContent"]},
+        ]
+    }
+    with patch("urllib.request.urlopen", return_value=_FakeResp(fake_payload)):
+        count, _ = refresh_gemini_catalog()
+
+    assert count == 1
+    refreshed = json.loads(cache_path.read_text(encoding="utf-8"))["models"]
+    assert refreshed == ["gemini-helium"]
+
+    # Manual --model gemini-4-helium still resolves Helium's thinking levels
+    alias_info = get_model_thinking_info("gemini-4-helium")
+    canonical_info = get_model_thinking_info("gemini-helium")
+    assert alias_info == canonical_info
+    assert alias_info is not None
+    assert [name for name, _ in complete_thinking_level(model="gemini-4-helium")] == [
+        "medium",
+        "low",
+        "high",
+        "minimal",
+        "xhigh",
+    ]

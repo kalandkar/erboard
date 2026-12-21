@@ -193,6 +193,7 @@ class AgentRunner:
         progress: ProgressReporter | None = None,
         fail_fast: bool = True,
         zdr: bool = False,
+        thinking_level: str | None = None,
     ) -> None:
         if registry is not None:
             if isinstance(registry, AgentRegistry):
@@ -217,6 +218,7 @@ class AgentRunner:
         self.last_state: ReviewState | None = None
         self.fail_fast = fail_fast
         self.zdr = bool(zdr)
+        self.thinking_level = thinking_level
 
     def _create_review_state(
         self,
@@ -297,6 +299,11 @@ class AgentRunner:
                 or (getattr(self.llm, "zdr", None) is True)
                 or (getattr(self.llm, "_zdr", None) is True)
             )
+            raw_thinking_level = self.thinking_level
+            if raw_thinking_level is None:
+                llm_thinking = getattr(self.llm, "thinking_level", None)
+                if isinstance(llm_thinking, str) and llm_thinking.strip():
+                    raw_thinking_level = llm_thinking.strip()
             auth_line = format_auth_line(
                 self.provider,
                 vertex_project=getattr(self.llm, "project", None),
@@ -315,6 +322,7 @@ class AgentRunner:
                     project_types=project_types,
                     auth_line=auth_line,
                     zdr=is_zdr,
+                    thinking_level=raw_thinking_level,
                 )
             )
             self.progress.on_event(RepositoryAnalysisStarted())

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from dotenv import dotenv_values
 
-from erboard.llm.config import LLMProviderName
+from erboard.llm.config import LLMProviderName, normalize_thinking_level
 from erboard.llm.defaults import (
     DEFAULT_BASE_URLS,
     DEFAULT_MAX_RETRIES,
@@ -37,6 +37,7 @@ REPO_ENV_ALLOWLIST: frozenset[str] = frozenset(
         "ERB_LLM_PROVIDER",
         "ERB_LLM_MODEL",
         "ERB_GEMINI_MODEL",
+        "ERB_GEMINI_THINKING_LEVEL",
         "ERB_OPENROUTER_MODEL",
         "ERB_OPENROUTER_ZDR",
         "ERB_OLLAMA_MODEL",
@@ -518,6 +519,17 @@ def get_openrouter_zdr() -> bool:
     raise LLMConfigurationError(
         f"Invalid ERB_OPENROUTER_ZDR: '{raw}'. Must be a boolean (1/0, true/false, yes/no)."
     )
+
+
+def get_gemini_thinking_level() -> str | None:
+    """Resolve Gemini / Vertex AI thinking level (ERB_GEMINI_THINKING_LEVEL) from environment."""
+    raw = os.getenv("ERB_GEMINI_THINKING_LEVEL")
+    if raw is None:
+        return None
+    try:
+        return normalize_thinking_level(raw, label="ERB_GEMINI_THINKING_LEVEL")
+    except ValueError as exc:
+        raise LLMConfigurationError(str(exc)) from exc
 
 
 def get_provider_timeout(
