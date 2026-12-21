@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from erboard.llm.config import LLMConfig, LLMProviderName
+from erboard.llm.config import LLMConfig, LLMProviderName, normalize_thinking_level
 from erboard.llm.configuration import build_llm_config
 from erboard.llm.errors import LLMConfigurationError
 from erboard.policy.models import FailureThreshold
@@ -52,6 +52,7 @@ class ReviewConfig(BaseModel):
     vertex_project: str | None = None
     vertex_location: str | None = None
     zdr: bool = False
+    thinking_level: str | None = None
     profiles: list[ReviewProfile] = Field(default_factory=lambda: [ReviewProfile.AUTO])
     skip: list[str] = Field(default_factory=list)
     agent_config: Path | None = None
@@ -171,6 +172,14 @@ class ReviewConfig(BaseModel):
                 raise ValueError(f"Unknown fail-on threshold '{v}'.") from None
         return v
 
+    @field_validator("thinking_level", mode="before")
+    @classmethod
+    def _validate_thinking_level(cls, v: Any) -> str | None:
+        try:
+            return normalize_thinking_level(v, label="thinking-level")
+        except ValueError as exc:
+            raise LLMConfigurationError(str(exc)) from exc
+
     @model_validator(mode="after")
     def _validate_zdr_constraints(self) -> ReviewConfig:
         if self.zdr:
@@ -196,6 +205,7 @@ class ReviewConfig(BaseModel):
             vertex_project=self.vertex_project,
             vertex_location=self.vertex_location,
             openrouter_zdr=self.zdr,
+            thinking_level=self.thinking_level,
             debug=self.debug,
         )
 
@@ -216,6 +226,7 @@ def resolve_review_config(
     vertex_location: str | None = None,
     zdr: bool = False,
     model: str | None = None,
+    thinking_level: str | None = None,
     profile: list[ReviewProfile] | ReviewProfile | Sequence[str] | str | None = None,
     progress: bool = True,
     debug: bool = False,
@@ -284,6 +295,15 @@ def resolve_review_config(
     if zdr and provider_enum is not None and provider_enum != LLMProviderName.OPENROUTER:
         raise LLMConfigurationError(_NON_OPENROUTER_ZDR_ERROR)
 
+    resolved_thinking_level: str | None = None
+    if thinking_level is not None:
+        try:
+            resolved_thinking_level = normalize_thinking_level(
+                thinking_level, label="thinking-level"
+            )
+        except ValueError as exc:
+            raise LLMConfigurationError(str(exc)) from exc
+
     resolved_zdr = False
     if provider_enum == LLMProviderName.OPENROUTER:
         resolved_zdr = bool(zdr or get_openrouter_zdr())
@@ -298,6 +318,7 @@ def resolve_review_config(
         repository=repo_path,
         provider=selected_provider,
         model=model,
+        thinking_level=resolved_thinking_level,
         vertex_project=vertex_project,
         vertex_location=vertex_location,
         zdr=resolved_zdr,

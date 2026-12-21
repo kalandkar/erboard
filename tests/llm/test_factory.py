@@ -171,3 +171,37 @@ def test_factory_vertex_ai_missing_credentials_raises(
         match="Vertex AI requires either a GCP project ID",
     ):
         create_llm_provider(config)
+
+
+def test_factory_forwards_thinking_level_to_gemini_and_vertex(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import patch
+
+    monkeypatch.delenv("ERB_VERTEX_PROJECT", raising=False)
+    monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
+
+    gemini_cfg = LLMConfig(
+        provider=LLMProviderName.GEMINI,
+        model="gemini-4-hydrogen",
+        api_key="test-key",
+        thinking_level="high",
+    )
+    vertex_adc_cfg = LLMConfig(
+        provider=LLMProviderName.VERTEX_AI,
+        model="gemini-4-neon",
+        vertex_project="my-vertex-proj",
+        vertex_location="global",
+        thinking_level="medium",
+    )
+    vertex_express_cfg = LLMConfig(
+        provider=LLMProviderName.VERTEX_AI,
+        model="gemini-3.8-flash",
+        api_key="AQ.express-key",
+        thinking_level="low",
+    )
+
+    with patch("google.genai.Client"):
+        assert create_llm_provider(gemini_cfg).thinking_level == "high"
+        assert create_llm_provider(vertex_adc_cfg).thinking_level == "medium"
+        assert create_llm_provider(vertex_express_cfg).thinking_level == "low"

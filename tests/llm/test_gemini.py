@@ -390,3 +390,190 @@ def test_gemini_error_hint_on_service_blocked() -> None:
     err_msg = str(exc_info.value)
     assert "--vertex-ai" in err_msg
     assert "--gemini" in err_msg
+
+
+def test_gemini_thinking_level_attaches_thinking_config() -> None:
+    from unittest.mock import patch
+
+    from google.genai import types
+
+    client = Mock()
+    client.models.generate_content.side_effect = [
+        SimpleNamespace(text='{"summary": "done", "findings": []}'),
+        SimpleNamespace(text="Analysis complete."),
+    ]
+    emitted: list[str] = []
+
+    with patch("google.genai.Client", return_value=client):
+        provider = GeminiProvider(
+            api_key="test-key",
+            model="gemini-4-hydrogen",
+            thinking_level="MEDIUM",
+            debug=True,
+            debug_sink=emitted.append,
+        )
+
+    assert provider.thinking_level == "medium"
+
+    # Structured-output path
+    request = LLMRequest(
+        messages=[LLMMessage(role=LLMMessageRole.USER, content="Review repo.")],
+    )
+    provider.generate_structured(request, AgentResult)
+    structured_cfg = client.models.generate_content.call_args_list[0].kwargs["config"]
+    assert structured_cfg.thinking_config == types.ThinkingConfig(thinking_level="medium")
+
+    # Plain-text path
+    provider.generate(user_prompt="Review repo.")
+    text_cfg = client.models.generate_content.call_args_list[1].kwargs["config"]
+    assert text_cfg.thinking_config == types.ThinkingConfig(thinking_level="medium")
+
+    # Debug output includes thinking_level
+    assert any("thinking_level: medium" in line for line in emitted)
+
+
+def test_gemini_thinking_level_request_path_and_none_omits_thinking_config() -> None:
+    from unittest.mock import patch
+
+    from google.genai import types
+
+    client = Mock()
+    client.models.generate_content.return_value = SimpleNamespace(
+        text="Analysis complete.",
+    )
+    request = LLMRequest(
+        messages=[LLMMessage(role=LLMMessageRole.USER, content="Review repo.")],
+    )
+
+    with patch("google.genai.Client", return_value=client):
+        provider_none = GeminiProvider(
+            api_key="test-key",
+            model="gemini-3.5-flash-lite",
+            thinking_level=None,
+        )
+        provider_set = GeminiProvider(
+            api_key="test-key",
+            model="gemini-4-neon",
+            thinking_level="low",
+        )
+
+    assert provider_none.thinking_level is None
+    none_cfg = provider_none._build_config(request, response_schema=None, system_instruction=None)
+    assert none_cfg.thinking_config is None
+
+    provider_none.generate(user_prompt="Review repo.")
+    plain_none_cfg = client.models.generate_content.call_args.kwargs["config"]
+    assert plain_none_cfg.thinking_config is None
+
+    client.models.generate_content.return_value = SimpleNamespace(
+        text='{"summary": "done", "findings": []}',
+    )
+    provider_none.generate_structured(request, AgentResult)
+    struct_none_cfg = client.models.generate_content.call_args.kwargs["config"]
+    assert struct_none_cfg.thinking_config is None
+
+    set_cfg = provider_set._build_config(request, response_schema=None, system_instruction=None)
+    assert set_cfg.thinking_config == types.ThinkingConfig(thinking_level="low")
+
+
+def test_gemini_thinking_level_invalid_raises() -> None:
+    from erboard.llm.config import ALLOWED_THINKING_LEVELS, LLMConfig, LLMProviderName
+
+    assert ALLOWED_THINKING_LEVELS == ("minimal", "low", "medium", "high", "xhigh")
+
+    with pytest.raises(LLMConfigurationError, match="thinking_level"):
+        GeminiProvider(
+            api_key="test-key",
+            model="gemini-4-hydrogen",
+            thinking_level="ultra",
+        )
+
+    with pytest.raises(ValueError, match="thinking_level"):
+        LLMConfig(
+            provider=LLMProviderName.GEMINI,
+            model="gemini-4-hydrogen",
+            api_key="test-key",
+            thinking_level="invalid",
+        )
+
+    # Empty string normalizes to None; uppercase normalizes to lowercase.
+    cfg_empty = LLMConfig(
+        provider=LLMProviderName.GEMINI,
+        model="gemini-4-hydrogen",
+        api_key="test-key",
+        thinking_level="   ",
+    )
+    assert cfg_empty.thinking_level is None
+
+    cfg_upper = LLMConfig(
+        provider=LLMProviderName.GEMINI,
+        model="gemini-4-hydrogen",
+        api_key="test-key",
+        thinking_level="XHIGH",
+    )
+    assert cfg_upper.thinking_level == "xhigh"
+
+
+def test_gemini_client_error_400_and_404_fail_fast_without_retry() -> None:
+    from google.genai import errors as genai_errors
+
+    from erboard.llm.errors import LLMProviderError
+
+    err_400 = genai_errors.ClientError(
+        400,
+        {
+            "error": {
+                "code": 400,
+                "message": "Thinking level unsupported",
+                "status": "INVALID_ARGUMENT",
+            }
+        },
+    )
+    err_404 = genai_errors.ClientError(
+        404,
+        {"error": {"code": 404, "message": "Model not found", "status": "NOT_FOUND"}},
+    )
+
+    for err in (err_400, err_404):
+        client = Mock()
+        client.models.generate_content.side_effect = err
+        provider = _create_provider(client)
+        provider.max_retries = 3
+
+        with pytest.raises(LLMProviderError):
+            provider.generate(user_prompt="Review repository.")
+        assert client.models.generate_content.call_count == 1
+
+        client.models.generate_content.reset_mock()
+        with pytest.raises(LLMProviderError):
+            provider.generate_structured(
+                user_prompt="Review repository.",
+                response_model=AgentResult,
+            )
+        assert client.models.generate_content.call_count == 1
+
+
+def test_gemini_thinking_level_xhigh_suppresses_sdk_user_warning() -> None:
+    import warnings
+    from unittest.mock import patch
+
+    client = Mock()
+    client.models.generate_content.return_value = SimpleNamespace(text="Done.")
+
+    with patch("google.genai.Client", return_value=client):
+        provider = GeminiProvider(
+            api_key="test-key",
+            model="gemini-4-hydrogen",
+            thinking_level="xhigh",
+        )
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        provider.generate(user_prompt="Review repository.")
+
+    thinking_warnings = [
+        w
+        for w in caught
+        if issubclass(w.category, UserWarning) and "is not a valid ThinkingLevel" in str(w.message)
+    ]
+    assert thinking_warnings == []

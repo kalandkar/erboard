@@ -2796,8 +2796,7 @@ def test_cli_review_privacy_prompt_displays_provider_details_and_proceeds_on_yes
                 "Vertex AI (Gemini Enterprise)",
                 "Google Cloud Vertex AI / Gemini Enterprise Agent Platform",
                 "aiplatform.googleapis.com",
-                "acme-proj",
-                "us-central1",
+                "your configured GCP Project (ADC/IAM) in region 'us-central1'",
                 "does NOT use customer prompts",
                 (
                     "https://docs.cloud.google.com/"
@@ -3478,3 +3477,436 @@ def test_cli_review_trust_repo_env_and_trust_repo_config_threading(
     assert mock_runner_cls.call_args.kwargs.get("model") == "gemini-2.5-flash"
     trusted_agents = [a.name for a in mock_runner_cls.call_args.kwargs.get("agents")]
     assert trusted_agents == ["repository-analyst", "testing", "documentation"]
+
+
+def test_cli_thinking_level_precedence_and_repo_env_allowlist(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from erboard.llm.settings import REPO_ENV_ALLOWLIST
+
+    assert "ERB_GEMINI_THINKING_LEVEL" in REPO_ENV_ALLOWLIST
+
+    _clear_erb_env(monkeypatch)
+    monkeypatch.setenv("ERB_GEMINI_THINKING_LEVEL", "high")
+    mock_state = _mock_review_state(tmp_path)
+    runner = CliRunner()
+
+    # Env var applies when CLI flag is omitted
+    with (
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        res_env = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--gemini", "--no-serve", "-y"],
+        )
+        assert res_env.exit_code == 0, res_env.output
+        assert mock_factory.call_args[0][0].thinking_level == "high"
+        assert mock_runner_cls.call_args.kwargs.get("thinking_level") == "high"
+
+    # CLI flag overrides ERB_GEMINI_THINKING_LEVEL
+    with (
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
+    ):
+        mock_runner_cls.return_value.run_review.return_value = mock_state
+        res_cli = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--gemini",
+                "--thinking-level",
+                "LOW",
+                "--no-serve",
+                "-y",
+            ],
+        )
+        assert res_cli.exit_code == 0, res_cli.output
+        assert mock_factory.call_args[0][0].thinking_level == "low"
+        assert mock_runner_cls.call_args.kwargs.get("thinking_level") == "low"
+
+
+def test_cli_thinking_level_invalid_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_erb_env(monkeypatch)
+    runner = CliRunner()
+
+    with (
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
+    ):
+        res = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--gemini",
+                "--thinking-level",
+                "extreme",
+                "--no-serve",
+                "-y",
+            ],
+        )
+        assert res.exit_code == 2
+        stderr_text = getattr(res, "stderr", "") or res.output
+        flat_stderr = " ".join(stderr_text.replace("│", " ").split())
+        assert "Invalid thinking-level: 'extreme'" in flat_stderr
+        assert "minimal, low, medium, high, xhigh" in flat_stderr
+        mock_factory.assert_not_called()
+        mock_runner_cls.assert_not_called()
+
+
+def test_cli_thinking_level_warns_for_non_gemini_providers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_erb_env(monkeypatch)
+    mock_state = _mock_review_state(tmp_path)
+    runner = CliRunner()
+
+    for flag in ("--openrouter", "--ollama"):
+        with (
+            patch("erboard.cli.create_llm_provider") as mock_factory,
+            patch("erboard.cli.AgentRunner") as mock_runner_cls,
+        ):
+            mock_runner_cls.return_value.run_review.return_value = mock_state
+            res = runner.invoke(
+                app,
+                [
+                    "review",
+                    str(tmp_path),
+                    flag,
+                    "--thinking-level",
+                    "medium",
+                    "--no-serve",
+                    "-y",
+                ],
+            )
+            assert res.exit_code == 0, res.output
+            stderr_text = getattr(res, "stderr", "") or ""
+            assert "--thinking-level applies only to Gemini and Vertex AI providers" in stderr_text
+            assert mock_factory.call_args[0][0].thinking_level is None
+            assert mock_runner_cls.call_args.kwargs.get("thinking_level") is None
+
+
+def test_progress_review_started_thinking_level_header() -> None:
+    import io
+
+    from rich.console import Console
+
+    from erboard.progress import CLIProgressReporter, ReviewStarted
+
+    buf_unset = io.StringIO()
+    reporter_unset = CLIProgressReporter(console=Console(file=buf_unset, no_color=True))
+    reporter_unset.on_event(
+        ReviewStarted(
+            repository_name="demo",
+            profile="auto",
+            provider="gemini",
+            model="gemini-3.5-flash-lite",
+            total_agents=3,
+        )
+    )
+    out_unset = buf_unset.getvalue()
+    assert "Model:      gemini-3.5-flash-lite\n" in out_unset
+    assert "thinking:" not in out_unset
+
+    buf_set = io.StringIO()
+    reporter_set = CLIProgressReporter(console=Console(file=buf_set, no_color=True))
+    reporter_set.on_event(
+        ReviewStarted(
+            repository_name="demo",
+            profile="auto",
+            provider="gemini",
+            model="gemini-4-hydrogen",
+            total_agents=3,
+            thinking_level="medium",
+        )
+    )
+    out_set = buf_set.getvalue()
+    assert "Model:      gemini-4-hydrogen (thinking: medium)" in out_set
+
+
+def test_cli_thinking_level_incompatible_model_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_erb_env(monkeypatch)
+    runner = CliRunner()
+
+    # Case 1: Unsupported level for a Gemini 3/4 model (gemini-3.8-flash + minimal)
+    with (
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
+    ):
+        res = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--gemini",
+                "--model",
+                "gemini-3.8-flash",
+                "--thinking-level",
+                "minimal",
+                "--no-serve",
+                "-y",
+            ],
+        )
+        assert res.exit_code == 2
+        stderr_text = getattr(res, "stderr", "") or res.output
+        flat_stderr = " ".join(stderr_text.replace("│", " ").split())
+        assert "gemini-3.8-flash" in flat_stderr
+        assert "does not support --thinking-level minimal" in flat_stderr
+        assert "low, medium, high" in flat_stderr
+        mock_factory.assert_not_called()
+        mock_runner_cls.assert_not_called()
+
+    # Case 2: Legacy model that uses thinking_budget on generateContent
+    with (
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+        patch("erboard.cli.AgentRunner") as mock_runner_cls,
+    ):
+        res = runner.invoke(
+            app,
+            [
+                "review",
+                str(tmp_path),
+                "--gemini",
+                "--model",
+                "gemini-2.5-flash-lite",
+                "--thinking-level",
+                "low",
+                "--no-serve",
+                "-y",
+            ],
+        )
+        assert res.exit_code == 2
+        stderr_text = getattr(res, "stderr", "") or res.output
+        flat_stderr = " ".join(stderr_text.replace("│", " ").split())
+        assert "gemini-2.5-flash-lite" in flat_stderr
+        assert "does not support --thinking-level" in flat_stderr
+        assert "thinking_budget" in flat_stderr
+        mock_factory.assert_not_called()
+        mock_runner_cls.assert_not_called()
+
+
+def test_cli_startup_spinner_stages_and_cleanup_on_tty(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify TTY startup spinner displays all three stages and stops before run_review."""
+    _clear_erb_env(monkeypatch)
+    events: list[str] = []
+    mock_state = _mock_review_state(tmp_path)
+
+    class _FakeStatus:
+        def start(self) -> None:
+            events.append("start:initial")
+
+        def update(self, msg: str) -> None:
+            events.append(f"update:{msg}")
+
+        def stop(self) -> None:
+            events.append("stop")
+
+    class _FakeConsole:
+        def __init__(self, *, stderr: bool = False) -> None:
+            self.stderr = stderr
+            self.is_terminal = True
+
+        def status(self, message: str, spinner: str = "dots") -> _FakeStatus:
+            events.append(f"status:{message}")
+            return _FakeStatus()
+
+    def _fake_run_review(*args: object, **kwargs: object) -> object:
+        events.append("run_review")
+        return mock_state
+
+    with (
+        patch("erboard.cli.Console", _FakeConsole),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", side_effect=_fake_run_review),
+    ):
+        res = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--gemini", "--no-serve", "-y"],
+        )
+
+    assert res.exit_code == 0
+    assert "status:Initializing Gemini client and credentials..." in events
+    assert "update:Analyzing repository structure..." in events
+    assert "update:Resolving review plan and checkpoints..." in events
+    # Spinner must stop cleanly before run_review prints the header banner
+    assert events.index("stop") < events.index("run_review")
+
+
+def test_cli_startup_spinner_stops_on_vertex_config_error_and_clean_exit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify VertexConfigurationError stops the startup spinner and exits with code 2."""
+    from erboard.llm.vertex_diagnostics import VertexAuthState
+
+    _clear_erb_env(monkeypatch)
+    stopped = False
+    printed_panels: list[str] = []
+
+    class _FakeStatus:
+        def start(self) -> None:
+            pass
+
+        def update(self, msg: str) -> None:
+            pass
+
+        def stop(self) -> None:
+            nonlocal stopped
+            stopped = True
+
+    class _FakeConsole:
+        def __init__(self, *, stderr: bool = False) -> None:
+            self.stderr = stderr
+            self.is_terminal = True
+
+        def status(self, message: str, spinner: str = "dots") -> _FakeStatus:
+            return _FakeStatus()
+
+        def print(self, obj: object, *args: object, **kwargs: object) -> None:
+            printed_panels.append(str(obj))
+
+    unconfigured = VertexAuthState(
+        mode="none",
+        project=None,
+        project_source=None,
+        location="global",
+        location_source=None,
+        key_source=None,
+        ignored_gemini_key=False,
+        adc_available=False,
+        gcloud_installed=False,
+        gcloud_project_hint=None,
+    )
+    with (
+        patch("erboard.cli.Console", _FakeConsole),
+        patch("erboard.llm.vertex_diagnostics.resolve_vertex_auth", return_value=unconfigured),
+        patch("erboard.cli.RepositoryAnalyzer") as mock_analyzer,
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+    ):
+        res = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--vertex-ai", "--no-serve", "-y"],
+        )
+
+    assert res.exit_code == 2
+    assert stopped is True
+    assert printed_panels
+    mock_analyzer.assert_not_called()
+    mock_factory.assert_not_called()
+
+
+def test_cli_startup_spinner_suppressed_for_json_format_stdout_purity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify --format json never starts the startup spinner and emits valid JSON on stdout."""
+    _clear_erb_env(monkeypatch)
+    status_called = False
+    mock_state = _mock_review_state(tmp_path)
+
+    class _FakeConsole:
+        def __init__(self, *, stderr: bool = False) -> None:
+            self.stderr = stderr
+            self.is_terminal = True
+
+        def status(self, message: str, spinner: str = "dots") -> object:
+            nonlocal status_called
+            status_called = True
+            raise AssertionError("Startup spinner must not start in --format json mode")
+
+        def print(self, *args: object, **kwargs: object) -> None:
+            pass
+
+    with (
+        patch("erboard.cli.Console", _FakeConsole),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        res = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--gemini", "--format", "json", "--no-serve", "-y"],
+        )
+
+    assert res.exit_code == 0
+    assert status_called is False
+    parsed = json.loads(res.stdout)
+    assert isinstance(parsed, dict)
+    assert "findings" in parsed
+
+
+def test_cli_reuses_precomputed_analysis_and_preserves_duration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify RepositoryAnalyzer runs once and forwards real scan duration."""
+    import io
+
+    from rich.console import Console
+
+    from erboard.progress import CLIProgressReporter, RepositoryAnalysisCompleted
+
+    _clear_erb_env(monkeypatch)
+    (tmp_path / "app.py").write_text("print('hi')", encoding="utf-8")
+
+    real_intel = RepositoryAnalyzer(tmp_path).analyze()
+    call_count = 0
+    perf_values = iter([100.0, 100.42])
+
+    class _CountingAnalyzer:
+        def __init__(self, path: Path) -> None:
+            self.path = path
+
+        def analyze(self) -> object:
+            nonlocal call_count
+            call_count += 1
+            return real_intel
+
+    from erboard.llm.mock import MockLLMProvider
+
+    mock_llm = MockLLMProvider('{"summary": "Analysis", "confidence": 0.9, "key_observations": []}')
+    reporter = CLIProgressReporter(console=Console(file=io.StringIO(), force_terminal=False))
+
+    with (
+        patch("erboard.cli.RepositoryAnalyzer", _CountingAnalyzer),
+        patch("erboard.agents.runner.RepositoryAnalyzer", _CountingAnalyzer),
+        patch("erboard.cli.create_llm_provider", return_value=mock_llm),
+        patch("erboard.cli.CLIProgressReporter", return_value=reporter),
+        patch("erboard.cli.time.perf_counter", side_effect=lambda: next(perf_values)),
+    ):
+        res = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--gemini", "--profile", "quality", "--no-serve", "-y"],
+        )
+
+    assert res.exit_code == 0
+    assert call_count == 1
+    completed = [e for e in reporter.events if isinstance(e, RepositoryAnalysisCompleted)]
+    assert len(completed) == 1
+    assert completed[0].duration == pytest.approx(0.42, abs=1e-6)
+
+
+def test_format_vertex_privacy_omits_raw_project_id() -> None:
+    """Verify _format_vertex_privacy hides the raw GCP project ID in ADC mode."""
+    from erboard.cli import _format_vertex_privacy
+
+    _, _, _, destination, _ = _format_vertex_privacy(
+        model="gemini-3.5-flash-lite",
+        vertex_project="my-secret-proj-123",
+        vertex_location="global",
+    )
+    assert "my-secret-proj-123" not in destination
+    assert "your configured GCP Project (ADC/IAM) in region 'global'" in destination

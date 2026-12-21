@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import threading
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -25,6 +26,7 @@ from erboard.progress import (
     SpecialistReviewCompleted,
     SynthesisCompleted,
     SynthesisStarted,
+    _format_elapsed,
 )
 from erboard.review.dependencies import AgentDependencyResolver
 from erboard.review.profile_resolver import ReviewProfileResolver
@@ -417,7 +419,7 @@ def test_progress_header_displays_openrouter_zdr_enforced() -> None:
             model="anthropic/claude-3.5-sonnet",
             total_agents=5,
             auth_line=(
-                "Auth: OpenRouter (ZDR enforced) · API key …abcd (from ERB_OPENROUTER_API_KEY)"
+                "Auth: OpenRouter (ZDR enforced) · API key configured via ERB_OPENROUTER_API_KEY"
             ),
             zdr=True,
         )
@@ -507,3 +509,184 @@ def test_cli_progress_reporter_recovery_and_synthesis_fallback_warnings() -> Non
     assert "Review completed with warnings" in rendered
     assert "Agents completed: 23/23" in rendered
     assert "Synthesis mode:   deterministic fallback (LLM failed)" in rendered
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [
+        (-1.0, "0s"),
+        (0, "0s"),
+        (0.9, "0s"),
+        (12.4, "12s"),
+        (45, "45s"),
+        (59.9, "59s"),
+        (60, "1m 00s"),
+        (65, "1m 05s"),
+        (118, "1m 58s"),
+        (138, "2m 18s"),
+    ],
+)
+def test_format_elapsed(seconds: float, expected: str) -> None:
+    """Verify elapsed time formatting for sub-minute and multi-minute durations."""
+    assert _format_elapsed(seconds) == expected
+
+
+@pytest.mark.parametrize(
+    ("start_event", "stop_event"),
+    [
+        (
+            AgentStarted(agent_name="dependency-security", index=6, total=24),
+            AgentCompleted(
+                agent_name="dependency-security",
+                index=6,
+                total=24,
+                duration=18.73,
+                finding_count=2,
+            ),
+        ),
+        (
+            AgentStarted(agent_name="architecture", index=2, total=24),
+            AgentFailed(
+                agent_name="architecture",
+                index=2,
+                total=24,
+                duration=4.2,
+                error="boom",
+            ),
+        ),
+        (
+            SynthesisStarted(),
+            SynthesisCompleted(duration=3.1, finding_count=5),
+        ),
+        (
+            AgentStarted(agent_name="code-quality", index=3, total=5),
+            ReviewCancelled(duration=10.5, completed_agents=2, total_agents=5),
+        ),
+    ],
+)
+def test_live_timer_updates_and_stops_cleanly(start_event: object, stop_event: object) -> None:
+    """Verify live timer updates status text while active and cleans up on completion events."""
+    output_stream = io.StringIO()
+    console = Console(file=output_stream, force_terminal=False)
+    reporter = CLIProgressReporter(
+        console=console,
+        enable_elapsed_timer=True,
+        timer_interval=0.02,
+    )
+
+    updated_messages: list[str] = []
+    ticked = threading.Event()
+
+    def _spy_console_status(message: str, spinner: str = "dots") -> MagicMock:
+        mock_status = MagicMock()
+        updated_messages.append(message)
+
+        def _record_update(new_msg: str) -> None:
+            updated_messages.append(new_msg)
+            ticked.set()
+
+        mock_status.update.side_effect = _record_update
+        return mock_status
+
+    console.status = _spy_console_status  # type: ignore[method-assign]
+
+    reporter.on_event(start_event)
+    thread = reporter._timer_thread
+    assert thread is not None
+    assert thread.is_alive()
+
+    # Backdate start time so next timer tick formats a minute+ elapsed string too
+    reporter._status_started_at -= 72.0
+    assert ticked.wait(timeout=1.0), "Expected live timer thread to tick and update status"
+    assert any("[dim](0s)[/dim]" in msg for msg in updated_messages)
+    assert any("[dim](1m 1" in msg and "s)[/dim]" in msg for msg in updated_messages)
+
+    # Base status_text must remain free of elapsed timer suffix
+    assert "[dim](" not in reporter.status_text
+
+    reporter.on_event(stop_event)
+    assert reporter._status is None
+    assert reporter._timer_thread is None
+    assert not thread.is_alive()
+
+    if isinstance(stop_event, AgentCompleted):
+        rendered = output_stream.getvalue()
+        assert "[ 6/24] dependency-security" in rendered
+        assert "18.73s  2 findings" in rendered
+        assert "(0s)" not in rendered
+        assert "(1m " not in rendered
+
+
+def test_live_timer_disabled_for_non_tty_and_explicit_false() -> None:
+    """Verify non-TTY consoles and explicit opt-out never spawn timer threads."""
+    from erboard.progress import AgentRecoveryStarted
+
+    non_tty_reporter = CLIProgressReporter(
+        console=Console(file=io.StringIO(), force_terminal=False)
+    )
+    non_tty_reporter.on_event(AgentStarted(agent_name="security", index=1, total=4))
+    assert non_tty_reporter._timer_thread is None
+    assert "[dim](" not in non_tty_reporter.status_text
+    non_tty_reporter.on_event(AgentRecoveryStarted(agent_names=("security",)))
+    assert non_tty_reporter._timer_thread is None
+    non_tty_reporter.on_event(SynthesisStarted())
+    assert non_tty_reporter._timer_thread is None
+    non_tty_reporter._stop_status()
+
+    opt_out_reporter = CLIProgressReporter(
+        console=Console(file=io.StringIO(), force_terminal=True),
+        enable_elapsed_timer=False,
+    )
+    opt_out_reporter.on_event(AgentStarted(agent_name="security", index=1, total=4))
+    assert opt_out_reporter._timer_thread is None
+    opt_out_reporter._stop_status()
+
+    assert not any(
+        t.name == "erboard-progress-timer" and t.is_alive() for t in threading.enumerate()
+    )
+
+
+def test_live_timer_recovery_and_update_status_no_suffix_stacking() -> None:
+    """Verify recovery starts the live timer and update_status keeps base text clean."""
+    from erboard.progress import AgentRecoveryStarted
+
+    output_stream = io.StringIO()
+    console = Console(file=output_stream, force_terminal=False)
+    reporter = CLIProgressReporter(
+        console=console,
+        enable_elapsed_timer=True,
+        timer_interval=0.02,
+    )
+
+    updated_messages: list[str] = []
+    ticked = threading.Event()
+
+    def _spy_console_status(message: str, spinner: str = "dots") -> MagicMock:
+        mock_status = MagicMock()
+        updated_messages.append(message)
+
+        def _record_update(new_msg: str) -> None:
+            updated_messages.append(new_msg)
+            ticked.set()
+
+        mock_status.update.side_effect = _record_update
+        return mock_status
+
+    console.status = _spy_console_status  # type: ignore[method-assign]
+
+    reporter.on_event(AgentRecoveryStarted(agent_names=("scalability",)))
+    thread = reporter._timer_thread
+    assert thread is not None
+    assert thread.is_alive()
+    assert ticked.wait(timeout=1.0)
+
+    reporter.update_status("Retrying JSON format...")
+    reporter.update_status(reporter.status_text)
+    assert reporter.status_text == "Retrying JSON format..."
+    assert updated_messages[-1].count("[dim](") == 1
+
+    # Simulate exception teardown path
+    reporter._stop_status()
+    assert reporter._status is None
+    assert reporter._timer_thread is None
+    assert not thread.is_alive()

@@ -35,6 +35,7 @@ from erboard.completion import (
     complete_profile,
     complete_provider,
     complete_skip_agents,
+    complete_thinking_level,
     complete_vertex_location,
     detect_shell,
     generate_completion_script,
@@ -123,6 +124,15 @@ app = typer.Typer(
 console = Console()
 _cli_logger = get_logger("erboard.cli")
 
+
+def _complete_thinking_level_cli(
+    ctx: Any = None,
+    incomplete: str = "",
+) -> list[tuple[str, str]]:
+    """Typer-compatible wrapper forwarding to complete_thinking_level."""
+    return complete_thinking_level(ctx=ctx, incomplete=incomplete)
+
+
 REPOSITORY_ARGUMENT = typer.Argument(
     ...,
     exists=True,
@@ -199,7 +209,7 @@ def _format_vertex_privacy(
     if project:
         destination = (
             f"Data leaves your machine over HTTPS to Google Cloud (aiplatform.googleapis.com) "
-            f"via GCP Project '{project}' (ADC/IAM) in region '{location}'."
+            f"via your configured GCP Project (ADC/IAM) in region '{location}'."
         )
     else:
         destination = (
@@ -1736,6 +1746,12 @@ def review(
         help="LLM model override.",
         autocompletion=complete_model,
     ),
+    thinking_level: str | None = typer.Option(
+        None,
+        "--thinking-level",
+        help="Gemini / Vertex AI reasoning depth (minimal, low, medium, high, xhigh).",
+        autocompletion=_complete_thinking_level_cli,
+    ),
     profile: list[str] = typer.Option(
         [ReviewProfile.AUTO.value],
         "--profile",
@@ -1826,6 +1842,8 @@ def review(
     selected_model = model or root_state.get("model")
     selected_debug = debug or bool(root_state.get("debug", False))
     selected_format = format or root_state.get("format") or OutputFormat.TERMINAL
+    vertex_project_from_cli = bool(vertex_project and vertex_project.strip())
+    vertex_location_from_cli = bool(vertex_location and vertex_location.strip())
 
     from erboard.llm.settings import emit_env_resolved_log, load_layered_env
 
@@ -1845,6 +1863,7 @@ def review(
                 vertex_location=vertex_location,
                 zdr=selected_zdr,
                 model=selected_model,
+                thinking_level=thinking_level,
                 profile=profile,
                 progress=True,
                 debug=selected_debug,
@@ -1880,34 +1899,69 @@ def review(
             raise typer.BadParameter(str(exc)) from exc
 
         try:
+            if review_config.thinking_level is not None and review_config.provider in (
+                LLMProviderName.OPENROUTER,
+                LLMProviderName.OLLAMA,
+            ):
+                err_console = Console(stderr=True)
+                err_console.print(
+                    "Warning: --thinking-level applies only to Gemini and Vertex AI providers; "
+                    f"ignoring '--thinking-level {review_config.thinking_level}' for "
+                    f"{review_config.provider.value}.",
+                    highlight=False,
+                    soft_wrap=True,
+                )
             skip_confirmation = _should_skip_privacy_confirmation(
                 no_confirmation=no_confirmation,
                 root_state=root_state,
             )
             config = review_config.build_llm_config()
+            if (
+                config.provider in (LLMProviderName.GEMINI, LLMProviderName.VERTEX_AI)
+                and config.thinking_level is not None
+            ):
+                from erboard.completion import get_model_thinking_info
+
+                thinking_info = get_model_thinking_info(config.model)
+                if thinking_info is not None:
+                    supported_levels = thinking_info.get("supported_levels", [])
+                    if not supported_levels:
+                        raise LLMConfigurationError(
+                            f"Model '{config.model}' does not support --thinking-level "
+                            "(uses thinking_budget on generateContent)."
+                        )
+                    if config.thinking_level not in supported_levels:
+                        supported_str = ", ".join(supported_levels)
+                        raise LLMConfigurationError(
+                            f"Model '{config.model}' does not support --thinking-level "
+                            f"{config.thinking_level}. Supported levels: {supported_str}."
+                        )
             is_hiring_signals = (
                 hiring_signals is True
                 or review_config.include_hiring_signals is True
                 or ReviewProfile.HIRING_SIGNALS in review_config.profiles
             )
 
+            settings_data: dict[str, Any] = {
+                "provider": str(config.provider),
+                "model": config.model,
+                "profile": review_config.profile_str,
+                "fail_on": str(review_config.fail_on.value),
+                "zdr": bool(config.openrouter_zdr),
+                "output_format": str(review_config.output_format.value),
+                "hiring_signals": is_hiring_signals,
+                "fresh": fresh,
+                "fail_fast": fail_fast,
+            }
+            if config.thinking_level is not None:
+                settings_data["thinking_level"] = config.thinking_level
             log_event(
                 _cli_logger,
                 logging.INFO,
                 "settings_resolved",
                 f"Resolved review settings (provider={config.provider}, model={config.model}, "
                 f"profile={review_config.profile_str})",
-                data={
-                    "provider": str(config.provider),
-                    "model": config.model,
-                    "profile": review_config.profile_str,
-                    "fail_on": str(review_config.fail_on.value),
-                    "zdr": bool(config.openrouter_zdr),
-                    "output_format": str(review_config.output_format.value),
-                    "hiring_signals": is_hiring_signals,
-                    "fresh": fresh,
-                    "fail_fast": fail_fast,
-                },
+                data=settings_data,
                 provider=str(config.provider),
                 model=config.model,
             )
@@ -1920,167 +1974,232 @@ def review(
                     log_session=log_session,
                 )
 
-                analysis_start = time.monotonic()
-                intelligence = RepositoryAnalyzer(
-                    review_config.repository,
-                ).analyze()
-                analysis_duration = time.monotonic() - analysis_start
-                app_ctx = getattr(intelligence, "application_context", None)
-                analyzed_types = list(
-                    getattr(app_ctx, "types", None)
-                    or getattr(app_ctx, "application_types", None)
-                    or []
+                startup_console = Console(stderr=True)
+                use_startup_spinner = bool(
+                    review_config.progress
+                    and review_config.output_format != OutputFormat.JSON
+                    and startup_console.is_terminal
                 )
-                log_event(
-                    _cli_logger,
-                    logging.INFO,
-                    "repository_analysis_complete",
-                    f"Static repository analysis completed in {analysis_duration:.2f}s",
-                    data={
-                        "project_types": analyzed_types,
-                        "file_count": len(getattr(intelligence, "files", []) or []),
-                        "languages": list(getattr(intelligence, "languages", {}) or {}),
-                        "duration_seconds": round(analysis_duration, 3),
-                    },
+                provider_labels = {
+                    LLMProviderName.GEMINI: "Gemini",
+                    LLMProviderName.VERTEX_AI: "Vertex AI",
+                    LLMProviderName.OPENROUTER: "OpenRouter",
+                    LLMProviderName.OLLAMA: "Ollama",
+                }
+                provider_label = provider_labels.get(
+                    config.provider, str(config.provider).capitalize()
                 )
-
-                loaded_agent_config = AgentConfigLoader().load(
-                    target_repo=review_config.repository,
-                    config_path=review_config.agent_config,
-                    trust_repo_config=review_config.trust_repo_config,
-                )
-
-                if config.provider == LLMProviderName.VERTEX_AI:
-                    from erboard.llm.vertex_diagnostics import (
-                        format_vertex_unconfigured_panel,
-                        resolve_vertex_auth,
+                startup_status = (
+                    startup_console.status(
+                        f"Initializing {provider_label} client and credentials...",
+                        spinner="dots",
                     )
-
-                    v_state = resolve_vertex_auth(config)
-                    if v_state.mode == "none":
-                        is_interactive = (
-                            sys.stdin.isatty()
-                            and sys.stdout.isatty()
-                            and "CI" not in os.environ
-                            and "PYTEST_CURRENT_TEST" not in os.environ
-                        )
-                        if is_interactive:
-                            from erboard.llm.settings import prompt_and_save_api_key
-
-                            config = prompt_and_save_api_key(config)
-                            v_state = resolve_vertex_auth(config)
-
-                        if v_state.mode == "none":
-                            msg = format_vertex_unconfigured_panel(
-                                v_state,
-                                target_repo=str(review_config.repository),
-                            )
-                            raise VertexConfigurationError(msg)
-                elif (
-                    config.provider in (LLMProviderName.GEMINI, LLMProviderName.OPENROUTER)
-                    and not config.api_key
-                    and sys.stdin.isatty()
-                    and sys.stdout.isatty()
-                    and "CI" not in os.environ
-                    and "PYTEST_CURRENT_TEST" not in os.environ
-                ):
-                    from erboard.llm.settings import prompt_and_save_api_key
-
-                    config = prompt_and_save_api_key(config)
-
-                provider_instance = create_llm_provider(config)
-
-                # Isolated Hiring Signals workflow
-                if is_hiring_signals:
-                    _run_hiring_signals_workflow(
-                        review_config=review_config,
-                        intelligence=intelligence,
-                        config=config,
-                        provider_instance=provider_instance,
-                        serve=serve,
-                        fresh=fresh,
-                        analysis_duration=analysis_duration,
-                        log_session=log_session,
-                    )
-                    return
-
-                registry = create_default_agent_registry(
-                    provider_instance,
-                )
-
-                parsed_skip = parse_skip_agents(review_config.skip)
-                validate_skip_agents(parsed_skip, registry)
-
-                profile_resolver = ReviewProfileResolver(registry)
-                requested_agents = profile_resolver.resolve(
-                    review_config.profiles,
-                    intelligence=intelligence,
-                    agent_config=loaded_agent_config,
-                )
-
-                # Standard engineering review: never run hiring-signals
-                requested_agents = [name for name in requested_agents if name != "hiring-signals"]
-                if parsed_skip:
-                    skip_set = set(parsed_skip)
-                    requested_agents = [name for name in requested_agents if name not in skip_set]
-
-                execution_plan = AgentDependencyResolver(
-                    registry.all(),
-                ).resolve(
-                    requested_agents,
-                )
-                log_event(
-                    _cli_logger,
-                    logging.INFO,
-                    "execution_plan_resolved",
-                    f"Resolved execution plan ({len(execution_plan)} agents)",
-                    data={
-                        "profile": review_config.profile_str,
-                        "agents": [a.name for a in execution_plan],
-                        "skipped_agents": list(parsed_skip),
-                    },
-                )
-
-                should_resume = True
-                if fresh:
-                    should_resume = False
-                elif "PYTEST_CURRENT_TEST" in os.environ:
-                    should_resume = False
-
-                repo_name = Path(review_config.repository).resolve().name
-                from erboard.reporting.html_dashboard import sanitize_project_name
-
-                proj_name = sanitize_project_name(
-                    intelligence.repository_name if intelligence else repo_name
-                )
-
-                if fresh:
-                    from erboard.review.checkpoint import delete_checkpoint
-
-                    delete_checkpoint(proj_name)
-
-                progress_reporter = (
-                    CLIProgressReporter(debug=review_config.debug)
-                    if review_config.progress
+                    if use_startup_spinner
                     else None
                 )
+                if startup_status is not None:
+                    startup_status.start()
 
-                runner = AgentRunner(
-                    agents=execution_plan,
-                    llm=provider_instance,
-                    provider=str(config.provider),
-                    model=config.model,
-                    profile=review_config.profile_str,
-                    progress=progress_reporter,
-                    fail_fast=fail_fast,
-                    zdr=config.openrouter_zdr,
-                )
+                try:
+                    if config.provider == LLMProviderName.VERTEX_AI:
+                        from erboard.llm.vertex_diagnostics import (
+                            format_vertex_unconfigured_panel,
+                            resolve_vertex_auth,
+                        )
+
+                        v_state = resolve_vertex_auth(
+                            config,
+                            project_from_cli=vertex_project_from_cli,
+                            location_from_cli=vertex_location_from_cli,
+                        )
+                        if v_state.mode == "none":
+                            is_interactive = (
+                                sys.stdin.isatty()
+                                and sys.stdout.isatty()
+                                and "CI" not in os.environ
+                                and "PYTEST_CURRENT_TEST" not in os.environ
+                            )
+                            if is_interactive:
+                                if startup_status is not None:
+                                    startup_status.stop()
+                                from erboard.llm.settings import prompt_and_save_api_key
+
+                                config = prompt_and_save_api_key(config)
+                                if startup_status is not None:
+                                    startup_status.start()
+                                v_state = resolve_vertex_auth(
+                                    config,
+                                    project_from_cli=vertex_project_from_cli,
+                                    location_from_cli=vertex_location_from_cli,
+                                )
+
+                            if v_state.mode == "none":
+                                msg = format_vertex_unconfigured_panel(
+                                    v_state,
+                                    target_repo=str(review_config.repository),
+                                )
+                                raise VertexConfigurationError(msg)
+                    elif (
+                        config.provider in (LLMProviderName.GEMINI, LLMProviderName.OPENROUTER)
+                        and not config.api_key
+                        and sys.stdin.isatty()
+                        and sys.stdout.isatty()
+                        and "CI" not in os.environ
+                        and "PYTEST_CURRENT_TEST" not in os.environ
+                    ):
+                        if startup_status is not None:
+                            startup_status.stop()
+                        from erboard.llm.settings import prompt_and_save_api_key
+
+                        config = prompt_and_save_api_key(config)
+                        if startup_status is not None:
+                            startup_status.start()
+
+                    provider_instance = create_llm_provider(config)
+
+                    if startup_status is not None:
+                        startup_status.update("Analyzing repository structure...")
+                    analysis_start = time.perf_counter()
+                    intelligence = RepositoryAnalyzer(
+                        review_config.repository,
+                    ).analyze()
+                    analysis_duration = time.perf_counter() - analysis_start
+                    app_ctx = getattr(intelligence, "application_context", None)
+                    analyzed_types = list(
+                        getattr(app_ctx, "types", None)
+                        or getattr(app_ctx, "application_types", None)
+                        or []
+                    )
+                    log_event(
+                        _cli_logger,
+                        logging.INFO,
+                        "repository_analysis_complete",
+                        f"Static repository analysis completed in {analysis_duration:.2f}s",
+                        data={
+                            "project_types": analyzed_types,
+                            "file_count": len(getattr(intelligence, "files", []) or []),
+                            "languages": list(getattr(intelligence, "languages", {}) or {}),
+                            "duration_seconds": round(analysis_duration, 3),
+                        },
+                    )
+
+                    if startup_status is not None:
+                        startup_status.update("Resolving review plan and checkpoints...")
+
+                    loaded_agent_config = AgentConfigLoader().load(
+                        target_repo=review_config.repository,
+                        config_path=review_config.agent_config,
+                        trust_repo_config=review_config.trust_repo_config,
+                    )
+
+                    # Isolated Hiring Signals workflow
+                    if is_hiring_signals:
+                        if startup_status is not None:
+                            startup_status.stop()
+                            startup_status = None
+                        _run_hiring_signals_workflow(
+                            review_config=review_config,
+                            intelligence=intelligence,
+                            config=config,
+                            provider_instance=provider_instance,
+                            serve=serve,
+                            fresh=fresh,
+                            analysis_duration=analysis_duration,
+                            log_session=log_session,
+                            vertex_project_from_cli=vertex_project_from_cli,
+                            vertex_location_from_cli=vertex_location_from_cli,
+                        )
+                        return
+
+                    registry = create_default_agent_registry(
+                        provider_instance,
+                    )
+
+                    parsed_skip = parse_skip_agents(review_config.skip)
+                    validate_skip_agents(parsed_skip, registry)
+
+                    profile_resolver = ReviewProfileResolver(registry)
+                    requested_agents = profile_resolver.resolve(
+                        review_config.profiles,
+                        intelligence=intelligence,
+                        agent_config=loaded_agent_config,
+                    )
+
+                    # Standard engineering review: never run hiring-signals
+                    requested_agents = [
+                        name for name in requested_agents if name != "hiring-signals"
+                    ]
+                    if parsed_skip:
+                        skip_set = set(parsed_skip)
+                        requested_agents = [
+                            name for name in requested_agents if name not in skip_set
+                        ]
+
+                    execution_plan = AgentDependencyResolver(
+                        registry.all(),
+                    ).resolve(
+                        requested_agents,
+                    )
+                    log_event(
+                        _cli_logger,
+                        logging.INFO,
+                        "execution_plan_resolved",
+                        f"Resolved execution plan ({len(execution_plan)} agents)",
+                        data={
+                            "profile": review_config.profile_str,
+                            "agents": [a.name for a in execution_plan],
+                            "skipped_agents": list(parsed_skip),
+                        },
+                    )
+
+                    should_resume = True
+                    if fresh:
+                        should_resume = False
+                    elif "PYTEST_CURRENT_TEST" in os.environ:
+                        should_resume = False
+
+                    repo_name = Path(review_config.repository).resolve().name
+                    from erboard.reporting.html_dashboard import sanitize_project_name
+
+                    proj_name = sanitize_project_name(
+                        intelligence.repository_name if intelligence else repo_name
+                    )
+
+                    if fresh:
+                        from erboard.review.checkpoint import delete_checkpoint
+
+                        delete_checkpoint(proj_name)
+
+                    progress_reporter = (
+                        CLIProgressReporter(debug=review_config.debug)
+                        if review_config.progress
+                        else None
+                    )
+
+                    runner = AgentRunner(
+                        agents=execution_plan,
+                        llm=provider_instance,
+                        provider=str(config.provider),
+                        model=config.model,
+                        profile=review_config.profile_str,
+                        progress=progress_reporter,
+                        fail_fast=fail_fast,
+                        zdr=config.openrouter_zdr,
+                        thinking_level=config.thinking_level,
+                        vertex_project_from_cli=vertex_project_from_cli,
+                        vertex_location_from_cli=vertex_location_from_cli,
+                    )
+                finally:
+                    if startup_status is not None:
+                        startup_status.stop()
+                        startup_status = None
 
                 state = runner.run_review(
                     review_config.repository,
                     intelligence=intelligence,
                     resume=should_resume,
                     cleanup_checkpoint=False,
+                    analysis_duration_seconds=analysis_duration,
                 )
         except KeyboardInterrupt:
             log_session.set_exit_status(130, "cancelled")
@@ -2482,6 +2601,8 @@ def _run_hiring_signals_workflow(
     fresh: bool = False,
     analysis_duration: float = 0.42,
     log_session: LogSession | None = None,
+    vertex_project_from_cli: bool | None = None,
+    vertex_location_from_cli: bool | None = None,
 ) -> None:
     from erboard.agents.hiring_signals.agent import HiringSignalAgent
     from erboard.core.agent import AgentContext
@@ -2552,6 +2673,8 @@ def _run_hiring_signals_workflow(
             vertex_location=getattr(provider_instance, "location", None),
             api_key=getattr(provider_instance, "api_key", None),
             model=config.model,
+            project_from_cli=vertex_project_from_cli,
+            location_from_cli=vertex_location_from_cli,
         )
 
         progress_reporter.on_event(
@@ -2565,6 +2688,7 @@ def _run_hiring_signals_workflow(
                 project_types=detected_types or None,
                 auth_line=auth_line,
                 zdr=bool(config.openrouter_zdr),
+                thinking_level=config.thinking_level,
             )
         )
         progress_reporter.on_event(RepositoryAnalysisCompleted(duration=analysis_duration))
@@ -2615,6 +2739,8 @@ def _run_hiring_signals_workflow(
                     vertex_project=getattr(provider_instance, "project", None),
                     vertex_location=getattr(provider_instance, "location", None),
                     api_key=getattr(provider_instance, "api_key", None),
+                    project_from_cli=vertex_project_from_cli,
+                    location_from_cli=vertex_location_from_cli,
                 )
                 explanation = explain_vertex_error(exc, v_state)
                 error_panel_text = (
@@ -2664,6 +2790,9 @@ def _run_hiring_signals_workflow(
             )
             raise AuthCircuitBreakerError(error_panel_text, explanation=explanation) from exc
         raise
+    finally:
+        if progress_reporter is not None:
+            progress_reporter._stop_status()
     session_duration = time.monotonic() - start_time
     restored_chunk_duration = float(
         (getattr(result, "data", None) or {}).get("restored_duration_seconds", 0.0) or 0.0

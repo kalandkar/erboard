@@ -193,6 +193,9 @@ class AgentRunner:
         progress: ProgressReporter | None = None,
         fail_fast: bool = True,
         zdr: bool = False,
+        thinking_level: str | None = None,
+        vertex_project_from_cli: bool | None = None,
+        vertex_location_from_cli: bool | None = None,
     ) -> None:
         if registry is not None:
             if isinstance(registry, AgentRegistry):
@@ -217,6 +220,9 @@ class AgentRunner:
         self.last_state: ReviewState | None = None
         self.fail_fast = fail_fast
         self.zdr = bool(zdr)
+        self.thinking_level = thinking_level
+        self.vertex_project_from_cli = vertex_project_from_cli
+        self.vertex_location_from_cli = vertex_location_from_cli
 
     def _create_review_state(
         self,
@@ -239,6 +245,7 @@ class AgentRunner:
         checkpoint_dir: Path | None = None,
         resume: bool = True,
         cleanup_checkpoint: bool = True,
+        analysis_duration_seconds: float | None = None,
     ) -> ReviewState:
         """Run all applicable agents and return the resulting ReviewState."""
 
@@ -297,6 +304,11 @@ class AgentRunner:
                 or (getattr(self.llm, "zdr", None) is True)
                 or (getattr(self.llm, "_zdr", None) is True)
             )
+            raw_thinking_level = self.thinking_level
+            if raw_thinking_level is None:
+                llm_thinking = getattr(self.llm, "thinking_level", None)
+                if isinstance(llm_thinking, str) and llm_thinking.strip():
+                    raw_thinking_level = llm_thinking.strip()
             auth_line = format_auth_line(
                 self.provider,
                 vertex_project=getattr(self.llm, "project", None),
@@ -304,6 +316,8 @@ class AgentRunner:
                 api_key=getattr(self.llm, "api_key", None),
                 model=self.model,
                 zdr=is_zdr,
+                project_from_cli=self.vertex_project_from_cli,
+                location_from_cli=self.vertex_location_from_cli,
             )
             self.progress.on_event(
                 ReviewStarted(
@@ -315,6 +329,7 @@ class AgentRunner:
                     project_types=project_types,
                     auth_line=auth_line,
                     zdr=is_zdr,
+                    thinking_level=raw_thinking_level,
                 )
             )
             self.progress.on_event(RepositoryAnalysisStarted())
@@ -332,7 +347,12 @@ class AgentRunner:
                 repository_path,
                 intelligence=intelligence,
             )
-            analysis_duration = self.clock.monotonic() - analysis_started_monotonic
+            measured_analysis_duration = self.clock.monotonic() - analysis_started_monotonic
+            analysis_duration = (
+                analysis_duration_seconds
+                if had_intelligence and analysis_duration_seconds is not None
+                else measured_analysis_duration
+            )
             if not had_intelligence:
                 app_ctx = getattr(state.repository, "application_context", None)
                 analyzed_types = list(
@@ -638,6 +658,8 @@ class AgentRunner:
                                     vertex_project=getattr(self.llm, "project", None),
                                     vertex_location=getattr(self.llm, "location", None),
                                     api_key=getattr(self.llm, "api_key", None),
+                                    project_from_cli=self.vertex_project_from_cli,
+                                    location_from_cli=self.vertex_location_from_cli,
                                 )
                                 explanation = explain_vertex_error(exc, v_state)
                                 if explanation is not None:
@@ -943,6 +965,14 @@ class AgentRunner:
                         current_agent_execution = entry.execution
                         recovery_started = self.clock.monotonic()
                         agent_started = recovery_started
+                        recovery_status_msg = (
+                            f"[recovery] [{entry.idx}/{total_agents}] {entry.agent.name}..."
+                        )
+                        if self.progress is not None:
+                            if hasattr(self.progress, "_start_status"):
+                                self.progress._start_status(recovery_status_msg)
+                            elif hasattr(self.progress, "update_status"):
+                                self.progress.update_status(recovery_status_msg)
                         try:
                             (
                                 rec_result,
@@ -1328,6 +1358,10 @@ class AgentRunner:
                 sys.stderr.flush()
 
             raise
+
+        finally:
+            if self.progress is not None and hasattr(self.progress, "_stop_status"):
+                self.progress._stop_status()
 
     def run(
         self,

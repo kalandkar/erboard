@@ -92,8 +92,9 @@ def test_gemini_with_aq_key_uses_ai_studio_strictly(
         assert mock_client.call_args.kwargs.get("api_key") == api_key
 
     auth_line = format_auth_line("gemini", config=config)
-    assert f"Auth: Gemini · API key {mask_key(api_key)}" in auth_line
+    assert auth_line == "Auth: Gemini · API key configured via ERB_GEMINI_API_KEY"
     assert api_key not in auth_line
+    assert mask_key(api_key) not in auth_line
 
 
 # Test 4: --gemini --vertex-ai => Vertex used, one-line note printed
@@ -137,7 +138,8 @@ def test_project_and_key_both_set_project_wins(monkeypatch: pytest.MonkeyPatch) 
         assert mock_client.call_args.kwargs.get("api_key") is None
 
     auth_line = format_auth_line("vertex-ai", config=config)
-    assert "ADC project my-project-123" in auth_line
+    assert "my-project-123" not in auth_line
+    assert "ADC project configured" in auth_line
     assert "API key ignored" in auth_line
 
 
@@ -310,12 +312,13 @@ def test_key_masking_never_leaks_secrets(monkeypatch: pytest.MonkeyPatch) -> Non
     assert gemini_masked == "…wxyz"
     assert "SecretGemini" not in gemini_masked
 
-    # In auth line
+    # In auth line (no raw key or masked key fragment)
     line = format_auth_line(
         "vertex-ai",
         config=LLMConfig(provider="vertex-ai", api_key=full_express_key),
     )
-    assert "AQ.…abcd" in line
+    assert line == "Auth: Vertex AI · Express key configured via --api-key"
+    assert "AQ.…abcd" not in line
     assert full_express_key not in line
 
 
@@ -390,29 +393,36 @@ def test_auth_line_variants(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ERB_VERTEX_PROJECT", "my-proj")
     monkeypatch.setenv("ERB_VERTEX_LOCATION", "global")
     line_adc = format_auth_line("vertex-ai")
-    assert "ADC project my-proj @ global (from ERB_VERTEX_PROJECT" in line_adc
+    assert "my-proj" not in line_adc
+    assert "ADC project configured via ERB_VERTEX_PROJECT @ global" in line_adc
+    assert "--vertex-project" not in line_adc
+    assert "--vertex-location" not in line_adc
 
     # 2. Vertex AI Express key
     monkeypatch.delenv("ERB_VERTEX_PROJECT", raising=False)
     monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
     monkeypatch.setenv("ERB_VERTEX_API_KEY", "AQ.test1234abcd")
     line_exp = format_auth_line("vertex-ai")
-    assert "Auth: Vertex AI · Express key AQ.…abcd (from ERB_VERTEX_API_KEY)" in line_exp
+    assert line_exp == "Auth: Vertex AI · Express key configured via ERB_VERTEX_API_KEY"
+    assert "AQ.…" not in line_exp
 
     # 3. Gemini
     monkeypatch.setenv("ERB_GEMINI_API_KEY", "AIzaSy1234abcd")
     line_gem = format_auth_line("gemini")
-    assert "Auth: Gemini · API key …abcd (from ERB_GEMINI_API_KEY)" in line_gem
+    assert line_gem == "Auth: Gemini · API key configured via ERB_GEMINI_API_KEY"
+    assert "…abcd" not in line_gem
 
     # 4. OpenRouter
     monkeypatch.setenv("ERB_OPENROUTER_API_KEY", "sk-or-v1-5678abcd")
     line_or = format_auth_line("openrouter")
-    assert "Auth: OpenRouter · API key …abcd (from ERB_OPENROUTER_API_KEY)" in line_or
+    assert line_or == "Auth: OpenRouter · API key configured via ERB_OPENROUTER_API_KEY"
+    assert "…abcd" not in line_or
     line_or_zdr = format_auth_line("openrouter", zdr=True)
     assert (
-        "Auth: OpenRouter (ZDR enforced) · API key …abcd (from ERB_OPENROUTER_API_KEY)"
-        in line_or_zdr
+        line_or_zdr
+        == "Auth: OpenRouter (ZDR enforced) · API key configured via ERB_OPENROUTER_API_KEY"
     )
+    assert "…abcd" not in line_or_zdr
 
     # 5. Ollama
     line_ollama = format_auth_line("ollama")
@@ -466,7 +476,8 @@ def test_format_auth_line_ollama_cloud_vs_local(monkeypatch: pytest.MonkeyPatch)
     # Cloud model with explicit API key
     monkeypatch.setenv("OLLAMA_API_KEY", "ollama_key_1234abcd")
     line_keyed = format_auth_line("ollama", model="nemotron-3-super:cloud")
-    assert "Auth: Ollama · API key …abcd (from OLLAMA_API_KEY)" in line_keyed
+    assert line_keyed == "Auth: Ollama · API key configured via OLLAMA_API_KEY"
+    assert "…abcd" not in line_keyed
 
 
 # Test 17: explain_vertex_error and is_non_retryable_auth_error ignore Ollama/OpenRouter
@@ -478,3 +489,219 @@ def test_vertex_diagnostics_never_claim_ollama_or_openrouter_errors() -> None:
         is False
     )
     assert is_non_retryable_auth_error(Exception("OpenRouter 401 unauthorized")) is False
+
+
+def test_vertex_auth_line_dotenv_source_and_privacy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify .env source attribution avoids claiming CLI flags and hides raw project IDs."""
+    erb_home = tmp_path / "home"
+    monkeypatch.setenv("ERB_HOME", str(erb_home))
+    monkeypatch.delenv("ERB_VERTEX_PROJECT", raising=False)
+    monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
+    monkeypatch.delenv("ERB_VERTEX_LOCATION", raising=False)
+    monkeypatch.delenv("GOOGLE_CLOUD_LOCATION", raising=False)
+    monkeypatch.delenv("ERB_VERTEX_API_KEY", raising=False)
+
+    global_env = erb_home / ".erboard" / ".env"
+    global_env.parent.mkdir(parents=True, exist_ok=True)
+    global_env.write_text(
+        "ERB_VERTEX_PROJECT=my-secret-proj-123\nERB_VERTEX_LOCATION=us-central1\n",
+        encoding="utf-8",
+    )
+    load_layered_env()
+
+    config = LLMConfig(
+        provider=LLMProviderName.VERTEX_AI,
+        vertex_project="my-secret-proj-123",
+        vertex_location="us-central1",
+    )
+    state = resolve_vertex_auth(config, project_from_cli=False, location_from_cli=False)
+    assert state.project_source == "~/.erboard/.env"
+    assert state.location_source == "~/.erboard/.env"
+
+    line = format_auth_line(
+        "vertex-ai",
+        config=config,
+        project_from_cli=False,
+        location_from_cli=False,
+    )
+    assert "my-secret-proj-123" not in line
+    assert line == "Auth: Vertex AI · ADC project configured in ~/.erboard/.env @ us-central1"
+    assert "--vertex-project" not in line
+    assert "--vertex-location" not in line
+
+    # Explicit --vertex-location flag is noted when passed from CLI
+    line_loc_cli = format_auth_line(
+        "vertex-ai",
+        config=config,
+        project_from_cli=False,
+        location_from_cli=True,
+    )
+    assert "my-secret-proj-123" not in line_loc_cli
+    assert "location from --vertex-location" in line_loc_cli
+    assert "--vertex-project" not in line_loc_cli
+
+    # Conflict suffix preserved when Express API key is also present
+    monkeypatch.setenv("ERB_VERTEX_API_KEY", "AQ.conflict1234abcd")
+    line_conflict = format_auth_line(
+        "vertex-ai",
+        config=config,
+        project_from_cli=False,
+        location_from_cli=False,
+    )
+    assert "my-secret-proj-123" not in line_conflict
+    assert "ADC project configured in ~/.erboard/.env @ us-central1 · API key ignored" in (
+        line_conflict
+    )
+
+
+def test_explain_vertex_error_billing_gate_vs_genuine_iam() -> None:
+    """Distinguish billing/region-eligibility 403 from genuine missing IAM role 403."""
+    billing_msg = (
+        "403 PERMISSION_DENIED: Access requires an eligible paid billing account "
+        "in a supported region, subject to our terms and policies."
+    )
+    billing_exc = Exception(billing_msg)
+    billing_exp = explain_vertex_error(billing_exc)
+    assert billing_exp is not None
+    assert billing_exp.error_type == "billing_or_region_restricted"
+    assert is_non_retryable_auth_error(billing_exc) is True
+
+    rendered_billing = billing_exp.render()
+    assert "billing or region eligibility" in rendered_billing
+    assert "eligible paid billing account" in rendered_billing
+    assert "--gemini" in rendered_billing
+    assert "gemini-4-hydrogen" in rendered_billing
+    assert "add-iam-policy-binding" not in rendered_billing
+    assert "missing IAM role" not in rendered_billing
+
+    # Genuine IAM 403 still produces roles/aiplatform.user guidance
+    iam_exc = Exception(
+        "403 PERMISSION_DENIED: Permission 'aiplatform.endpoints.predict' denied "
+        "on resource //aiplatform.googleapis.com/projects/demo-proj"
+    )
+    iam_exp = explain_vertex_error(iam_exc)
+    assert iam_exp is not None
+    assert iam_exp.error_type == "permission_denied_iam"
+    rendered_iam = iam_exp.render()
+    assert "roles/aiplatform.user" in rendered_iam
+    assert "add-iam-policy-binding" in rendered_iam
+
+
+def test_format_auth_line_dotenv_and_error_panels_redact_credentials(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify .env Auth lines and provider error panels omit raw project IDs and key fragments."""
+    from erboard.llm.vertex_diagnostics import (
+        check_gemini_fatal_error,
+        check_openrouter_fatal_error,
+    )
+
+    erb_home = tmp_path / "home"
+    monkeypatch.setenv("ERB_HOME", str(erb_home))
+    for var in (
+        "ERB_GEMINI_API_KEY",
+        "ERB_OPENROUTER_API_KEY",
+        "ERB_VERTEX_API_KEY",
+        "OLLAMA_API_KEY",
+        "ERB_OLLAMA_API_KEY",
+        "ERB_VERTEX_PROJECT",
+        "GOOGLE_CLOUD_PROJECT",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    env_file = erb_home / ".erboard" / ".env"
+    env_file.parent.mkdir(parents=True, exist_ok=True)
+    env_file.write_text(
+        "\n".join(
+            [
+                "ERB_GEMINI_API_KEY=AIzaSyDotEnvSecret1111",
+                "ERB_OPENROUTER_API_KEY=sk-or-v1-DotEnvSecret2222",
+                "ERB_VERTEX_API_KEY=AQ.DotEnvSecret3333",
+                "OLLAMA_API_KEY=ollama_dotenv_4444",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    load_layered_env()
+
+    gem_line = format_auth_line("gemini")
+    assert gem_line == "Auth: Gemini · API key configured in ~/.erboard/.env"
+    assert "…1111" not in gem_line
+
+    # Programmatic override differing from env var uses --api-key
+    gem_override = format_auth_line("gemini", api_key="AIzaSyOverride9999")
+    assert gem_override == "Auth: Gemini · API key configured via --api-key"
+    assert "…9999" not in gem_override
+
+    or_line = format_auth_line("openrouter", zdr=True)
+    assert or_line == "Auth: OpenRouter (ZDR enforced) · API key configured in ~/.erboard/.env"
+    assert "…2222" not in or_line
+
+    vx_line = format_auth_line("vertex-ai")
+    assert vx_line == "Auth: Vertex AI · Express key configured in ~/.erboard/.env"
+    assert "AQ.…3333" not in vx_line
+
+    ol_line = format_auth_line("ollama")
+    assert ol_line == "Auth: Ollama · API key configured in ~/.erboard/.env"
+    assert "…4444" not in ol_line
+
+    # Vertex error panel Using: line omits raw project ID and masked key fragments
+    billing_exc = Exception(
+        "403 PERMISSION_DENIED: Access requires an eligible paid billing account "
+        "in a supported region."
+    )
+    billing_exp = explain_vertex_error(billing_exc)
+    assert billing_exp is not None
+    adc_state = VertexAuthState(
+        mode="adc_project",
+        project="my-secret-proj-123",
+        project_source="~/.erboard/.env",
+        location="global",
+        location_source="default",
+        key_source=None,
+        ignored_gemini_key=False,
+        adc_available=True,
+        gcloud_installed=True,
+        gcloud_project_hint=None,
+    )
+    adc_panel = billing_exp.render(state=adc_state)
+    assert "Using: ADC project configured in ~/.erboard/.env @ global" in adc_panel
+    assert "my-secret-proj-123" not in adc_panel
+
+    express_state = VertexAuthState(
+        mode="express_key",
+        project=None,
+        project_source=None,
+        location="global",
+        location_source="default",
+        key_source="~/.erboard/.env",
+        ignored_gemini_key=False,
+        adc_available=False,
+        gcloud_installed=False,
+        gcloud_project_hint=None,
+    )
+    key_exp = explain_vertex_error("403 API_KEY_SERVICE_BLOCKED", state=express_state)
+    assert key_exp is not None
+    express_panel = key_exp.render(state=express_state)
+    assert "Using: Express API key configured in ~/.erboard/.env" in express_panel
+    assert "AQ.…3333" not in express_panel
+
+    # Gemini and OpenRouter fatal error Using: lines omit masked key fragments
+    is_fatal_gem, _, gem_body = check_gemini_fatal_error(
+        Exception("401 API_KEY_INVALID"), model="gemini-3.5-flash-lite"
+    )
+    assert is_fatal_gem is True
+    assert "Using: Gemini API key configured in ~/.erboard/.env" in gem_body
+    assert "…1111" not in gem_body
+
+    is_fatal_or, _, or_body = check_openrouter_fatal_error(
+        Exception("401 invalid api key"), model="anthropic/claude-3.5-sonnet"
+    )
+    assert is_fatal_or is True
+    assert "Using: OpenRouter API key configured in ~/.erboard/.env" in or_body
+    assert "…2222" not in or_body

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -24,6 +26,7 @@ class ReviewStarted:
     mode: str | None = None
     auth_line: str | None = None
     zdr: bool = False
+    thinking_level: str | None = None
 
 
 @dataclass(frozen=True)
@@ -175,6 +178,15 @@ ProgressEvent = (
 )
 
 
+def _format_elapsed(seconds: float) -> str:
+    """Format elapsed seconds for live spinner display (e.g. '45s' or '1m 05s')."""
+    total = max(0, int(seconds))
+    if total < 60:
+        return f"{total}s"
+    mins, secs = divmod(total, 60)
+    return f"{mins}m {secs:02d}s"
+
+
 def _format_token_count(n: int) -> str:
     if n >= 1000:
         val = n / 1000
@@ -211,12 +223,25 @@ class CLIProgressReporter:
 
     _ACTIVE_INSTANCE: CLIProgressReporter | None = None
 
-    def __init__(self, console: Console | None = None, *, debug: bool = False) -> None:
+    def __init__(
+        self,
+        console: Console | None = None,
+        *,
+        debug: bool = False,
+        enable_elapsed_timer: bool | None = None,
+        timer_interval: float = 0.5,
+    ) -> None:
         self.console = console or Console(stderr=True)
         self.debug = debug
         self.events: list[Any] = []
         self._status: Status | None = None
         self._status_text: str = ""
+        self._status_started_at: float = 0.0
+        self._enable_elapsed_timer = enable_elapsed_timer
+        self._timer_interval = timer_interval
+        self._status_lock = threading.Lock()
+        self._timer_stop: threading.Event | None = None
+        self._timer_thread: threading.Thread | None = None
         CLIProgressReporter._ACTIVE_INSTANCE = self
 
     @property
@@ -224,14 +249,60 @@ class CLIProgressReporter:
         """Current status message text."""
         return self._status_text
 
+    def _should_run_timer(self) -> bool:
+        if self._enable_elapsed_timer is not None:
+            return bool(self._enable_elapsed_timer)
+        return bool(self.console.is_terminal)
+
+    def _render_status_message(self, base_message: str, started_at: float) -> str:
+        if self._should_run_timer():
+            elapsed = _format_elapsed(time.monotonic() - started_at)
+            return f"{base_message} [dim]({elapsed})[/dim]"
+        return base_message
+
+    def _timer_loop(self, stop_event: threading.Event) -> None:
+        while not stop_event.wait(self._timer_interval):
+            with self._status_lock:
+                if stop_event.is_set() or self._status is None:
+                    return
+                display_msg = self._render_status_message(
+                    self._status_text,
+                    self._status_started_at,
+                )
+                try:
+                    self._status.update(display_msg)
+                except Exception:
+                    return
+
+    def _start_timer_locked(self) -> None:
+        if self._status is None or not self._should_run_timer():
+            return
+        if self._timer_thread is not None and self._timer_thread.is_alive():
+            return
+        stop_event = threading.Event()
+        thread = threading.Thread(
+            target=self._timer_loop,
+            args=(stop_event,),
+            name="erboard-progress-timer",
+            daemon=True,
+        )
+        self._timer_stop = stop_event
+        self._timer_thread = thread
+        thread.start()
+
     def update_status(self, message: str) -> None:
         """Update live status message without interrupting spinner."""
-        self._status_text = message
-        if self._status is None:
-            self._status = self.console.status(message, spinner="dots")
-            self._status.start()
-        else:
-            self._status.update(message)
+        with self._status_lock:
+            self._status_text = message
+            if self._status is None:
+                self._status_started_at = time.monotonic()
+                display_msg = self._render_status_message(message, self._status_started_at)
+                self._status = self.console.status(display_msg, spinner="dots")
+                self._status.start()
+                self._start_timer_locked()
+            else:
+                display_msg = self._render_status_message(message, self._status_started_at)
+                self._status.update(display_msg)
 
     @classmethod
     def get_active(cls) -> CLIProgressReporter | None:
@@ -239,18 +310,35 @@ class CLIProgressReporter:
         return cls._ACTIVE_INSTANCE
 
     def _start_status(self, message: str) -> None:
-        self._status_text = message
-        if self._status is None:
-            self._status = self.console.status(message, spinner="dots")
-            self._status.start()
-        else:
-            self._status.update(message)
+        with self._status_lock:
+            now = time.monotonic()
+            self._status_text = message
+            self._status_started_at = now
+            display_msg = self._render_status_message(message, now)
+            if self._status is None:
+                self._status = self.console.status(display_msg, spinner="dots")
+                self._status.start()
+            else:
+                self._status.update(display_msg)
+            self._start_timer_locked()
 
     def _stop_status(self) -> None:
-        if self._status is not None:
-            self._status.stop()
-            self._status = None
-            self._status_text = ""
+        with self._status_lock:
+            stop_event = self._timer_stop
+            thread = self._timer_thread
+            self._timer_stop = None
+            self._timer_thread = None
+            if stop_event is not None:
+                stop_event.set()
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=1.0)
+        with self._status_lock:
+            if self._status is not None:
+                try:
+                    self._status.stop()
+                finally:
+                    self._status = None
+                    self._status_text = ""
 
     def on_event(self, event: Any) -> None:
         """Record and render a review progress event."""
@@ -276,7 +364,12 @@ class CLIProgressReporter:
             else:
                 provider_display = event.provider.capitalize()
             self.console.print(f"Provider:   [cyan]{provider_display}[/cyan]")
-            self.console.print(f"Model:      [cyan]{event.model}[/cyan]")
+            if event.thinking_level:
+                self.console.print(
+                    f"Model:      [cyan]{event.model}[/cyan] (thinking: {event.thinking_level})"
+                )
+            else:
+                self.console.print(f"Model:      [cyan]{event.model}[/cyan]")
             if event.auth_line:
                 self.console.print(event.auth_line)
             self.console.print()
@@ -367,6 +460,7 @@ class CLIProgressReporter:
                 f"before synthesis: {names}",
                 soft_wrap=True,
             )
+            self._start_status(f"[recovery] retrying {names}...")
 
         elif isinstance(event, SpecialistReviewCompleted):
             self._stop_status()

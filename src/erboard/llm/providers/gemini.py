@@ -3,14 +3,18 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
+import warnings
 from collections.abc import Callable
 from copy import deepcopy
 from typing import Any, TypeVar
 
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import BaseModel, ValidationError
 
+from erboard.llm.config import normalize_thinking_level
 from erboard.llm.defaults import DEFAULT_MAX_RETRIES
 from erboard.llm.errors import (
     LLMConfigurationError,
@@ -41,6 +45,35 @@ from erboard.logging import get_logger, log_event
 _logger = get_logger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
+
+
+class _NonRetryableGeminiError(ValueError):
+    """Internal sentinel that bypasses execute_with_retry for deterministic 400/404 errors."""
+
+    def __init__(self, original: Exception) -> None:
+        super().__init__(str(original))
+        self.original = original
+
+
+def _is_non_retryable_client_error(exc: BaseException) -> bool:
+    """Return True for deterministic HTTP 400 (INVALID_ARGUMENT) or 404 (NOT_FOUND) errors."""
+    cur: BaseException | None = exc
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        is_client_err = (
+            isinstance(cur, genai_errors.ClientError) or type(cur).__name__ == "ClientError"
+        )
+        if is_client_err:
+            code = getattr(cur, "code", None)
+            if code is None:
+                code = getattr(cur, "status_code", None)
+            status = getattr(cur, "status", None)
+            status_upper = status.strip().upper() if isinstance(status, str) else ""
+            if code in (400, 404) or status_upper in ("INVALID_ARGUMENT", "NOT_FOUND"):
+                return True
+        cur = cur.__cause__ or cur.__context__
+    return False
 
 
 def _format_gemini_error(exc: Exception, is_vertex: bool = False) -> str:
@@ -85,6 +118,7 @@ class GeminiProvider(LLMProvider):
     project: str | None = None
     location: str | None = None
     api_key: str | None = None
+    thinking_level: str | None = None
 
     def __init__(
         self,
@@ -97,6 +131,7 @@ class GeminiProvider(LLMProvider):
         vertexai: bool = False,
         project: str | None = None,
         location: str | None = None,
+        thinking_level: str | None = None,
         **kwargs: Any,
     ) -> None:
         key = api_key or kwargs.get("api_key")
@@ -140,6 +175,11 @@ class GeminiProvider(LLMProvider):
         if not chosen_model:
             raise LLMConfigurationError("ERB_LLM_MODEL is not configured.")
 
+        try:
+            self.thinking_level = normalize_thinking_level(thinking_level, label="thinking_level")
+        except ValueError as exc:
+            raise LLMConfigurationError(str(exc)) from exc
+
         self.model = chosen_model
         self.timeout = timeout
         self.max_retries = max_retries if max_retries is not None else DEFAULT_MAX_RETRIES
@@ -172,6 +212,80 @@ class GeminiProvider(LLMProvider):
                 api_key=self.api_key,
                 http_options=http_options,
             )
+
+    def _emit_debug(self, message: str) -> None:
+        """Emit diagnostic message to debug_sink or sys.stderr without polluting stdout."""
+        if self.debug_sink is not None:
+            self.debug_sink(message)
+        else:
+            sys.stderr.write(message + "\n")
+            sys.stderr.flush()
+
+    def _run_with_retry(
+        self,
+        operation: Callable[[], Any],
+        *,
+        retry_budget: Any = None,
+    ) -> Any:
+        """Execute an SDK call via execute_with_retry, failing fast on 400/404 ClientErrors."""
+
+        def _guarded() -> Any:
+            try:
+                return operation()
+            except Exception as exc:
+                if _is_non_retryable_client_error(exc):
+                    raise _NonRetryableGeminiError(exc) from exc
+                raise
+
+        try:
+            return execute_with_retry(
+                _guarded,
+                max_retries=self.max_retries,
+                agent_name=self.active_agent,
+                debug=self.debug,
+                debug_sink=self.debug_sink,
+                retry_budget=retry_budget,
+            )
+        except _NonRetryableGeminiError as wrapper:
+            raise wrapper.original from wrapper.__cause__
+
+    def _apply_thinking_config(
+        self,
+        config_kwargs: dict[str, Any],
+        *,
+        model_name: str,
+    ) -> None:
+        """Attach thinking_config and emit diagnostics when thinking_level is explicitly set."""
+        if self.thinking_level is None:
+            return
+        if self.thinking_level == "xhigh":
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore",
+                    message=r".*is not a valid ThinkingLevel",
+                    category=UserWarning,
+                )
+                config_kwargs["thinking_config"] = types.ThinkingConfig(
+                    thinking_level=self.thinking_level,
+                )
+        else:
+            config_kwargs["thinking_config"] = types.ThinkingConfig(
+                thinking_level=self.thinking_level,
+            )
+        prefix = f"[{self.active_agent}]" if self.active_agent else "[gemini]"
+        if self.debug:
+            self._emit_debug(f"{prefix} thinking_level: {self.thinking_level}")
+        log_event(
+            _logger,
+            logging.DEBUG,
+            "gemini_thinking_level",
+            f"{prefix} using thinking_level={self.thinking_level}",
+            data={
+                "model": model_name,
+                "thinking_level": self.thinking_level,
+                "vertexai": self.vertexai,
+            },
+        )
 
     def generate(
         self,
@@ -214,6 +328,7 @@ class GeminiProvider(LLMProvider):
         }
         if system_prompt:
             config_kwargs["system_instruction"] = system_prompt
+        self._apply_thinking_config(config_kwargs, model_name=self.model)
 
         config = types.GenerateContentConfig(**config_kwargs)
 
@@ -225,13 +340,7 @@ class GeminiProvider(LLMProvider):
             )
 
         try:
-            response = execute_with_retry(
-                _call,
-                max_retries=self.max_retries,
-                agent_name=self.active_agent,
-                debug=self.debug,
-                debug_sink=self.debug_sink,
-            )
+            response = self._run_with_retry(_call)
         except Exception as exc:
             raise LLMProviderError(
                 f"Gemini request failed: {_format_gemini_error(exc, is_vertex=self.vertexai)}"
@@ -317,6 +426,7 @@ class GeminiProvider(LLMProvider):
             }
             if current_temp is not None:
                 config_kwargs["temperature"] = current_temp
+            self._apply_thinking_config(config_kwargs, model_name=model_to_use)
 
             config = types.GenerateContentConfig(**config_kwargs)
 
@@ -332,14 +442,7 @@ class GeminiProvider(LLMProvider):
 
             content: str | None = None
             try:
-                response = execute_with_retry(
-                    _call,
-                    max_retries=self.max_retries,
-                    agent_name=self.active_agent,
-                    debug=self.debug,
-                    debug_sink=self.debug_sink,
-                    retry_budget=budget,
-                )
+                response = self._run_with_retry(_call, retry_budget=budget)
                 self.last_usage = self._extract_usage(response)
                 content = getattr(response, "text", None)
                 if not content:
@@ -440,13 +543,7 @@ class GeminiProvider(LLMProvider):
             )
 
         try:
-            return execute_with_retry(
-                _call,
-                max_retries=self.max_retries,
-                agent_name=self.active_agent,
-                debug=self.debug,
-                debug_sink=self.debug_sink,
-            )
+            return self._run_with_retry(_call)
         except Exception as exc:
             raise LLMProviderError(
                 f"Gemini request failed: {_format_gemini_error(exc, is_vertex=self.vertexai)}"
@@ -485,6 +582,7 @@ class GeminiProvider(LLMProvider):
 
         if request.temperature is not None:
             config_kwargs["temperature"] = request.temperature
+        self._apply_thinking_config(config_kwargs, model_name=request.model or self.model)
 
         return types.GenerateContentConfig(
             **config_kwargs,
