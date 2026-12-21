@@ -241,6 +241,7 @@ class AgentRunner:
         checkpoint_dir: Path | None = None,
         resume: bool = True,
         cleanup_checkpoint: bool = True,
+        analysis_duration_seconds: float | None = None,
     ) -> ReviewState:
         """Run all applicable agents and return the resulting ReviewState."""
 
@@ -340,7 +341,12 @@ class AgentRunner:
                 repository_path,
                 intelligence=intelligence,
             )
-            analysis_duration = self.clock.monotonic() - analysis_started_monotonic
+            measured_analysis_duration = self.clock.monotonic() - analysis_started_monotonic
+            analysis_duration = (
+                analysis_duration_seconds
+                if had_intelligence and analysis_duration_seconds is not None
+                else measured_analysis_duration
+            )
             if not had_intelligence:
                 app_ctx = getattr(state.repository, "application_context", None)
                 analyzed_types = list(

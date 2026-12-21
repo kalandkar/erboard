@@ -3695,3 +3695,206 @@ def test_cli_thinking_level_incompatible_model_exits_2(
         assert "thinking_budget" in flat_stderr
         mock_factory.assert_not_called()
         mock_runner_cls.assert_not_called()
+
+
+def test_cli_startup_spinner_stages_and_cleanup_on_tty(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify TTY startup spinner displays all three stages and stops before run_review."""
+    _clear_erb_env(monkeypatch)
+    events: list[str] = []
+    mock_state = _mock_review_state(tmp_path)
+
+    class _FakeStatus:
+        def start(self) -> None:
+            events.append("start:initial")
+
+        def update(self, msg: str) -> None:
+            events.append(f"update:{msg}")
+
+        def stop(self) -> None:
+            events.append("stop")
+
+    class _FakeConsole:
+        def __init__(self, *, stderr: bool = False) -> None:
+            self.stderr = stderr
+            self.is_terminal = True
+
+        def status(self, message: str, spinner: str = "dots") -> _FakeStatus:
+            events.append(f"status:{message}")
+            return _FakeStatus()
+
+    def _fake_run_review(*args: object, **kwargs: object) -> object:
+        events.append("run_review")
+        return mock_state
+
+    with (
+        patch("erboard.cli.Console", _FakeConsole),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", side_effect=_fake_run_review),
+    ):
+        res = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--gemini", "--no-serve", "-y"],
+        )
+
+    assert res.exit_code == 0
+    assert "status:Initializing Gemini client and credentials..." in events
+    assert "update:Analyzing repository structure..." in events
+    assert "update:Resolving review plan and checkpoints..." in events
+    # Spinner must stop cleanly before run_review prints the header banner
+    assert events.index("stop") < events.index("run_review")
+
+
+def test_cli_startup_spinner_stops_on_vertex_config_error_and_clean_exit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify VertexConfigurationError stops the startup spinner and exits with code 2."""
+    from erboard.llm.vertex_diagnostics import VertexAuthState
+
+    _clear_erb_env(monkeypatch)
+    stopped = False
+    printed_panels: list[str] = []
+
+    class _FakeStatus:
+        def start(self) -> None:
+            pass
+
+        def update(self, msg: str) -> None:
+            pass
+
+        def stop(self) -> None:
+            nonlocal stopped
+            stopped = True
+
+    class _FakeConsole:
+        def __init__(self, *, stderr: bool = False) -> None:
+            self.stderr = stderr
+            self.is_terminal = True
+
+        def status(self, message: str, spinner: str = "dots") -> _FakeStatus:
+            return _FakeStatus()
+
+        def print(self, obj: object, *args: object, **kwargs: object) -> None:
+            printed_panels.append(str(obj))
+
+    unconfigured = VertexAuthState(
+        mode="none",
+        project=None,
+        project_source=None,
+        location="global",
+        location_source=None,
+        key_source=None,
+        ignored_gemini_key=False,
+        adc_available=False,
+        gcloud_installed=False,
+        gcloud_project_hint=None,
+    )
+    with (
+        patch("erboard.cli.Console", _FakeConsole),
+        patch("erboard.llm.vertex_diagnostics.resolve_vertex_auth", return_value=unconfigured),
+        patch("erboard.cli.RepositoryAnalyzer") as mock_analyzer,
+        patch("erboard.cli.create_llm_provider") as mock_factory,
+    ):
+        res = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--vertex-ai", "--no-serve", "-y"],
+        )
+
+    assert res.exit_code == 2
+    assert stopped is True
+    assert printed_panels
+    mock_analyzer.assert_not_called()
+    mock_factory.assert_not_called()
+
+
+def test_cli_startup_spinner_suppressed_for_json_format_stdout_purity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify --format json never starts the startup spinner and emits valid JSON on stdout."""
+    _clear_erb_env(monkeypatch)
+    status_called = False
+    mock_state = _mock_review_state(tmp_path)
+
+    class _FakeConsole:
+        def __init__(self, *, stderr: bool = False) -> None:
+            self.stderr = stderr
+            self.is_terminal = True
+
+        def status(self, message: str, spinner: str = "dots") -> object:
+            nonlocal status_called
+            status_called = True
+            raise AssertionError("Startup spinner must not start in --format json mode")
+
+        def print(self, *args: object, **kwargs: object) -> None:
+            pass
+
+    with (
+        patch("erboard.cli.Console", _FakeConsole),
+        patch("erboard.cli.create_llm_provider"),
+        patch("erboard.cli.AgentRunner.run_review", return_value=mock_state),
+    ):
+        res = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--gemini", "--format", "json", "--no-serve", "-y"],
+        )
+
+    assert res.exit_code == 0
+    assert status_called is False
+    parsed = json.loads(res.stdout)
+    assert isinstance(parsed, dict)
+    assert "findings" in parsed
+
+
+def test_cli_reuses_precomputed_analysis_and_preserves_duration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify RepositoryAnalyzer runs once and forwards real scan duration."""
+    import io
+
+    from rich.console import Console
+
+    from erboard.progress import CLIProgressReporter, RepositoryAnalysisCompleted
+
+    _clear_erb_env(monkeypatch)
+    (tmp_path / "app.py").write_text("print('hi')", encoding="utf-8")
+
+    real_intel = RepositoryAnalyzer(tmp_path).analyze()
+    call_count = 0
+    perf_values = iter([100.0, 100.42])
+
+    class _CountingAnalyzer:
+        def __init__(self, path: Path) -> None:
+            self.path = path
+
+        def analyze(self) -> object:
+            nonlocal call_count
+            call_count += 1
+            return real_intel
+
+    from erboard.llm.mock import MockLLMProvider
+
+    mock_llm = MockLLMProvider('{"summary": "Analysis", "confidence": 0.9, "key_observations": []}')
+    reporter = CLIProgressReporter(console=Console(file=io.StringIO(), force_terminal=False))
+
+    with (
+        patch("erboard.cli.RepositoryAnalyzer", _CountingAnalyzer),
+        patch("erboard.agents.runner.RepositoryAnalyzer", _CountingAnalyzer),
+        patch("erboard.cli.create_llm_provider", return_value=mock_llm),
+        patch("erboard.cli.CLIProgressReporter", return_value=reporter),
+        patch("erboard.cli.time.perf_counter", side_effect=lambda: next(perf_values)),
+    ):
+        res = runner.invoke(
+            app,
+            ["review", str(tmp_path), "--gemini", "--profile", "quality", "--no-serve", "-y"],
+        )
+
+    assert res.exit_code == 0
+    assert call_count == 1
+    completed = [e for e in reporter.events if isinstance(e, RepositoryAnalysisCompleted)]
+    assert len(completed) == 1
+    assert completed[0].duration == pytest.approx(0.42, abs=1e-6)

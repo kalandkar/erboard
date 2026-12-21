@@ -1972,168 +1972,220 @@ def review(
                     log_session=log_session,
                 )
 
-                analysis_start = time.monotonic()
-                intelligence = RepositoryAnalyzer(
-                    review_config.repository,
-                ).analyze()
-                analysis_duration = time.monotonic() - analysis_start
-                app_ctx = getattr(intelligence, "application_context", None)
-                analyzed_types = list(
-                    getattr(app_ctx, "types", None)
-                    or getattr(app_ctx, "application_types", None)
-                    or []
+                startup_console = Console(stderr=True)
+                use_startup_spinner = bool(
+                    review_config.progress
+                    and review_config.output_format != OutputFormat.JSON
+                    and startup_console.is_terminal
                 )
-                log_event(
-                    _cli_logger,
-                    logging.INFO,
-                    "repository_analysis_complete",
-                    f"Static repository analysis completed in {analysis_duration:.2f}s",
-                    data={
-                        "project_types": analyzed_types,
-                        "file_count": len(getattr(intelligence, "files", []) or []),
-                        "languages": list(getattr(intelligence, "languages", {}) or {}),
-                        "duration_seconds": round(analysis_duration, 3),
-                    },
+                provider_labels = {
+                    LLMProviderName.GEMINI: "Gemini",
+                    LLMProviderName.VERTEX_AI: "Vertex AI",
+                    LLMProviderName.OPENROUTER: "OpenRouter",
+                    LLMProviderName.OLLAMA: "Ollama",
+                }
+                provider_label = provider_labels.get(
+                    config.provider, str(config.provider).capitalize()
                 )
-
-                loaded_agent_config = AgentConfigLoader().load(
-                    target_repo=review_config.repository,
-                    config_path=review_config.agent_config,
-                    trust_repo_config=review_config.trust_repo_config,
-                )
-
-                if config.provider == LLMProviderName.VERTEX_AI:
-                    from erboard.llm.vertex_diagnostics import (
-                        format_vertex_unconfigured_panel,
-                        resolve_vertex_auth,
+                startup_status = (
+                    startup_console.status(
+                        f"Initializing {provider_label} client and credentials...",
+                        spinner="dots",
                     )
-
-                    v_state = resolve_vertex_auth(config)
-                    if v_state.mode == "none":
-                        is_interactive = (
-                            sys.stdin.isatty()
-                            and sys.stdout.isatty()
-                            and "CI" not in os.environ
-                            and "PYTEST_CURRENT_TEST" not in os.environ
-                        )
-                        if is_interactive:
-                            from erboard.llm.settings import prompt_and_save_api_key
-
-                            config = prompt_and_save_api_key(config)
-                            v_state = resolve_vertex_auth(config)
-
-                        if v_state.mode == "none":
-                            msg = format_vertex_unconfigured_panel(
-                                v_state,
-                                target_repo=str(review_config.repository),
-                            )
-                            raise VertexConfigurationError(msg)
-                elif (
-                    config.provider in (LLMProviderName.GEMINI, LLMProviderName.OPENROUTER)
-                    and not config.api_key
-                    and sys.stdin.isatty()
-                    and sys.stdout.isatty()
-                    and "CI" not in os.environ
-                    and "PYTEST_CURRENT_TEST" not in os.environ
-                ):
-                    from erboard.llm.settings import prompt_and_save_api_key
-
-                    config = prompt_and_save_api_key(config)
-
-                provider_instance = create_llm_provider(config)
-
-                # Isolated Hiring Signals workflow
-                if is_hiring_signals:
-                    _run_hiring_signals_workflow(
-                        review_config=review_config,
-                        intelligence=intelligence,
-                        config=config,
-                        provider_instance=provider_instance,
-                        serve=serve,
-                        fresh=fresh,
-                        analysis_duration=analysis_duration,
-                        log_session=log_session,
-                    )
-                    return
-
-                registry = create_default_agent_registry(
-                    provider_instance,
-                )
-
-                parsed_skip = parse_skip_agents(review_config.skip)
-                validate_skip_agents(parsed_skip, registry)
-
-                profile_resolver = ReviewProfileResolver(registry)
-                requested_agents = profile_resolver.resolve(
-                    review_config.profiles,
-                    intelligence=intelligence,
-                    agent_config=loaded_agent_config,
-                )
-
-                # Standard engineering review: never run hiring-signals
-                requested_agents = [name for name in requested_agents if name != "hiring-signals"]
-                if parsed_skip:
-                    skip_set = set(parsed_skip)
-                    requested_agents = [name for name in requested_agents if name not in skip_set]
-
-                execution_plan = AgentDependencyResolver(
-                    registry.all(),
-                ).resolve(
-                    requested_agents,
-                )
-                log_event(
-                    _cli_logger,
-                    logging.INFO,
-                    "execution_plan_resolved",
-                    f"Resolved execution plan ({len(execution_plan)} agents)",
-                    data={
-                        "profile": review_config.profile_str,
-                        "agents": [a.name for a in execution_plan],
-                        "skipped_agents": list(parsed_skip),
-                    },
-                )
-
-                should_resume = True
-                if fresh:
-                    should_resume = False
-                elif "PYTEST_CURRENT_TEST" in os.environ:
-                    should_resume = False
-
-                repo_name = Path(review_config.repository).resolve().name
-                from erboard.reporting.html_dashboard import sanitize_project_name
-
-                proj_name = sanitize_project_name(
-                    intelligence.repository_name if intelligence else repo_name
-                )
-
-                if fresh:
-                    from erboard.review.checkpoint import delete_checkpoint
-
-                    delete_checkpoint(proj_name)
-
-                progress_reporter = (
-                    CLIProgressReporter(debug=review_config.debug)
-                    if review_config.progress
+                    if use_startup_spinner
                     else None
                 )
+                if startup_status is not None:
+                    startup_status.start()
 
-                runner = AgentRunner(
-                    agents=execution_plan,
-                    llm=provider_instance,
-                    provider=str(config.provider),
-                    model=config.model,
-                    profile=review_config.profile_str,
-                    progress=progress_reporter,
-                    fail_fast=fail_fast,
-                    zdr=config.openrouter_zdr,
-                    thinking_level=config.thinking_level,
-                )
+                try:
+                    if config.provider == LLMProviderName.VERTEX_AI:
+                        from erboard.llm.vertex_diagnostics import (
+                            format_vertex_unconfigured_panel,
+                            resolve_vertex_auth,
+                        )
+
+                        v_state = resolve_vertex_auth(config)
+                        if v_state.mode == "none":
+                            is_interactive = (
+                                sys.stdin.isatty()
+                                and sys.stdout.isatty()
+                                and "CI" not in os.environ
+                                and "PYTEST_CURRENT_TEST" not in os.environ
+                            )
+                            if is_interactive:
+                                if startup_status is not None:
+                                    startup_status.stop()
+                                from erboard.llm.settings import prompt_and_save_api_key
+
+                                config = prompt_and_save_api_key(config)
+                                if startup_status is not None:
+                                    startup_status.start()
+                                v_state = resolve_vertex_auth(config)
+
+                            if v_state.mode == "none":
+                                msg = format_vertex_unconfigured_panel(
+                                    v_state,
+                                    target_repo=str(review_config.repository),
+                                )
+                                raise VertexConfigurationError(msg)
+                    elif (
+                        config.provider in (LLMProviderName.GEMINI, LLMProviderName.OPENROUTER)
+                        and not config.api_key
+                        and sys.stdin.isatty()
+                        and sys.stdout.isatty()
+                        and "CI" not in os.environ
+                        and "PYTEST_CURRENT_TEST" not in os.environ
+                    ):
+                        if startup_status is not None:
+                            startup_status.stop()
+                        from erboard.llm.settings import prompt_and_save_api_key
+
+                        config = prompt_and_save_api_key(config)
+                        if startup_status is not None:
+                            startup_status.start()
+
+                    provider_instance = create_llm_provider(config)
+
+                    if startup_status is not None:
+                        startup_status.update("Analyzing repository structure...")
+                    analysis_start = time.perf_counter()
+                    intelligence = RepositoryAnalyzer(
+                        review_config.repository,
+                    ).analyze()
+                    analysis_duration = time.perf_counter() - analysis_start
+                    app_ctx = getattr(intelligence, "application_context", None)
+                    analyzed_types = list(
+                        getattr(app_ctx, "types", None)
+                        or getattr(app_ctx, "application_types", None)
+                        or []
+                    )
+                    log_event(
+                        _cli_logger,
+                        logging.INFO,
+                        "repository_analysis_complete",
+                        f"Static repository analysis completed in {analysis_duration:.2f}s",
+                        data={
+                            "project_types": analyzed_types,
+                            "file_count": len(getattr(intelligence, "files", []) or []),
+                            "languages": list(getattr(intelligence, "languages", {}) or {}),
+                            "duration_seconds": round(analysis_duration, 3),
+                        },
+                    )
+
+                    if startup_status is not None:
+                        startup_status.update("Resolving review plan and checkpoints...")
+
+                    loaded_agent_config = AgentConfigLoader().load(
+                        target_repo=review_config.repository,
+                        config_path=review_config.agent_config,
+                        trust_repo_config=review_config.trust_repo_config,
+                    )
+
+                    # Isolated Hiring Signals workflow
+                    if is_hiring_signals:
+                        if startup_status is not None:
+                            startup_status.stop()
+                            startup_status = None
+                        _run_hiring_signals_workflow(
+                            review_config=review_config,
+                            intelligence=intelligence,
+                            config=config,
+                            provider_instance=provider_instance,
+                            serve=serve,
+                            fresh=fresh,
+                            analysis_duration=analysis_duration,
+                            log_session=log_session,
+                        )
+                        return
+
+                    registry = create_default_agent_registry(
+                        provider_instance,
+                    )
+
+                    parsed_skip = parse_skip_agents(review_config.skip)
+                    validate_skip_agents(parsed_skip, registry)
+
+                    profile_resolver = ReviewProfileResolver(registry)
+                    requested_agents = profile_resolver.resolve(
+                        review_config.profiles,
+                        intelligence=intelligence,
+                        agent_config=loaded_agent_config,
+                    )
+
+                    # Standard engineering review: never run hiring-signals
+                    requested_agents = [
+                        name for name in requested_agents if name != "hiring-signals"
+                    ]
+                    if parsed_skip:
+                        skip_set = set(parsed_skip)
+                        requested_agents = [
+                            name for name in requested_agents if name not in skip_set
+                        ]
+
+                    execution_plan = AgentDependencyResolver(
+                        registry.all(),
+                    ).resolve(
+                        requested_agents,
+                    )
+                    log_event(
+                        _cli_logger,
+                        logging.INFO,
+                        "execution_plan_resolved",
+                        f"Resolved execution plan ({len(execution_plan)} agents)",
+                        data={
+                            "profile": review_config.profile_str,
+                            "agents": [a.name for a in execution_plan],
+                            "skipped_agents": list(parsed_skip),
+                        },
+                    )
+
+                    should_resume = True
+                    if fresh:
+                        should_resume = False
+                    elif "PYTEST_CURRENT_TEST" in os.environ:
+                        should_resume = False
+
+                    repo_name = Path(review_config.repository).resolve().name
+                    from erboard.reporting.html_dashboard import sanitize_project_name
+
+                    proj_name = sanitize_project_name(
+                        intelligence.repository_name if intelligence else repo_name
+                    )
+
+                    if fresh:
+                        from erboard.review.checkpoint import delete_checkpoint
+
+                        delete_checkpoint(proj_name)
+
+                    progress_reporter = (
+                        CLIProgressReporter(debug=review_config.debug)
+                        if review_config.progress
+                        else None
+                    )
+
+                    runner = AgentRunner(
+                        agents=execution_plan,
+                        llm=provider_instance,
+                        provider=str(config.provider),
+                        model=config.model,
+                        profile=review_config.profile_str,
+                        progress=progress_reporter,
+                        fail_fast=fail_fast,
+                        zdr=config.openrouter_zdr,
+                        thinking_level=config.thinking_level,
+                    )
+                finally:
+                    if startup_status is not None:
+                        startup_status.stop()
+                        startup_status = None
 
                 state = runner.run_review(
                     review_config.repository,
                     intelligence=intelligence,
                     resume=should_resume,
                     cleanup_checkpoint=False,
+                    analysis_duration_seconds=analysis_duration,
                 )
         except KeyboardInterrupt:
             log_session.set_exit_status(130, "cancelled")
