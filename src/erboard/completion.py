@@ -1257,6 +1257,7 @@ def refresh_gemini_catalog(api_key: str | None = None) -> tuple[int, str]:
 def refresh_vertex_catalog() -> tuple[int, str]:
     """Fetch or fallback and cache Vertex AI models into vertex_models.json."""
     token = None
+    adc_project: str | None = None
     import urllib.request
 
     is_pytest = "PYTEST_CURRENT_TEST" in os.environ
@@ -1271,7 +1272,7 @@ def refresh_vertex_catalog() -> tuple[int, str]:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=2.5,
+                timeout=5.0,
             )
             stdout = (res.stdout or "").strip()
             if res.returncode == 0 and stdout:
@@ -1290,21 +1291,34 @@ def refresh_vertex_catalog() -> tuple[int, str]:
                 import google.auth
                 import google.auth.transport.requests
 
-                creds, _ = google.auth.default()
+                creds, default_project = google.auth.default()
                 request = google.auth.transport.requests.Request()
                 creds.refresh(request)
                 token = creds.token
+                adc_project = getattr(creds, "quota_project_id", None) or default_project
             except Exception:
                 token = None
 
     filtered_models: list[str] = []
+
+    quota_project = (
+        os.getenv("ERB_VERTEX_PROJECT") or os.getenv("GOOGLE_CLOUD_PROJECT") or adc_project or ""
+    ).strip()
+
     if token:
         try:
-            url = (
-                "https://us-central1-aiplatform.googleapis.com/v1beta1/"
-                "publishers/google/models?pageSize=200"
+            location = (os.getenv("ERB_VERTEX_LOCATION") or "global").strip().lower()
+            host = (
+                "aiplatform.googleapis.com"
+                if not location or location == "global"
+                else f"{location}-aiplatform.googleapis.com"
             )
+            url = f"https://{host}/v1beta1/publishers/google/models?pageSize=200"
             headers = {"Authorization": f"Bearer {token}", "User-Agent": "erboard-cli"}
+
+            if quota_project:
+                headers["x-goog-user-project"] = quota_project
+
             req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=10.0) as resp:
                 raw = json.loads(resp.read().decode("utf-8"))
@@ -1328,12 +1342,21 @@ def refresh_vertex_catalog() -> tuple[int, str]:
         except Exception:
             filtered_models = []
 
+    used_fallback = False
     if not filtered_models:
+        used_fallback = True
         filtered_models = list(VERTEX_FALLBACK_MODELS)
 
     cache_path = get_completions_dir() / VERTEX_MODELS_CACHE
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path.write_text(json.dumps({"models": filtered_models}, indent=2), encoding="utf-8")
+
+    if used_fallback and not quota_project:
+        return (
+            len(filtered_models),
+            f"Cached {len(filtered_models)} Vertex AI fallback models "
+            "(ERB_VERTEX_PROJECT is not set).",
+        )
     return len(filtered_models), f"Successfully cached {len(filtered_models)} Vertex AI models"
 
 
