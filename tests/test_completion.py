@@ -825,6 +825,9 @@ def test_vertex_ai_models_discovery_and_fallback(
     pins [RECOMMENDED] models, and uses verified fallback when no OAuth2 token is found.
     """
     monkeypatch.setenv("ERB_HOME", str(tmp_path))
+    monkeypatch.delenv("ERB_VERTEX_PROJECT", raising=False)
+    monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
+    monkeypatch.delenv("ERB_VERTEX_LOCATION", raising=False)
 
     # 1. Fallback when gcloud token unavailable
     monkeypatch.setattr(
@@ -879,6 +882,7 @@ def test_vertex_ai_models_discovery_and_fallback(
         "publisherModels": [
             {"name": "publishers/google/models/gemini-3.8-flash"},
             {"name": "publishers/google/models/gemini-4-neon"},
+            {"name": "publishers/google/models/gemini-helium"},
             {"name": "publishers/google/models/gemini-2.5-flash"},
             {"name": "publishers/google/models/gemini-2.0-flash-exp"},
         ]
@@ -904,16 +908,20 @@ def test_vertex_ai_models_discovery_and_fallback(
         lambda *args, **kwargs: MagicMock(returncode=0, stdout="mock-token-xyz"),
     )
 
+    monkeypatch.setenv("ERB_VERTEX_PROJECT", "test-proj")
     count_live, msg_live = refresh_vertex_catalog()
-    assert count_live == 2
+    assert count_live == 3
     assert len(recorded_requests) == 1
     req = recorded_requests[0]
     assert req.headers.get("Authorization") == "Bearer mock-token-xyz"
-    assert "us-central1-aiplatform.googleapis.com" in req.full_url
+    assert req.headers.get("X-goog-user-project") == "test-proj"
+    assert "aiplatform.googleapis.com" in req.full_url
+    assert "us-central1-aiplatform.googleapis.com" not in req.full_url
 
     models_live = load_vertex_models()
     live_names = [m[0] for m in models_live]
     assert "gemini-4-neon" in live_names
+    assert "gemini-helium" in live_names
     assert "gemini-2.0-flash-exp" not in live_names
     assert "gemini-2.5-flash" not in live_names
 
