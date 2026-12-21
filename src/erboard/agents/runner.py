@@ -951,6 +951,14 @@ class AgentRunner:
                         current_agent_execution = entry.execution
                         recovery_started = self.clock.monotonic()
                         agent_started = recovery_started
+                        recovery_status_msg = (
+                            f"[recovery] [{entry.idx}/{total_agents}] {entry.agent.name}..."
+                        )
+                        if self.progress is not None:
+                            if hasattr(self.progress, "_start_status"):
+                                self.progress._start_status(recovery_status_msg)
+                            elif hasattr(self.progress, "update_status"):
+                                self.progress.update_status(recovery_status_msg)
                         try:
                             (
                                 rec_result,
@@ -1336,6 +1344,10 @@ class AgentRunner:
                 sys.stderr.flush()
 
             raise
+
+        finally:
+            if self.progress is not None and hasattr(self.progress, "_stop_status"):
+                self.progress._stop_status()
 
     def run(
         self,

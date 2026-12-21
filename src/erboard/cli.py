@@ -2718,6 +2718,9 @@ def _run_hiring_signals_workflow(
             )
             raise AuthCircuitBreakerError(error_panel_text, explanation=explanation) from exc
         raise
+    finally:
+        if progress_reporter is not None:
+            progress_reporter._stop_status()
     session_duration = time.monotonic() - start_time
     restored_chunk_duration = float(
         (getattr(result, "data", None) or {}).get("restored_duration_seconds", 0.0) or 0.0
