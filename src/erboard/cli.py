@@ -209,7 +209,7 @@ def _format_vertex_privacy(
     if project:
         destination = (
             f"Data leaves your machine over HTTPS to Google Cloud (aiplatform.googleapis.com) "
-            f"via GCP Project '{project}' (ADC/IAM) in region '{location}'."
+            f"via your configured GCP Project (ADC/IAM) in region '{location}'."
         )
     else:
         destination = (
@@ -1842,6 +1842,8 @@ def review(
     selected_model = model or root_state.get("model")
     selected_debug = debug or bool(root_state.get("debug", False))
     selected_format = format or root_state.get("format") or OutputFormat.TERMINAL
+    vertex_project_from_cli = bool(vertex_project and vertex_project.strip())
+    vertex_location_from_cli = bool(vertex_location and vertex_location.strip())
 
     from erboard.llm.settings import emit_env_resolved_log, load_layered_env
 
@@ -2005,7 +2007,11 @@ def review(
                             resolve_vertex_auth,
                         )
 
-                        v_state = resolve_vertex_auth(config)
+                        v_state = resolve_vertex_auth(
+                            config,
+                            project_from_cli=vertex_project_from_cli,
+                            location_from_cli=vertex_location_from_cli,
+                        )
                         if v_state.mode == "none":
                             is_interactive = (
                                 sys.stdin.isatty()
@@ -2021,7 +2027,11 @@ def review(
                                 config = prompt_and_save_api_key(config)
                                 if startup_status is not None:
                                     startup_status.start()
-                                v_state = resolve_vertex_auth(config)
+                                v_state = resolve_vertex_auth(
+                                    config,
+                                    project_from_cli=vertex_project_from_cli,
+                                    location_from_cli=vertex_location_from_cli,
+                                )
 
                             if v_state.mode == "none":
                                 msg = format_vertex_unconfigured_panel(
@@ -2096,6 +2106,8 @@ def review(
                             fresh=fresh,
                             analysis_duration=analysis_duration,
                             log_session=log_session,
+                            vertex_project_from_cli=vertex_project_from_cli,
+                            vertex_location_from_cli=vertex_location_from_cli,
                         )
                         return
 
@@ -2174,6 +2186,8 @@ def review(
                         fail_fast=fail_fast,
                         zdr=config.openrouter_zdr,
                         thinking_level=config.thinking_level,
+                        vertex_project_from_cli=vertex_project_from_cli,
+                        vertex_location_from_cli=vertex_location_from_cli,
                     )
                 finally:
                     if startup_status is not None:
@@ -2587,6 +2601,8 @@ def _run_hiring_signals_workflow(
     fresh: bool = False,
     analysis_duration: float = 0.42,
     log_session: LogSession | None = None,
+    vertex_project_from_cli: bool | None = None,
+    vertex_location_from_cli: bool | None = None,
 ) -> None:
     from erboard.agents.hiring_signals.agent import HiringSignalAgent
     from erboard.core.agent import AgentContext
@@ -2657,6 +2673,8 @@ def _run_hiring_signals_workflow(
             vertex_location=getattr(provider_instance, "location", None),
             api_key=getattr(provider_instance, "api_key", None),
             model=config.model,
+            project_from_cli=vertex_project_from_cli,
+            location_from_cli=vertex_location_from_cli,
         )
 
         progress_reporter.on_event(
@@ -2721,6 +2739,8 @@ def _run_hiring_signals_workflow(
                     vertex_project=getattr(provider_instance, "project", None),
                     vertex_location=getattr(provider_instance, "location", None),
                     api_key=getattr(provider_instance, "api_key", None),
+                    project_from_cli=vertex_project_from_cli,
+                    location_from_cli=vertex_location_from_cli,
                 )
                 explanation = explain_vertex_error(exc, v_state)
                 error_panel_text = (

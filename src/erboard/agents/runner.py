@@ -194,6 +194,8 @@ class AgentRunner:
         fail_fast: bool = True,
         zdr: bool = False,
         thinking_level: str | None = None,
+        vertex_project_from_cli: bool | None = None,
+        vertex_location_from_cli: bool | None = None,
     ) -> None:
         if registry is not None:
             if isinstance(registry, AgentRegistry):
@@ -219,6 +221,8 @@ class AgentRunner:
         self.fail_fast = fail_fast
         self.zdr = bool(zdr)
         self.thinking_level = thinking_level
+        self.vertex_project_from_cli = vertex_project_from_cli
+        self.vertex_location_from_cli = vertex_location_from_cli
 
     def _create_review_state(
         self,
@@ -312,6 +316,8 @@ class AgentRunner:
                 api_key=getattr(self.llm, "api_key", None),
                 model=self.model,
                 zdr=is_zdr,
+                project_from_cli=self.vertex_project_from_cli,
+                location_from_cli=self.vertex_location_from_cli,
             )
             self.progress.on_event(
                 ReviewStarted(
@@ -652,6 +658,8 @@ class AgentRunner:
                                     vertex_project=getattr(self.llm, "project", None),
                                     vertex_location=getattr(self.llm, "location", None),
                                     api_key=getattr(self.llm, "api_key", None),
+                                    project_from_cli=self.vertex_project_from_cli,
+                                    location_from_cli=self.vertex_location_from_cli,
                                 )
                                 explanation = explain_vertex_error(exc, v_state)
                                 if explanation is not None:

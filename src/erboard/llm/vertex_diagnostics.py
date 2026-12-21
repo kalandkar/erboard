@@ -103,59 +103,94 @@ def resolve_vertex_auth(
     from erboard.llm.settings import get_env_source
 
     # 1. Project resolution
+    env_erb_project = os.getenv("ERB_VERTEX_PROJECT", "").strip()
+    env_gcp_project = os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
+    project_from_cli = kwargs.get("project_from_cli")
+
     flag_project = (
         getattr(config, "vertex_project", None)
         or kwargs.get("vertex_project")
         or kwargs.get("project")
     )
+    flag_project_str = (
+        str(flag_project).strip() if flag_project and str(flag_project).strip() else None
+    )
     project: str | None = None
     project_source: str | None = None
 
-    if flag_project and str(flag_project).strip():
-        project = str(flag_project).strip()
-        project_source = "--vertex-project"
-    elif os.getenv("ERB_VERTEX_PROJECT") and os.getenv("ERB_VERTEX_PROJECT", "").strip():
-        project = os.getenv("ERB_VERTEX_PROJECT", "").strip()
-        source = get_env_source("ERB_VERTEX_PROJECT")
-        project_source = source if source else "ERB_VERTEX_PROJECT"
-    elif os.getenv("GOOGLE_CLOUD_PROJECT") and os.getenv("GOOGLE_CLOUD_PROJECT", "").strip():
-        project = os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
-        source = get_env_source("GOOGLE_CLOUD_PROJECT")
-        project_source = source if source else "GOOGLE_CLOUD_PROJECT"
+    if flag_project_str:
+        project = flag_project_str
+        if project_from_cli is True:
+            project_source = "--vertex-project"
+        elif env_erb_project and flag_project_str == env_erb_project:
+            project_source = get_env_source("ERB_VERTEX_PROJECT") or "ERB_VERTEX_PROJECT"
+        elif env_gcp_project and flag_project_str == env_gcp_project:
+            project_source = get_env_source("GOOGLE_CLOUD_PROJECT") or "GOOGLE_CLOUD_PROJECT"
+        else:
+            project_source = "--vertex-project"
+    elif env_erb_project:
+        project = env_erb_project
+        project_source = get_env_source("ERB_VERTEX_PROJECT") or "ERB_VERTEX_PROJECT"
+    elif env_gcp_project:
+        project = env_gcp_project
+        project_source = get_env_source("GOOGLE_CLOUD_PROJECT") or "GOOGLE_CLOUD_PROJECT"
 
     # 2. Location resolution
+    env_erb_location = os.getenv("ERB_VERTEX_LOCATION", "").strip()
+    env_gcp_location = os.getenv("GOOGLE_CLOUD_LOCATION", "").strip()
+    location_from_cli = kwargs.get("location_from_cli")
+
     flag_location = (
         getattr(config, "vertex_location", None)
         or kwargs.get("vertex_location")
         or kwargs.get("location")
     )
+    flag_location_str = (
+        str(flag_location).strip() if flag_location and str(flag_location).strip() else None
+    )
     location = "global"
     location_source: str | None = None
 
-    if flag_location and str(flag_location).strip():
-        location = str(flag_location).strip()
-        location_source = "--vertex-location"
-    elif os.getenv("ERB_VERTEX_LOCATION") and os.getenv("ERB_VERTEX_LOCATION", "").strip():
-        location = os.getenv("ERB_VERTEX_LOCATION", "").strip()
-        source = get_env_source("ERB_VERTEX_LOCATION")
-        location_source = source if source else "ERB_VERTEX_LOCATION"
-    elif os.getenv("GOOGLE_CLOUD_LOCATION") and os.getenv("GOOGLE_CLOUD_LOCATION", "").strip():
-        location = os.getenv("GOOGLE_CLOUD_LOCATION", "").strip()
-        source = get_env_source("GOOGLE_CLOUD_LOCATION")
-        location_source = source if source else "GOOGLE_CLOUD_LOCATION"
+    if flag_location_str:
+        location = flag_location_str
+        if location_from_cli is True:
+            location_source = "--vertex-location"
+        elif env_erb_location and flag_location_str == env_erb_location:
+            location_source = get_env_source("ERB_VERTEX_LOCATION") or "ERB_VERTEX_LOCATION"
+        elif env_gcp_location and flag_location_str == env_gcp_location:
+            location_source = get_env_source("GOOGLE_CLOUD_LOCATION") or "GOOGLE_CLOUD_LOCATION"
+        elif location_from_cli is False and flag_location_str == "global":
+            location_source = "default"
+        else:
+            location_source = "--vertex-location"
+    elif env_erb_location:
+        location = env_erb_location
+        location_source = get_env_source("ERB_VERTEX_LOCATION") or "ERB_VERTEX_LOCATION"
+    elif env_gcp_location:
+        location = env_gcp_location
+        location_source = get_env_source("GOOGLE_CLOUD_LOCATION") or "GOOGLE_CLOUD_LOCATION"
+    else:
+        location_source = "default"
 
     # 3. Key resolution
+    env_vertex_key = os.getenv("ERB_VERTEX_API_KEY", "").strip()
+    key_from_cli = kwargs.get("key_from_cli")
     flag_key = getattr(config, "api_key", None) or kwargs.get("api_key")
+    flag_key_str = str(flag_key).strip() if flag_key and str(flag_key).strip() else None
     key: str | None = None
     key_source: str | None = None
 
-    if flag_key and str(flag_key).strip():
-        key = str(flag_key).strip()
-        key_source = "--api-key"
-    elif os.getenv("ERB_VERTEX_API_KEY") and os.getenv("ERB_VERTEX_API_KEY", "").strip():
-        key = os.getenv("ERB_VERTEX_API_KEY", "").strip()
-        source = get_env_source("ERB_VERTEX_API_KEY")
-        key_source = source if source else "ERB_VERTEX_API_KEY"
+    if flag_key_str:
+        key = flag_key_str
+        if key_from_cli is True:
+            key_source = "--api-key"
+        elif env_vertex_key and flag_key_str == env_vertex_key:
+            key_source = get_env_source("ERB_VERTEX_API_KEY") or "ERB_VERTEX_API_KEY"
+        else:
+            key_source = "--api-key"
+    elif env_vertex_key:
+        key = env_vertex_key
+        key_source = get_env_source("ERB_VERTEX_API_KEY") or "ERB_VERTEX_API_KEY"
 
     ignored_gemini_key = bool(
         os.getenv("ERB_GEMINI_API_KEY") and os.getenv("ERB_GEMINI_API_KEY", "").strip()
@@ -208,6 +243,15 @@ def resolve_vertex_auth(
     )
 
 
+def _format_source_phrase(source: str | None) -> str:
+    """Format a credential or config source without exposing sensitive values."""
+    if not source:
+        return "configured"
+    if source.endswith(".env"):
+        return f"configured in {source}"
+    return f"configured via {source}"
+
+
 def format_auth_line(
     provider: str,
     config: LLMConfig | None = None,
@@ -216,10 +260,11 @@ def format_auth_line(
     """Format the one-line credential summary shown before review execution.
 
     Examples:
-    Auth: Vertex AI · ADC project my-proj @ global (from ERB_VERTEX_PROJECT, ...)
-    Auth: Vertex AI · Express key AQ.…abcd (from ERB_VERTEX_API_KEY)
-    Auth: Gemini · API key …abcd (from ~/.erboard/.env)
-    Auth: OpenRouter · API key …abcd (from ERB_OPENROUTER_API_KEY)
+    Auth: Vertex AI · ADC project configured in ~/.erboard/.env @ global
+    Auth: Vertex AI · ADC project configured via ERB_VERTEX_PROJECT @ global
+    Auth: Vertex AI · Express key configured via ERB_VERTEX_API_KEY
+    Auth: Gemini · API key configured in ~/.erboard/.env
+    Auth: OpenRouter · API key configured via ERB_OPENROUTER_API_KEY
     Auth: Ollama · local (no credential)
     """
     from erboard.llm.config import LLMProviderName
@@ -235,49 +280,35 @@ def format_auth_line(
     ):
         state = resolve_vertex_auth(config, **kwargs)
         if state.mode == "adc_project":
-            sources: list[str] = []
-            if state.project_source:
-                sources.append(f"from {state.project_source}")
-            if state.location_source and state.location_source != state.project_source:
-                sources.append(f"location from {state.location_source}")
+            source_phrase = _format_source_phrase(state.project_source)
+            suffix = ""
+            if state.location_source == "--vertex-location":
+                suffix = " (location from --vertex-location)"
             if state.key_source:
-                sources.append("API key ignored")
-            source_str = f" ({', '.join(sources)})" if sources else ""
-            return f"Auth: Vertex AI · ADC project {state.project} @ {state.location}{source_str}"
+                suffix = f"{suffix} · API key ignored"
+            return f"Auth: Vertex AI · ADC project {source_phrase} @ {state.location}{suffix}"
 
         if state.mode == "express_key":
-            key = (
-                getattr(config, "api_key", None)
-                or kwargs.get("api_key")
-                or os.getenv("ERB_VERTEX_API_KEY")
-            )
-            masked = mask_key(key)
             src = state.key_source or "ERB_VERTEX_API_KEY"
-            return f"Auth: Vertex AI · Express key {masked} (from {src})"
+            return f"Auth: Vertex AI · Express key {_format_source_phrase(src)}"
 
         return "Auth: Vertex AI · not configured"
 
     if prov_str in (LLMProviderName.GEMINI.value, "gemini"):
-        key = (
-            getattr(config, "api_key", None)
-            or kwargs.get("api_key")
-            or os.getenv("ERB_GEMINI_API_KEY")
-        )
-        masked = mask_key(key)
-        if getattr(config, "api_key", None) and not os.getenv("ERB_GEMINI_API_KEY"):
+        passed_key = getattr(config, "api_key", None) or kwargs.get("api_key")
+        passed_key_str = str(passed_key).strip() if passed_key and str(passed_key).strip() else None
+        env_key = os.getenv("ERB_GEMINI_API_KEY", "").strip()
+        if passed_key_str and passed_key_str != env_key:
             src = "--api-key"
         else:
             src = get_env_source("ERB_GEMINI_API_KEY") or "ERB_GEMINI_API_KEY"
-        return f"Auth: Gemini · API key {masked} (from {src})"
+        return f"Auth: Gemini · API key {_format_source_phrase(src)}"
 
     if prov_str in (LLMProviderName.OPENROUTER.value, "openrouter"):
-        key = (
-            getattr(config, "api_key", None)
-            or kwargs.get("api_key")
-            or os.getenv("ERB_OPENROUTER_API_KEY")
-        )
-        masked = mask_key(key)
-        if getattr(config, "api_key", None) and not os.getenv("ERB_OPENROUTER_API_KEY"):
+        passed_key = getattr(config, "api_key", None) or kwargs.get("api_key")
+        passed_key_str = str(passed_key).strip() if passed_key and str(passed_key).strip() else None
+        env_key = os.getenv("ERB_OPENROUTER_API_KEY", "").strip()
+        if passed_key_str and passed_key_str != env_key:
             src = "--api-key"
         else:
             src = get_env_source("ERB_OPENROUTER_API_KEY") or "ERB_OPENROUTER_API_KEY"
@@ -287,26 +318,21 @@ def format_auth_line(
             or kwargs.get("zdr") is True
         )
         zdr_label = " (ZDR enforced)" if is_zdr else ""
-        return f"Auth: OpenRouter{zdr_label} · API key {masked} (from {src})"
+        return f"Auth: OpenRouter{zdr_label} · API key {_format_source_phrase(src)}"
 
     if prov_str in (LLMProviderName.OLLAMA.value, "ollama"):
-        key = (
-            getattr(config, "api_key", None)
-            or kwargs.get("api_key")
-            or os.getenv("OLLAMA_API_KEY")
-            or os.getenv("ERB_OLLAMA_API_KEY")
-        )
-        if key and str(key).strip():
-            masked = mask_key(str(key).strip())
-            if getattr(config, "api_key", None) and not (
-                os.getenv("OLLAMA_API_KEY") or os.getenv("ERB_OLLAMA_API_KEY")
-            ):
+        passed_key = getattr(config, "api_key", None) or kwargs.get("api_key")
+        passed_key_str = str(passed_key).strip() if passed_key and str(passed_key).strip() else None
+        env_ollama_key = os.getenv("OLLAMA_API_KEY", "").strip()
+        env_erb_ollama_key = os.getenv("ERB_OLLAMA_API_KEY", "").strip()
+        if passed_key_str or env_ollama_key or env_erb_ollama_key:
+            if passed_key_str and passed_key_str not in (env_ollama_key, env_erb_ollama_key):
                 src = "--api-key"
-            elif os.getenv("OLLAMA_API_KEY"):
+            elif env_ollama_key and (not passed_key_str or passed_key_str == env_ollama_key):
                 src = get_env_source("OLLAMA_API_KEY") or "OLLAMA_API_KEY"
             else:
                 src = get_env_source("ERB_OLLAMA_API_KEY") or "ERB_OLLAMA_API_KEY"
-            return f"Auth: Ollama · API key {masked} (from {src})"
+            return f"Auth: Ollama · API key {_format_source_phrase(src)}"
 
         model_name = getattr(config, "model", None) or kwargs.get("model")
         if is_ollama_cloud_model(model_name):
@@ -376,6 +402,7 @@ class VertexErrorExplanation:
         "service_disabled",
         "api_key_service_blocked",
         "api_key_invalid",
+        "billing_or_region_restricted",
         "permission_denied_iam",
         "model_or_location_not_found",
     ]
@@ -552,6 +579,12 @@ def explain_vertex_error(
         or (code == 400 and "API KEY" in text_upper)
     ):
         error_type = "api_key_invalid"
+    elif (
+        "ELIGIBLE PAID BILLING ACCOUNT" in text_upper
+        or "SUPPORTED REGION" in text_upper
+        or ((code == 403 or status == "PERMISSION_DENIED") and "BILLING ACCOUNT" in text_upper)
+    ):
+        error_type = "billing_or_region_restricted"
     elif (code == 403 or status == "PERMISSION_DENIED") and (
         "ROLES/AIPLATFORM" in text_upper
         or "AIPLATFORM.USER" in text_upper
@@ -590,12 +623,12 @@ def format_vertex_error_panel(
     using_line = "Vertex AI"
     if state is not None:
         if state.mode == "express_key":
-            key = os.getenv("ERB_VERTEX_API_KEY")
-            masked = mask_key(key)
             src = state.key_source or "ERB_VERTEX_API_KEY"
-            using_line = f"Express API key {masked} from {src}"
+            using_line = f"Express API key {_format_source_phrase(src)}"
         elif state.mode == "adc_project":
-            using_line = f"ADC project {state.project} @ {state.location}"
+            using_line = (
+                f"ADC project {_format_source_phrase(state.project_source)} @ {state.location}"
+            )
 
     lines: list[str] = []
 
@@ -654,6 +687,29 @@ def format_vertex_error_panel(
             "  1. Verify the API key at https://console.cloud.google.com/apis/credentials\n"
             '  2. erboard setup --provider vertex-ai --api-key "<KEY>" --non-interactive\n'
             "     or: export ERB_VERTEX_API_KEY=<KEY>"
+        )
+        lines.append("Run with --debug to see Google's full raw response.")
+
+    elif explanation.error_type == "billing_or_region_restricted":
+        lines.append(
+            "✗ Vertex AI request rejected: Model access restricted by GCP billing "
+            "or region eligibility (HTTP 403)."
+        )
+        lines.append(f"Using: {using_line}")
+        lines.append("")
+        lines.append("Next steps:")
+        lines.append(
+            "  1. Verify that your GCP project is linked to an eligible paid billing "
+            "account in a supported region for this model."
+        )
+        lines.append(
+            "  2. Try another Vertex AI model that does not enforce this gate "
+            "(e.g., '--model gemini-4-hydrogen', '--model gemini-3.8-flash', "
+            "or '--model gemini-3.5-flash-lite')."
+        )
+        lines.append(
+            "  3. Or run this model via the Google Gemini Developer API ('--gemini') "
+            "with a paid AI Studio API key."
         )
         lines.append("Run with --debug to see Google's full raw response.")
 
@@ -875,9 +931,12 @@ def check_openrouter_fatal_error(
             except ValueError:
                 code = None
 
-    key = api_key or os.getenv("ERB_OPENROUTER_API_KEY")
-    masked = mask_key(key) if key else "<not set>"
-    src = get_env_source("ERB_OPENROUTER_API_KEY") or "ERB_OPENROUTER_API_KEY"
+    env_key = os.getenv("ERB_OPENROUTER_API_KEY", "").strip()
+    passed_key = api_key.strip() if api_key and api_key.strip() else None
+    if passed_key and passed_key != env_key:
+        src = "--api-key"
+    else:
+        src = get_env_source("ERB_OPENROUTER_API_KEY") or "ERB_OPENROUTER_API_KEY"
 
     is_auth_error = (
         code in (401, 403)
@@ -888,7 +947,7 @@ def check_openrouter_fatal_error(
     if is_auth_error:
         code_str = f"HTTP {code}" if code else "HTTP 401/403"
         headline = f"✗ OpenRouter request rejected: API key invalid or unauthorized ({code_str})."
-        using_line = f"Using: OpenRouter API key {masked} from {src}"
+        using_line = f"Using: OpenRouter API key {_format_source_phrase(src)}"
         fix_lines = (
             "Fix:\n"
             "  1. Verify your OpenRouter API key at https://openrouter.ai/keys\n"
@@ -951,9 +1010,12 @@ def check_gemini_fatal_error(
             except ValueError:
                 code = None
 
-    key = api_key or os.getenv("ERB_GEMINI_API_KEY")
-    masked = mask_key(key) if key else "<not set>"
-    src = get_env_source("ERB_GEMINI_API_KEY") or "ERB_GEMINI_API_KEY"
+    env_key = os.getenv("ERB_GEMINI_API_KEY", "").strip()
+    passed_key = api_key.strip() if api_key and api_key.strip() else None
+    if passed_key and passed_key != env_key:
+        src = "--api-key"
+    else:
+        src = get_env_source("ERB_GEMINI_API_KEY") or "ERB_GEMINI_API_KEY"
 
     is_auth_error = (
         code in (401, 403)
@@ -968,7 +1030,7 @@ def check_gemini_fatal_error(
         headline = (
             f"✗ Gemini AI Studio request rejected: API key invalid or unauthorized ({code_str})."
         )
-        using_line = f"Using: Gemini API key {masked} from {src}"
+        using_line = f"Using: Gemini API key {_format_source_phrase(src)}"
         fix_lines = (
             "Fix:\n"
             "  1. Verify your Gemini API key at https://aistudio.google.com/app/apikey\n"

@@ -419,7 +419,7 @@ def test_progress_header_displays_openrouter_zdr_enforced() -> None:
             model="anthropic/claude-3.5-sonnet",
             total_agents=5,
             auth_line=(
-                "Auth: OpenRouter (ZDR enforced) · API key …abcd (from ERB_OPENROUTER_API_KEY)"
+                "Auth: OpenRouter (ZDR enforced) · API key configured via ERB_OPENROUTER_API_KEY"
             ),
             zdr=True,
         )

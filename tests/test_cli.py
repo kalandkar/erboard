@@ -2796,8 +2796,7 @@ def test_cli_review_privacy_prompt_displays_provider_details_and_proceeds_on_yes
                 "Vertex AI (Gemini Enterprise)",
                 "Google Cloud Vertex AI / Gemini Enterprise Agent Platform",
                 "aiplatform.googleapis.com",
-                "acme-proj",
-                "us-central1",
+                "your configured GCP Project (ADC/IAM) in region 'us-central1'",
                 "does NOT use customer prompts",
                 (
                     "https://docs.cloud.google.com/"
@@ -3898,3 +3897,16 @@ def test_cli_reuses_precomputed_analysis_and_preserves_duration(
     completed = [e for e in reporter.events if isinstance(e, RepositoryAnalysisCompleted)]
     assert len(completed) == 1
     assert completed[0].duration == pytest.approx(0.42, abs=1e-6)
+
+
+def test_format_vertex_privacy_omits_raw_project_id() -> None:
+    """Verify _format_vertex_privacy hides the raw GCP project ID in ADC mode."""
+    from erboard.cli import _format_vertex_privacy
+
+    _, _, _, destination, _ = _format_vertex_privacy(
+        model="gemini-3.5-flash-lite",
+        vertex_project="my-secret-proj-123",
+        vertex_location="global",
+    )
+    assert "my-secret-proj-123" not in destination
+    assert "your configured GCP Project (ADC/IAM) in region 'global'" in destination
