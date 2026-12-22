@@ -335,12 +335,12 @@ def test_zsh_bash_fish_scripts_contain_blue_theme_and_space_trigger() -> None:
     assert "max_cmd_len=16" in bash
     assert "inner_width=" in bash
     assert "desc_width=" in bash
-    assert "\\r%s(Press <Tab> to insert '%s'" in bash
+    assert "(Press <Tab> to insert '%s'" in bash
     assert "_erboard_interactive_menu" in bash
     assert "selected_idx" in bash
     assert "_erboard_magic_space" in bash
     assert "bind -x" in bash
-    assert "complete -o default -F _erboard_completion erboard" in bash
+    assert "complete -o nospace -o default -F _erboard_completion erboard" in bash
 
     fish = generate_fish_completion()
     assert "1d4ed8" in fish
@@ -2193,3 +2193,376 @@ def test_gemini_model_aliases_excluded_from_catalog_and_cache(
         "minimal",
         "xhigh",
     ]
+
+
+def test_shell_completion_no_trailing_space_and_duplicate_space_guards() -> None:
+    """Verify bash, zsh, powershell, and fish prevent trailing and duplicate spaces."""
+    # Bash
+    bash = generate_bash_completion()
+    assert "complete -o nospace -o default -F _erboard_completion erboard" in bash
+    assert 'local suffix=" "' not in bash
+    assert 'local suffix=""' in bash
+    assert 'if [[ "$line_before" != *" " ]]; then' in bash
+    assert "_erboard_in_unclosed_quote" in bash
+
+    # Zsh
+    zsh = generate_zsh_completion()
+    assert "compadd -Q -S '' -V erboard_suggestions -d display_descriptions -a raw_values" in zsh
+    assert "_erboard_in_unclosed_quote" in zsh
+    zsh_dup_idx = zsh.index('[[ "$LBUFFER" =~ ^[[:space:]]*erboard([[:space:]]+.*)?[[:space:]]$ ]]')
+    zsh_self_insert_idx = zsh.index("zle self-insert")
+    assert zsh_dup_idx < zsh_self_insert_idx
+
+    # PowerShell
+    ps = generate_powershell_completion()
+    assert ps.isascii()
+    assert "`e" not in ps
+    assert "??" not in ps
+    assert "&&" not in ps
+    assert "||" not in ps
+    assert "Test-ERBoardInUnclosedQuote" in ps
+    assert "--thinking-level" in ps
+    assert "$completionText = if ($value -match '\\s') { \"'$value'\" } else { $value }" in ps
+    ps_get_buf_idx = ps.index("GetBufferState([ref]$line, [ref]$cursor)")
+    ps_insert_idx = ps.index("Insert(' ')")
+    assert ps_get_buf_idx < ps_insert_idx
+
+    # Fish
+    fish = generate_fish_completion()
+    assert "_erboard_in_unclosed_quote" in fish
+    fish_guard_idx = fish.index("commandline -cp")
+    fish_dup_pat_idx = fish.index("string match -qr ' $'")
+    fish_insert_idx = fish.index("commandline -i ' '")
+    assert fish_guard_idx < fish_dup_pat_idx < fish_insert_idx
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed on PATH")
+def test_bash_completion_single_space_interactive_flow(tmp_path: Path) -> None:
+    """Verify real Bash execution of _erboard_magic_space and _erboard_interactive_menu."""
+    bash_script = tmp_path / "erboard.bash"
+    bash_script.write_text(generate_bash_completion(), encoding="utf-8")
+
+    # 1. Verify multi-step flow produces exact single spaces and no trailing space.
+    #    Also verify reopening menu on trailing space, non-erboard commands, quoted paths,
+    #    and safe tokenization (no glob expansion and ignoring text after cursor).
+    driver = r"""
+set -euo pipefail
+source "$1"
+
+LOG_FILE="$2/calls.log"
+erboard() {
+  local first=1
+  for arg in "$@"; do
+    if (( first )); then
+      printf '%s' "$arg" >> "$LOG_FILE"
+      first=0
+    else
+      printf '|%s' "$arg" >> "$LOG_FILE"
+    fi
+  done
+  printf '\n' >> "$LOG_FILE"
+  printf 'review\tMock description\n'
+}
+
+assert_eq() {
+  local label="$1" actual="$2" expected="$3"
+  if [[ "$actual" != "$expected" ]]; then
+    printf '%s: expected [%s], got [%s]\n' "$label" "$expected" "$actual" >&2
+    exit 1
+  fi
+}
+
+# Test A: erboard + <Space> adds a single space and triggers _complete at cword=1
+READLINE_LINE="erboard"
+READLINE_POINT=${#READLINE_LINE}
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "A line" "$READLINE_LINE" "erboard "
+assert_eq "A point" "$READLINE_POINT" "8"
+assert_eq "A log" "$(cat "$LOG_FILE")" "_complete|--cword|1|--|erboard"
+
+# Test B: reopen menu when line_before already ends with a space (no second space)
+READLINE_LINE="erboard review "
+READLINE_POINT=${#READLINE_LINE}
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "B line" "$READLINE_LINE" "erboard review "
+assert_eq "B point" "$READLINE_POINT" "15"
+assert_eq "B log" "$(cat "$LOG_FILE")" "_complete|--cword|2|--|erboard|review"
+
+# Test C: non-erboard command inserts literal space and does NOT trigger completion
+READLINE_LINE="git status"
+READLINE_POINT=${#READLINE_LINE}
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "C line" "$READLINE_LINE" "git status "
+assert_eq "C point" "$READLINE_POINT" "11"
+assert_eq "C log" "$(cat "$LOG_FILE")" ""
+
+# Test D: inside unclosed double quote inserts literal space and does NOT trigger completion
+READLINE_LINE='erboard review "my'
+READLINE_POINT=${#READLINE_LINE}
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "D line" "$READLINE_LINE" 'erboard review "my '
+assert_eq "D point" "$READLINE_POINT" "19"
+assert_eq "D log" "$(cat "$LOG_FILE")" ""
+
+# Test E: inside unclosed single quote inserts literal space and does NOT trigger completion
+READLINE_LINE="erboard review 'my"
+READLINE_POINT=${#READLINE_LINE}
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "E line" "$READLINE_LINE" "erboard review 'my "
+assert_eq "E point" "$READLINE_POINT" "19"
+assert_eq "E log" "$(cat "$LOG_FILE")" ""
+
+# Test F: safe tokenization avoids glob expansion and ignores text after cursor
+touch "$2/aaa.txt" "$2/bbb.txt"
+cd "$2"
+READLINE_LINE="erboard review * --extra"
+READLINE_POINT=16
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "F line" "$READLINE_LINE" "erboard review *  --extra"
+assert_eq "F point" "$READLINE_POINT" "17"
+assert_eq "F log" "$(cat "$LOG_FILE")" "_complete|--cword|3|--|erboard|review|*"
+
+# Test G: quoted path before cursor is tokenized as a single argument
+READLINE_LINE='erboard review "my repo"'
+READLINE_POINT=${#READLINE_LINE}
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "G line" "$READLINE_LINE" 'erboard review "my repo" '
+assert_eq "G point" "$READLINE_POINT" "25"
+assert_eq "G log" "$(cat "$LOG_FILE")" "_complete|--cword|3|--|erboard|review|my repo"
+"""
+    proc = subprocess.run(
+        ["bash", "-c", driver, "_", str(bash_script), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"Bash behavioral test failed:\n{proc.stdout}\n{proc.stderr}"
+
+    # 2. Verify full interactive multi-step flow through real _erboard_interactive_menu
+    menu_driver = r"""
+set -euo pipefail
+source "$1"
+
+_erboard_draw_menu() { :; }
+
+STEP=0
+PICKS=("review" "." "--model" "gemini-3.5-flash-lite" "--thinking-level" "medium")
+erboard() {
+  printf '%s\tMock item\n' "${PICKS[$STEP]}"
+}
+
+READLINE_LINE="erboard"
+READLINE_POINT=${#READLINE_LINE}
+
+# Simulate pressing Enter on the first item in _erboard_interactive_menu
+read() {
+  if [[ "$*" == *"-rsn1"* ]]; then
+    key=""
+    return 0
+  fi
+  builtin read "$@"
+}
+for idx in "${!PICKS[@]}"; do
+  STEP=$idx
+  _erboard_magic_space
+  if ! [[ -t 2 && -r /dev/tty ]]; then
+    _erboard_interactive_menu "${PICKS[$idx]}"$'\tMock item'
+  fi
+done
+
+expected="erboard review . --model gemini-3.5-flash-lite --thinking-level medium"
+if [[ "$READLINE_LINE" != "$expected" ]]; then
+  printf 'EXPECTED: [%s]\nACTUAL:   [%s]\n' "$expected" "$READLINE_LINE" >&2
+  exit 1
+fi
+if [[ "$READLINE_POINT" -ne ${#expected} ]]; then
+  printf 'EXPECTED POINT: %d\nACTUAL POINT:   %d\n' "${#expected}" "$READLINE_POINT" >&2
+  exit 1
+fi
+"""
+    menu_script = tmp_path / "erboard_menu_test.bash"
+    menu_script.write_text(
+        generate_bash_completion().replace(" < /dev/tty", ""),
+        encoding="utf-8",
+    )
+    proc_menu = subprocess.run(
+        ["bash", "-c", menu_driver, "_", str(menu_script)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_menu.returncode == 0, (
+        f"Bash multi-step menu test failed:\n{proc_menu.stdout}\n{proc_menu.stderr}"
+    )
+
+
+def test_bash_completion_atomic_rendering_script_assertions() -> None:
+    """Verify Bash completion script uses DEC 2026 sync, cursor toggles, and viewporting."""
+    bash = generate_bash_completion()
+
+    # Synchronized output & cursor control sequences
+    assert r"\033[?2026h" in bash
+    assert r"\033[?2026l" in bash
+    assert r"\033[?25l" in bash
+    assert r"\033[?25h" in bash
+    assert r"\033[K" in bash
+
+    # Viewport windowing & indicators
+    assert "scroll_offset" in bash
+    assert "visible_count" in bash
+    assert "max_visible" in bash
+    assert "▲" in bash
+    assert "▼" in bash
+    assert "stty size" in bash
+
+    # Extended navigation keys
+    for key_tok in ('"OA"', '"OB"', '"[5"', '"[6"', '"[1"', '"[4"', '"[H"', '"[F"', '"OH"', '"OF"'):
+        assert key_tok in bash
+
+    # _erboard_draw_menu must NOT emit \033[J (only _erboard_close_menu may clear)
+    draw_start = bash.index("_erboard_draw_menu() {")
+    draw_end = bash.index("_erboard_interactive_menu() {")
+    draw_body = bash[draw_start:draw_end]
+    assert r"\033[J" not in draw_body
+
+    close_start = bash.index("_erboard_close_menu() {")
+    close_end = bash.index("_erboard_draw_menu() {")
+    close_body = bash[close_start:close_end]
+    assert r"\033[J" in close_body
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed on PATH")
+def test_bash_completion_viewport_scrolling_and_atomic_redraw(tmp_path: Path) -> None:
+    """Verify real Bash viewport scrolling, DEC 2026 framing, teardown, and anti-wrap bounds."""
+    import re
+
+    ansi_re = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+    menu_script = tmp_path / "erboard_tui.bash"
+    menu_script.write_text(
+        generate_bash_completion().replace(" < /dev/tty", ""),
+        encoding="utf-8",
+    )
+
+    items = [
+        f"item-{i:02d}\tDescription for option number {i:02d} with extra detail"
+        for i in range(1, 21)
+    ]
+
+    # 1. Scroll down past viewport with Down, PageDown, Down, Up, then Enter.
+    #    With term_rows=12, max_visible = 6, visible_count = 6, redraw_up = 8, close_up = 9.
+    driver_enter = r"""
+set -euo pipefail
+source "$1"
+export LINES=12 COLUMNS=80
+stty() { printf '12 80\n'; }
+shift
+READLINE_LINE="erboard review "
+READLINE_POINT=${#READLINE_LINE}
+_erboard_interactive_menu "$@"
+printf '%s' "$READLINE_LINE"
+"""
+    # Down (idx 0->1), PageDown (1->7, scroll 0->2), Down (7->8, scroll 2->3),
+    # Up (8->7, scroll 3), Enter -> selects item-08 (1-indexed: item-08)
+    keys_enter = "\x1b[B\x1b[6~\x1b[B\x1b[A\n"
+    proc_enter = subprocess.run(
+        ["bash", "-c", driver_enter, "_", str(menu_script), *items],
+        input=keys_enter,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_enter.returncode == 0, f"stderr={proc_enter.stderr!r}"
+    assert proc_enter.stdout == "erboard review item-08", f"got {proc_enter.stdout!r}"
+
+    err = proc_enter.stderr
+    assert err.count("\x1b[?2026h") == err.count("\x1b[?2026l")
+    assert err.count("\x1b[?2026h") >= 4
+    assert "\x1b[?25l" in err
+    assert "\x1b[?25h" in err
+
+    frames = err.split("\x1b[?2026h")[1:]
+    # Every frame before the final close teardown must NOT contain \x1b[J
+    for frame in frames[:-1]:
+        assert "\x1b[J" not in frame, f"Unexpected clear-screen in redraw frame: {frame!r}"
+    assert "\x1b[J" in frames[-1]
+
+    # Initial draw frame shows down indicator and only the first 6 items
+    first_frame = frames[0]
+    assert "▼ 14 more" in first_frame
+    assert "▲" not in first_frame
+    assert "item-01" in first_frame
+    assert "item-06" in first_frame
+    assert "item-07" not in first_frame
+    assert "item-20" not in first_frame
+
+    # Scrolled frame (after Down + PageDown + Down) shows ▲ indicator and item-08
+    scrolled_frame = frames[3]
+    assert "▲ 3 more" in scrolled_frame
+    assert "item-08" in scrolled_frame
+    assert "item-01" not in scrolled_frame
+    assert "[9/20]" in scrolled_frame
+
+    # Verify redraw cursor-up count is strictly visible_count + 2 = 8 (never >= term_rows=12)
+    for frame in frames[1:-1]:
+        match = re.search(r"\x1b\[(\d+)A", frame)
+        assert match is not None, f"Missing redraw move-up in frame: {frame!r}"
+        assert int(match.group(1)) == 8
+
+    # Close teardown moves up visible_count + 3 = 9
+    close_match = re.search(r"\x1b\[(\d+)A", frames[-1])
+    assert close_match is not None
+    assert int(close_match.group(1)) == 9
+
+    # 2. Verify Esc cancel leaves READLINE_LINE untouched and restores cursor + closes sync
+    proc_esc = subprocess.run(
+        ["bash", "-c", driver_enter, "_", str(menu_script), *items],
+        input="\x1b[B\x1b",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_esc.returncode == 0
+    assert proc_esc.stdout == "erboard review "
+    assert "\x1b[?25l" in proc_esc.stderr
+    assert "\x1b[?25h" in proc_esc.stderr
+    assert proc_esc.stderr.count("\x1b[?2026h") == proc_esc.stderr.count("\x1b[?2026l")
+
+    # 3. Verify narrow terminal (12x50) keeps every visible rendered line <= 49 columns
+    narrow_items = [
+        f"very-long-option-name-{i:02d}-extra\tVery long description text that would wrap"
+        for i in range(1, 15)
+    ]
+    driver_narrow = r"""
+set -euo pipefail
+source "$1"
+export LINES=12 COLUMNS=50
+stty() { printf '12 50\n'; }
+shift
+READLINE_LINE="erboard review "
+READLINE_POINT=${#READLINE_LINE}
+_erboard_interactive_menu "$@"
+"""
+    proc_narrow = subprocess.run(
+        ["bash", "-c", driver_narrow, "_", str(menu_script), *narrow_items],
+        input="\x1b[6~\x1b",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_narrow.returncode == 0
+    narrow_frames = proc_narrow.stderr.split("\x1b[?2026h")[1:-1]
+    assert len(narrow_frames) >= 2
+    for frame in narrow_frames:
+        plain = ansi_re.sub("", frame)
+        for raw_line in plain.split("\n"):
+            line = raw_line.replace("\r", "")
+            if not line:
+                continue
+            assert len(line) <= 49, f"Rendered line exceeded 49 cols ({len(line)}): {line!r}"

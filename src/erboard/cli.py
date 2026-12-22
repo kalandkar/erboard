@@ -23,6 +23,11 @@ from erboard.agents.defaults import (
     create_default_agent_registry,
 )
 from erboard.agents.runner import AgentRunner
+from erboard.cli_validation import (
+    ERBoardGroup,
+    render_review_validation_errors,
+    validate_review_command,
+)
 from erboard.completion import (
     SUPPORTED_SHELLS,
     complete_dashboard_target,
@@ -75,11 +80,9 @@ from erboard.reporting import (
 )
 from erboard.repository.analyzer import RepositoryAnalyzer
 from erboard.review.agent_config import AgentConfigLoader
-from erboard.review.config import resolve_review_config
 from erboard.review.dependencies import AgentDependencyResolver
 from erboard.review.profile_resolver import ReviewProfileResolver
 from erboard.review.profiles import ReviewProfile
-from erboard.review.skip import parse_skip_agents, validate_skip_agents
 
 # Ensure help suggestion command text is clearly visible (white/grey) instead of dark blue
 typer.rich_utils.RICH_HELP = "Try [white]'{command_path} {help_option}'[/] for help."
@@ -119,6 +122,7 @@ app = typer.Typer(
     name="erboard",
     help=_ROOT_CLI_HELP,
     rich_markup_mode="rich",
+    cls=ERBoardGroup,
 )
 
 console = Console()
@@ -139,6 +143,11 @@ REPOSITORY_ARGUMENT = typer.Argument(
     file_okay=False,
     dir_okay=True,
     readable=True,
+)
+
+REVIEW_REPOSITORY_ARGUMENT = typer.Argument(
+    ...,
+    help="Path to the repository directory to review.",
 )
 
 
@@ -1680,7 +1689,7 @@ def evidence(
 )
 def review(
     ctx: typer.Context,
-    repository: Path = REPOSITORY_ARGUMENT,
+    repository: Path = REVIEW_REPOSITORY_ARGUMENT,
     format: OutputFormat | None = typer.Option(
         None,
         "--format",
@@ -1847,56 +1856,68 @@ def review(
 
     from erboard.llm.settings import emit_env_resolved_log, load_layered_env
 
-    load_layered_env(repository, trust_repo_env=trust_repo_env)
+    load_layered_env(repository if repository.is_dir() else None, trust_repo_env=trust_repo_env)
 
-    with logging_session("review", repo_path=repository, debug=selected_debug) as log_session:
-        emit_env_resolved_log(repository)
+    is_interactive_env = (
+        sys.stdin.isatty()
+        and sys.stdout.isatty()
+        and "CI" not in os.environ
+        and "PYTEST_CURRENT_TEST" not in os.environ
+    )
+    check_credentials_preflight = not is_interactive_env and "PYTEST_CURRENT_TEST" not in os.environ
 
-        try:
-            review_config = resolve_review_config(
-                repository=repository,
-                format=selected_format,
-                fail_on=fail_on,
-                output=output,
-                provider=selected_provider,
-                vertex_project=vertex_project,
-                vertex_location=vertex_location,
-                zdr=selected_zdr,
-                model=selected_model,
-                thinking_level=thinking_level,
-                profile=profile,
-                progress=True,
-                debug=selected_debug,
-                skip=skip,
-                agent_config=agent_config,
-                trust_repo_env=trust_repo_env,
-                trust_repo_config=trust_repo_config,
-                serve=serve,
-                refresh_ui=refresh_ui,
-                include_hiring_signals=hiring_signals,
-            )
-        except LLMConfigurationError as exc:
+    with logging_session(
+        "review",
+        repo_path=repository if repository.is_dir() else None,
+        debug=selected_debug,
+    ) as log_session:
+        if repository.is_dir():
+            emit_env_resolved_log(repository)
+
+        preflight = validate_review_command(
+            repository=repository,
+            format=selected_format,
+            fail_on=fail_on,
+            output=output,
+            provider=selected_provider,
+            vertex_project=vertex_project,
+            vertex_location=vertex_location,
+            zdr=selected_zdr,
+            model=selected_model,
+            thinking_level=thinking_level,
+            profile=profile,
+            skip=skip,
+            agent_config=agent_config,
+            trust_repo_env=trust_repo_env,
+            trust_repo_config=trust_repo_config,
+            serve=serve,
+            refresh_ui=refresh_ui,
+            include_hiring_signals=hiring_signals,
+            debug=selected_debug,
+            check_credentials=check_credentials_preflight,
+        )
+        if not preflight.ok:
             log_event(
                 _cli_logger,
                 logging.ERROR,
                 "config_error",
-                f"LLM configuration error: {exc}",
-                data={"error_type": exc.__class__.__name__},
+                f"Pre-flight validation failed with {len(preflight.issues)} error(s)",
+                data={
+                    "error_count": len(preflight.issues),
+                    "error_kinds": [issue.kind for issue in preflight.issues],
+                    "exit_code": 2,
+                },
             )
-            err_console = Console(stderr=True)
-            err_console.print(f"Error: {exc}", highlight=False, soft_wrap=True)
+            render_review_validation_errors(preflight)
             _emit_crash_footer(log_session)
             raise typer.Exit(code=2) from None
-        except ValueError as exc:
-            log_event(
-                _cli_logger,
-                logging.ERROR,
-                "config_error",
-                f"Invalid review parameter: {exc}",
-                data={"error_type": exc.__class__.__name__},
-            )
-            _emit_crash_footer(log_session)
-            raise typer.BadParameter(str(exc)) from exc
+
+        assert preflight.review_config is not None
+        assert preflight.llm_config is not None
+        review_config = preflight.review_config
+        config = preflight.llm_config
+        parsed_skip = preflight.parsed_skip
+        loaded_agent_config = preflight.loaded_agent_config
 
         try:
             if review_config.thinking_level is not None and review_config.provider in (
@@ -1915,27 +1936,6 @@ def review(
                 no_confirmation=no_confirmation,
                 root_state=root_state,
             )
-            config = review_config.build_llm_config()
-            if (
-                config.provider in (LLMProviderName.GEMINI, LLMProviderName.VERTEX_AI)
-                and config.thinking_level is not None
-            ):
-                from erboard.completion import get_model_thinking_info
-
-                thinking_info = get_model_thinking_info(config.model)
-                if thinking_info is not None:
-                    supported_levels = thinking_info.get("supported_levels", [])
-                    if not supported_levels:
-                        raise LLMConfigurationError(
-                            f"Model '{config.model}' does not support --thinking-level "
-                            "(uses thinking_budget on generateContent)."
-                        )
-                    if config.thinking_level not in supported_levels:
-                        supported_str = ", ".join(supported_levels)
-                        raise LLMConfigurationError(
-                            f"Model '{config.model}' does not support --thinking-level "
-                            f"{config.thinking_level}. Supported levels: {supported_str}."
-                        )
             is_hiring_signals = (
                 hiring_signals is True
                 or review_config.include_hiring_signals is True
@@ -2086,11 +2086,12 @@ def review(
                     if startup_status is not None:
                         startup_status.update("Resolving review plan and checkpoints...")
 
-                    loaded_agent_config = AgentConfigLoader().load(
-                        target_repo=review_config.repository,
-                        config_path=review_config.agent_config,
-                        trust_repo_config=review_config.trust_repo_config,
-                    )
+                    if loaded_agent_config is None:
+                        loaded_agent_config = AgentConfigLoader().load(
+                            target_repo=review_config.repository,
+                            config_path=review_config.agent_config,
+                            trust_repo_config=review_config.trust_repo_config,
+                        )
 
                     # Isolated Hiring Signals workflow
                     if is_hiring_signals:
@@ -2114,9 +2115,6 @@ def review(
                     registry = create_default_agent_registry(
                         provider_instance,
                     )
-
-                    parsed_skip = parse_skip_agents(review_config.skip)
-                    validate_skip_agents(parsed_skip, registry)
 
                     profile_resolver = ReviewProfileResolver(registry)
                     requested_agents = profile_resolver.resolve(

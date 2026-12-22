@@ -2573,22 +2573,65 @@ _erboard() {
   done < <(erboard _complete --cword "$cword" -- "${words[@]}" 2>/dev/null)
 
   if [[ ${#raw_values[@]} -gt 0 ]]; then
-    compadd -Q -V erboard_suggestions -d display_descriptions -a raw_values
+    compadd -Q -S '' -V erboard_suggestions -d display_descriptions -a raw_values
   fi
 }
 
 compdef _erboard erboard 2>/dev/null || true
 
+_erboard_in_unclosed_quote() {
+  local text="$1"
+  local len=${#text}
+  local i=0 ch quote="" escaped=0
+  while (( i < len )); do
+    ch="${text:$i:1}"
+    if (( escaped )); then
+      escaped=0
+    elif [[ "$quote" == "'" ]]; then
+      [[ "$ch" == "'" ]] && quote=""
+    elif [[ "$quote" == '"' ]]; then
+      if [[ "$ch" == "\\\\" ]]; then
+        escaped=1
+      elif [[ "$ch" == '"' ]]; then
+        quote=""
+      fi
+    else
+      if [[ "$ch" == "\\\\" ]]; then
+        escaped=1
+      elif [[ "$ch" == "'" || "$ch" == '"' ]]; then
+        quote="$ch"
+      fi
+    fi
+    i=$((i + 1))
+  done
+  [[ -n "$quote" ]]
+}
+
 _erboard_magic_space() {
+  local is_erboard=0
+  if [[ "$LBUFFER" =~ ^[[:space:]]*erboard($|[[:space:]]) ]]; then
+    is_erboard=1
+  fi
+
+  if (( is_erboard )) && ! _erboard_in_unclosed_quote "$LBUFFER"; then
+    if [[ "$LBUFFER" =~ ^[[:space:]]*erboard([[:space:]]+.*)?[[:space:]]$ ]]; then
+      zle expand-or-complete
+      return
+    fi
+  fi
+
   zle self-insert
-  local flag_pat="^[[:space:]]*erboard[[:space:]]+(--profile|--skip|--fail-on|"
-  flag_pat+="--format|--output-format|--provider|--model|--thinking-level|--vertex-location|"
-  flag_pat+="--level|--agent|"
-  flag_pat+="dashboard|reports|logs|setup|configure|doctor|models|completion)[[:space:]]+$"
-  if [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+$ ]] || \
-     [[ "$LBUFFER" =~ $flag_pat ]] || \
-     [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+.*[[:space:]]+$ ]]; then
-    zle expand-or-complete
+
+  if (( is_erboard )) && ! _erboard_in_unclosed_quote "$LBUFFER"; then
+    local flag_pat="^[[:space:]]*erboard[[:space:]]+(--profile|--skip|--fail-on|"
+    flag_pat+="--format|--output-format|--provider|--model|--thinking-level|--vertex-location|"
+    flag_pat+="--level|--agent|"
+    flag_pat+="dashboard|reports|logs|setup|configure|doctor|models|completion)[[:space:]]+$"
+    if [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+$ ]] || \
+       [[ "$LBUFFER" =~ $flag_pat ]] || \
+       [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+.*[[:space:]]+$ ]]; then
+      zle expand-or-complete
+    fi
   fi
 }
 zle -N _erboard_magic_space
@@ -2605,74 +2648,110 @@ def generate_bash_completion() -> str:
 #  Trigger: <Tab> and <Space> on 'erboard' commands with interactive arrow keys
 # ==============================================================================
 
+_erboard_close_menu() {
+  (( menu_closed )) && return 0
+  menu_closed=1
+  printf '%s\\033[%dA\\r\\033[J%s%s' \\
+    "$SYNC_START" "$close_up" "$SHOW_CURSOR" "$SYNC_END" >&2
+}
+
 _erboard_draw_menu() {
-  local sel_idx="$1"
-  shift
-  local -a items=("$@")
-  local n=${#items[@]}
-  [[ $n -eq 0 ]] && return
+  local is_redraw="$1"
+  local sel_idx="$2"
+  local scroll_off="$3"
+  local end_idx=$(( scroll_off + visible_count ))
+  local above=$scroll_off
+  local below=$(( n - scroll_off - visible_count ))
 
-  local max_cmd_len=16
-  local max_desc_len=0
-  for entry in "${items[@]}"; do
-    local v="${entry%%$'\\t'*}"
-    local d="${entry#*$'\\t'}"
-    [[ "$v" == "$d" ]] && d=""
-    (( ${#v} > max_cmd_len )) && max_cmd_len=${#v}
-    (( ${#d} > max_desc_len )) && max_desc_len=${#d}
-  done
-
-  local term_cols="${COLUMNS:-$(tput cols 2>/dev/null || echo 120)}"
-  [[ -z "$term_cols" || "$term_cols" -lt 40 ]] && term_cols=120
-  local avail_desc=$(( term_cols - max_cmd_len - 10 ))
-  [[ $avail_desc -lt 20 ]] && avail_desc=20
-
-  local desc_width=$max_desc_len
-  if (( max_desc_len > avail_desc )); then
-    desc_width=$avail_desc
+  local top_border bottom_border
+  if (( above > 0 )); then
+    local top_label=" ▲ ${above} more "
+    local top_label_len=${#top_label}
+    if (( inner_width >= top_label_len + 2 )); then
+      local left_len=3
+      (( inner_width < top_label_len + 4 )) && left_len=1
+      local right_len=$(( inner_width - left_len - top_label_len ))
+      local left_d right_d
+      printf -v left_d '%*s' "$left_len" ''
+      left_d="${left_d// /─}"
+      printf -v right_d '%*s' "$right_len" ''
+      right_d="${right_d// /─}"
+      top_border="┌${left_d}${top_label}${right_d}┐"
+    else
+      top_border="┌${dashes}┐"
+    fi
+  else
+    top_border="┌${dashes}┐"
   fi
 
-  local inner_width=$(( max_cmd_len + desc_width + 5 ))
-  local dashes
-  printf -v dashes '%*s' "$inner_width" ''
-  dashes="${dashes// /─}"
-
-  local BLUE_BG=$'\\033[48;5;25;38;5;255;1m'
-  local BRIGHT_BLUE=$'\\033[1;38;5;39m'
-  local SLATE=$'\\033[38;5;245m'
-  local RESET=$'\\033[0m'
-
-  printf "\\n" >&2
-  printf "┌%s┐\\n" "$dashes" >&2
-  local i=0
-  for entry in "${items[@]}"; do
-    local val="${entry%%$'\\t'*}"
-    local desc="${entry#*$'\\t'}"
-    [[ "$val" == "$desc" ]] && desc=""
-    local cmd_pad="$val"
-    if (( ${#cmd_pad} > max_cmd_len )); then
-      cmd_pad="${val:0:$max_cmd_len}"
-    fi
-    local desc_pad="$desc"
-    if (( ${#desc_pad} > desc_width )); then
-      desc_pad="${desc:0:$(( desc_width - 3 ))}..."
-    fi
-
-    if [[ $i -eq $sel_idx ]]; then
-      printf "│ %s▸ %-*s%s %s%-*s%s │\\n" \\
-        "$BLUE_BG" "$max_cmd_len" "$cmd_pad" "$RESET" \\
-        "$SLATE" "$desc_width" "$desc_pad" "$RESET" >&2
+  if (( below > 0 )); then
+    local bot_label=" ▼ ${below} more "
+    local bot_label_len=${#bot_label}
+    if (( inner_width >= bot_label_len + 2 )); then
+      local left_len=3
+      (( inner_width < bot_label_len + 4 )) && left_len=1
+      local right_len=$(( inner_width - left_len - bot_label_len ))
+      local left_d right_d
+      printf -v left_d '%*s' "$left_len" ''
+      left_d="${left_d// /─}"
+      printf -v right_d '%*s' "$right_len" ''
+      right_d="${right_d// /─}"
+      bottom_border="└${left_d}${bot_label}${right_d}┘"
     else
-      printf "│   %s%-*s%s %s%-*s%s │\\n" \\
-        "$BRIGHT_BLUE" "$max_cmd_len" "$cmd_pad" "$RESET" \\
-        "$SLATE" "$desc_width" "$desc_pad" "$RESET" >&2
+      bottom_border="└${dashes}┘"
     fi
-    ((i++))
+  else
+    bottom_border="└${dashes}┘"
+  fi
+
+  local frame="" move_up=""
+  if (( is_redraw )); then
+    frame+="${SYNC_START}"
+    printf -v move_up '\\033[%dA\\r' "$redraw_up"
+    frame+="${move_up}"
+  else
+    frame+="${HIDE_CURSOR}${SYNC_START}"$'\\n'
+  fi
+
+  frame+="${top_border}${CLR_EOL}"$'\\n'
+
+  local i
+  for (( i = scroll_off; i < end_idx; i++ )); do
+    if (( desc_width > 0 )); then
+      if [[ $i -eq $sel_idx ]]; then
+        frame+="│ ${BLUE_BG}▸ ${cmd_pads[$i]}${RESET} "
+        frame+="${SLATE}${desc_pads[$i]}${RESET} │${CLR_EOL}"$'\\n'
+      else
+        frame+="│   ${BRIGHT_BLUE}${cmd_pads[$i]}${RESET} "
+        frame+="${SLATE}${desc_pads[$i]}${RESET} │${CLR_EOL}"$'\\n'
+      fi
+    else
+      if [[ $i -eq $sel_idx ]]; then
+        frame+="│ ${BLUE_BG}▸ ${cmd_pads[$i]}${RESET} │${CLR_EOL}"$'\\n'
+      else
+        frame+="│   ${BRIGHT_BLUE}${cmd_pads[$i]}${RESET} │${CLR_EOL}"$'\\n'
+      fi
+    fi
   done
-  printf "└%s┘\\n" "$dashes" >&2
-  local first_val="${items[$sel_idx]%%$'\\t'*}"
-  printf "\\r%s(Press <Tab> to insert '%s', or use ↑/↓ arrows to select)%s\\n" \\
-    "$SLATE" "$first_val" "$RESET" >&2
+
+  frame+="${bottom_border}${CLR_EOL}"$'\\n'
+
+  local cur_val="${vals[$sel_idx]}"
+  local footer_plain=""
+  if (( n > visible_count )); then
+    printf -v footer_plain \\
+      "(Press <Tab> to insert '%s', or use ↑/↓ arrows to select) [%d/%d]" \\
+      "$cur_val" "$((sel_idx + 1))" "$n"
+  else
+    printf -v footer_plain \\
+      "(Press <Tab> to insert '%s', or use ↑/↓ arrows to select)" "$cur_val"
+  fi
+  if (( ${#footer_plain} > max_total_width )); then
+    footer_plain="${footer_plain:0:$max_total_width}"
+  fi
+  frame+=$'\\r'"${SLATE}${footer_plain}${RESET}${CLR_EOL}${SYNC_END}"
+
+  printf '%s' "$frame" >&2
 }
 
 _erboard_interactive_menu() {
@@ -2680,57 +2759,204 @@ _erboard_interactive_menu() {
   local n=${#items[@]}
   [[ $n -eq 0 ]] && return 0
 
-  local selected_idx=0
-  _erboard_draw_menu "$selected_idx" "${items[@]}"
+  local term_rows="" term_cols="" stty_out=""
+  if stty_out=$(stty size < /dev/tty 2>/dev/null); then
+    read -r term_rows term_cols <<< "$stty_out"
+  fi
+  if [[ ! "$term_rows" =~ ^[0-9]+$ || "$term_rows" -le 0 ]]; then
+    term_rows="${LINES:-$(tput lines 2>/dev/null || echo 24)}"
+  fi
+  if [[ ! "$term_cols" =~ ^[0-9]+$ || "$term_cols" -le 0 ]]; then
+    term_cols="${COLUMNS:-$(tput cols 2>/dev/null || echo 120)}"
+  fi
+  [[ ! "$term_rows" =~ ^[0-9]+$ || "$term_rows" -lt 5 ]] && term_rows=24
+  [[ ! "$term_cols" =~ ^[0-9]+$ || "$term_cols" -lt 20 ]] && term_cols=120
 
-  local key rest
+  local max_total_width=$(( term_cols - 1 ))
+  local max_cmd_len=16
+  local max_desc_len=0
+  local -a vals=() descs=()
+  local entry v d
+  for entry in "${items[@]}"; do
+    v="${entry%%$'\\t'*}"
+    d="${entry#*$'\\t'}"
+    [[ "$entry" != *$'\\t'* ]] && d=""
+    vals+=("$v")
+    descs+=("$d")
+    (( ${#v} > max_cmd_len )) && max_cmd_len=${#v}
+    (( ${#d} > max_desc_len )) && max_desc_len=${#d}
+  done
+
+  local avail_desc=$(( term_cols - max_cmd_len - 8 ))
+  if (( avail_desc < 10 )); then
+    local max_cmd_allowed=$(( max_total_width - 17 ))
+    (( max_cmd_allowed < 8 )) && max_cmd_allowed=8
+    (( max_cmd_len > max_cmd_allowed )) && max_cmd_len=$max_cmd_allowed
+    avail_desc=$(( term_cols - max_cmd_len - 8 ))
+    (( avail_desc < 0 )) && avail_desc=0
+  fi
+
+  local desc_width=$max_desc_len
+  (( desc_width > avail_desc )) && desc_width=$avail_desc
+  (( desc_width < 4 )) && desc_width=0
+
+  local inner_width
+  if (( desc_width > 0 )); then
+    inner_width=$(( max_cmd_len + desc_width + 5 ))
+  else
+    if (( max_cmd_len + 6 > max_total_width )); then
+      max_cmd_len=$(( max_total_width - 6 ))
+      (( max_cmd_len < 1 )) && max_cmd_len=1
+    fi
+    inner_width=$(( max_cmd_len + 4 ))
+  fi
+
+  local -a cmd_pads=() desc_pads=()
+  local i cmd_s desc_s
+  for (( i = 0; i < n; i++ )); do
+    cmd_s="${vals[$i]}"
+    if (( ${#cmd_s} > max_cmd_len )); then
+      if (( max_cmd_len > 3 )); then
+        cmd_s="${cmd_s:0:$(( max_cmd_len - 3 ))}..."
+      else
+        cmd_s="${cmd_s:0:$max_cmd_len}"
+      fi
+    fi
+    printf -v cmd_s '%-*s' "$max_cmd_len" "$cmd_s"
+    cmd_pads+=("$cmd_s")
+
+    if (( desc_width > 0 )); then
+      desc_s="${descs[$i]}"
+      if (( ${#desc_s} > desc_width )); then
+        if (( desc_width > 3 )); then
+          desc_s="${desc_s:0:$(( desc_width - 3 ))}..."
+        else
+          desc_s="${desc_s:0:$desc_width}"
+        fi
+      fi
+      printf -v desc_s '%-*s' "$desc_width" "$desc_s"
+      desc_pads+=("$desc_s")
+    else
+      desc_pads+=("")
+    fi
+  done
+
+  local dashes
+  printf -v dashes '%*s' "$inner_width" ''
+  dashes="${dashes// /─}"
+
+  local max_visible=$(( term_rows - 6 ))
+  if (( term_rows >= 8 )); then
+    (( max_visible < 3 )) && max_visible=3
+  else
+    (( max_visible < 1 )) && max_visible=1
+  fi
+  if (( term_rows >= 5 && max_visible > term_rows - 4 )); then
+    max_visible=$(( term_rows - 4 ))
+  fi
+  local visible_count=$n
+  (( n > max_visible )) && visible_count=$max_visible
+
+  local redraw_up=$(( visible_count + 2 ))
+  local close_up=$(( visible_count + 3 ))
+
+  local BLUE_BG=$'\\033[48;5;25;38;5;255;1m'
+  local BRIGHT_BLUE=$'\\033[1;38;5;39m'
+  local SLATE=$'\\033[38;5;245m'
+  local RESET=$'\\033[0m'
+  local SYNC_START=$'\\033[?2026h'
+  local SYNC_END=$'\\033[?2026l'
+  local HIDE_CURSOR=$'\\033[?25l'
+  local SHOW_CURSOR=$'\\033[?25h'
+  local CLR_EOL=$'\\033[K'
+
+  local selected_idx=0
+  local scroll_offset=0
+  local menu_closed=0
+  local prev_int_trap
+  prev_int_trap=$(trap -p INT)
+  local int_trap_cmd='_erboard_close_menu; trap - INT; '
+  int_trap_cmd+='[[ -n "$prev_int_trap" ]] && eval "$prev_int_trap"'
+  trap "$int_trap_cmd" INT
+
+  _erboard_draw_menu 0 "$selected_idx" "$scroll_offset"
+
+  local key rest extra prev_idx prev_off max_scroll
   while true; do
     IFS= read -rsn1 key < /dev/tty || break
     if [[ "$key" == $'\\x1b' ]]; then
       read -rsn2 -t 0.05 rest < /dev/tty || rest=""
-      if [[ "$rest" == "[B" ]]; then
+      extra=""
+      if [[ "$rest" == "[5" || "$rest" == "[6" || "$rest" == "[1" || "$rest" == "[4" ]]; then
+        read -rsn1 -t 0.02 extra < /dev/tty || extra=""
+      fi
+      prev_idx=$selected_idx
+      prev_off=$scroll_offset
+      if [[ "$rest" == "[B" || "$rest" == "OB" ]]; then
         selected_idx=$(( (selected_idx + 1) % n ))
-        printf "\\033[%dA\\r\\033[J" "$((n + 4))" >&2
-        _erboard_draw_menu "$selected_idx" "${items[@]}"
-      elif [[ "$rest" == "[A" ]]; then
+      elif [[ "$rest" == "[A" || "$rest" == "OA" ]]; then
         selected_idx=$(( (selected_idx - 1 + n) % n ))
-        printf "\\033[%dA\\r\\033[J" "$((n + 4))" >&2
-        _erboard_draw_menu "$selected_idx" "${items[@]}"
+      elif [[ "$rest" == "[6" && "$extra" == "~" ]]; then
+        selected_idx=$(( selected_idx + visible_count ))
+        (( selected_idx >= n )) && selected_idx=$(( n - 1 ))
+      elif [[ "$rest" == "[5" && "$extra" == "~" ]]; then
+        selected_idx=$(( selected_idx - visible_count ))
+        (( selected_idx < 0 )) && selected_idx=0
+      elif [[ "$rest" == "[H" || "$rest" == "OH" ]] || \\
+           [[ "$rest" == "[1" && "$extra" == "~" ]]; then
+        selected_idx=0
+      elif [[ "$rest" == "[F" || "$rest" == "OF" ]] || \\
+           [[ "$rest" == "[4" && "$extra" == "~" ]]; then
+        selected_idx=$(( n - 1 ))
       else
-        printf "\\033[%dA\\r\\033[J" "$((n + 4))" >&2
         break
       fi
+
+      if (( selected_idx < scroll_offset )); then
+        scroll_offset=$selected_idx
+      elif (( selected_idx >= scroll_offset + visible_count )); then
+        scroll_offset=$(( selected_idx - visible_count + 1 ))
+      fi
+      max_scroll=$(( n - visible_count ))
+      (( scroll_offset > max_scroll )) && scroll_offset=$max_scroll
+      (( scroll_offset < 0 )) && scroll_offset=0
+
+      if (( selected_idx != prev_idx || scroll_offset != prev_off )); then
+        _erboard_draw_menu 1 "$selected_idx" "$scroll_offset"
+      fi
     elif [[ "$key" == $'\\t' || "$key" == "" || "$key" == $'\\n' || "$key" == $'\\r' ]]; then
-      printf "\\033[%dA\\r\\033[J" "$((n + 4))" >&2
-      local sel_entry="${items[$selected_idx]}"
-      local sel_val="${sel_entry%%$'\\t'*}"
+      _erboard_close_menu
+      local sel_val="${vals[$selected_idx]}"
       local line_before="${READLINE_LINE:0:$READLINE_POINT}"
       local line_after="${READLINE_LINE:$READLINE_POINT}"
       if [[ "$line_before" =~ ([^[:space:]]+)$ ]]; then
         local cur_word="${BASH_REMATCH[1]}"
         line_before="${line_before:0:$(( ${#line_before} - ${#cur_word} ))}"
       fi
-      local suffix=" "
-      if [[ "$sel_val" == *, || "$sel_val" == *= ]]; then
-        suffix=""
-      fi
+      local suffix=""
       READLINE_LINE="${line_before}${sel_val}${suffix}${line_after}"
       READLINE_POINT=$(( ${#line_before} + ${#sel_val} + ${#suffix} ))
       break
     elif [[ "$key" == $'\\x7f' || "$key" == $'\\b' ]]; then
-      printf "\\033[%dA\\r\\033[J" "$((n + 4))" >&2
+      _erboard_close_menu
       if (( READLINE_POINT > 0 )); then
         READLINE_LINE="${READLINE_LINE:0:$((READLINE_POINT - 1))}${READLINE_LINE:$READLINE_POINT}"
         READLINE_POINT=$((READLINE_POINT - 1))
       fi
       break
     else
-      printf "\\033[%dA\\r\\033[J" "$((n + 4))" >&2
+      _erboard_close_menu
       READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT}${key}${READLINE_LINE:$READLINE_POINT}"
       READLINE_POINT=$((READLINE_POINT + ${#key}))
       break
     fi
   done
+
+  _erboard_close_menu
+  trap - INT
+  if [[ -n "$prev_int_trap" ]]; then
+    eval "$prev_int_trap"
+  fi
 }
 
 _erboard_completion() {
@@ -2762,28 +2988,113 @@ _erboard_completion() {
   return 0
 }
 
-_erboard_magic_space() {
-  local line="${READLINE_LINE:0:$READLINE_POINT}"
-  READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT} ${READLINE_LINE:$READLINE_POINT}"
-  READLINE_POINT=$((READLINE_POINT + 1))
-  if [[ "$line" =~ ^[[:space:]]*erboard$ ]] || \
-     [[ "$line" =~ ^[[:space:]]*erboard[[:space:]]+.* ]]; then
-    local -a comp_words=($READLINE_LINE)
-    local cword=${#comp_words[@]}
-    local -a raw_items=()
-    while IFS= read -r l; do
-      [[ -n "$l" ]] && raw_items+=("$l")
-    done < <(erboard _complete --cword "$cword" -- "${comp_words[@]}" 2>/dev/null)
-    if [[ ${#raw_items[@]} -gt 0 && -t 2 && -r /dev/tty ]]; then
-      _erboard_interactive_menu "${raw_items[@]}"
+_erboard_in_unclosed_quote() {
+  local text="$1"
+  local len=${#text}
+  local i=0 ch quote="" escaped=0
+  while (( i < len )); do
+    ch="${text:i:1}"
+    if (( escaped )); then
+      escaped=0
+    elif [[ "$quote" == "'" ]]; then
+      [[ "$ch" == "'" ]] && quote=""
+    elif [[ "$quote" == '"' ]]; then
+      if [[ "$ch" == "\\\\" ]]; then
+        escaped=1
+      elif [[ "$ch" == '"' ]]; then
+        quote=""
+      fi
+    else
+      if [[ "$ch" == "\\\\" ]]; then
+        escaped=1
+      elif [[ "$ch" == "'" || "$ch" == '"' ]]; then
+        quote="$ch"
+      fi
     fi
+    i=$((i + 1))
+  done
+  [[ -n "$quote" ]]
+}
+
+_erboard_magic_space() {
+  local line_before="${READLINE_LINE:0:$READLINE_POINT}"
+  if [[ ! "$line_before" =~ ^[[:space:]]*erboard($|[[:space:]]) ]] || \\
+     _erboard_in_unclosed_quote "$line_before"; then
+    READLINE_LINE="${line_before} ${READLINE_LINE:$READLINE_POINT}"
+    READLINE_POINT=$((READLINE_POINT + 1))
+    return 0
+  fi
+
+  if [[ "$line_before" != *" " ]]; then
+    READLINE_LINE="${line_before} ${READLINE_LINE:$READLINE_POINT}"
+    READLINE_POINT=$((READLINE_POINT + 1))
+    line_before="${READLINE_LINE:0:$READLINE_POINT}"
+  fi
+
+  local -a comp_words=()
+  local word="" in_word=0 quote="" escaped=0 ch
+  local len=${#line_before}
+  local i=0
+  while (( i < len )); do
+    ch="${line_before:i:1}"
+    if (( escaped )); then
+      word+="$ch"
+      in_word=1
+      escaped=0
+    elif [[ "$quote" == "'" ]]; then
+      if [[ "$ch" == "'" ]]; then
+        quote=""
+      else
+        word+="$ch"
+      fi
+      in_word=1
+    elif [[ "$quote" == '"' ]]; then
+      if [[ "$ch" == "\\\\" ]]; then
+        escaped=1
+      elif [[ "$ch" == '"' ]]; then
+        quote=""
+      else
+        word+="$ch"
+      fi
+      in_word=1
+    else
+      if [[ "$ch" == "\\\\" ]]; then
+        escaped=1
+        in_word=1
+      elif [[ "$ch" == "'" || "$ch" == '"' ]]; then
+        quote="$ch"
+        in_word=1
+      elif [[ "$ch" == [[:space:]] ]]; then
+        if (( in_word )); then
+          comp_words+=("$word")
+          word=""
+          in_word=0
+        fi
+      else
+        word+="$ch"
+        in_word=1
+      fi
+    fi
+    i=$((i + 1))
+  done
+  if (( in_word )); then
+    comp_words+=("$word")
+  fi
+
+  local cword=${#comp_words[@]}
+  local -a raw_items=()
+  while IFS= read -r l; do
+    [[ -n "$l" ]] && raw_items+=("$l")
+  done < <(erboard _complete --cword "$cword" -- "${comp_words[@]}" 2>/dev/null)
+  if [[ ${#raw_items[@]} -gt 0 && -t 2 && -r /dev/tty ]]; then
+    _erboard_interactive_menu "${raw_items[@]}"
   fi
 }
 
 if [[ $- == *i* ]]; then
   bind -x '" ": _erboard_magic_space' 2>/dev/null || true
 fi
-complete -o default -F _erboard_completion erboard
+complete -o nospace -o default -F _erboard_completion erboard
 """
 
 
@@ -2809,13 +3120,52 @@ end
 
 complete -c erboard -f -k -a "(__erboard_complete)"
 
+function _erboard_in_unclosed_quote
+    set -l text "$argv[1]"
+    set -l chars (string split '' -- "$text")
+    set -l quote ""
+    set -l escaped 0
+    for ch in $chars
+        if test $escaped -eq 1
+            set escaped 0
+        else if test "$quote" = "'"
+            if test "$ch" = "'"
+                set quote ""
+            end
+        else if test "$quote" = '"'
+            if test "$ch" = '\\\\'
+                set escaped 1
+            else if test "$ch" = '"'
+                set quote ""
+            end
+        else
+            if test "$ch" = '\\\\'
+                set escaped 1
+            else if test "$ch" = "'" -o "$ch" = '"'
+                set quote "$ch"
+            end
+        end
+    end
+    test -n "$quote"
+end
+
 function _erboard_magic_space
+    set -l cmd_before (commandline -cp)
+    if string match -qr '^\\s*erboard($|\\s)' -- "$cmd_before"
+        if not _erboard_in_unclosed_quote "$cmd_before"
+            if string match -qr ' $' -- "$cmd_before"
+                commandline -f complete
+                return
+            end
+        end
+    end
+
     commandline -i ' '
-    set -l cmd (commandline -b)
-    if string match -r '^\\s*erboard\\s*$' "$cmd" >/dev/null
-        commandline -f complete
-    else if string match -r '^\\s*erboard\\s+.*' "$cmd" >/dev/null
-        commandline -f complete
+    set -l cmd_after (commandline -cp)
+    if string match -qr '^\\s*erboard($|\\s)' -- "$cmd_after"
+        if not _erboard_in_unclosed_quote "$cmd_after"
+            commandline -f complete
+        end
     end
 end
 
@@ -2830,6 +3180,34 @@ def generate_powershell_completion() -> str:
 #  Order: Strict relevance ordering preserved via CompletionResult emission
 #  Trigger: <Tab> / Ctrl+Space (Native completer) and <Space> (MenuComplete)
 # ==============================================================================
+
+function Test-ERBoardInUnclosedQuote {
+    param([string]$Line)
+    if ([string]::IsNullOrEmpty($Line)) { return $false }
+    $quote = $null
+    $escaped = $false
+    for ($i = 0; $i -lt $Line.Length; $i++) {
+        $ch = $Line[$i]
+        if ($escaped) {
+            $escaped = $false
+        } elseif ($quote -eq "'") {
+            if ($ch -eq "'") { $quote = $null }
+        } elseif ($quote -eq '"') {
+            if ($ch -eq '`') {
+                $escaped = $true
+            } elseif ($ch -eq '"') {
+                $quote = $null
+            }
+        } else {
+            if ($ch -eq '`') {
+                $escaped = $true
+            } elseif ($ch -eq "'" -or $ch -eq '"') {
+                $quote = $ch
+            }
+        }
+    }
+    return ($null -ne $quote)
+}
 
 function Test-ERBoardSpaceTrigger {
     param([string]$Line)
@@ -2957,12 +3335,22 @@ if (Get-Module -Name PSReadLine -ErrorAction SilentlyContinue) {
             param($key, $arg)
             $null = $key
             $null = $arg
+            $line = $null
+            $cursor = $null
+            [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
+            $atEnd = ($null -ne $line) -and ($cursor -eq $line.Length)
+            $inQuote = if ($null -ne $line) { Test-ERBoardInUnclosedQuote $line } else { $false }
+            if ($atEnd -and (-not $inQuote) -and (Test-ERBoardSpaceTrigger $line)) {
+                [Microsoft.PowerShell.PSConsoleReadLine]::MenuComplete()
+                return
+            }
             [Microsoft.PowerShell.PSConsoleReadLine]::Insert(' ')
             $line = $null
             $cursor = $null
             [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
             $atEnd = ($null -ne $line) -and ($cursor -eq $line.Length)
-            if ($atEnd -and (Test-ERBoardSpaceTrigger $line)) {
+            $inQuote = if ($null -ne $line) { Test-ERBoardInUnclosedQuote $line } else { $false }
+            if ($atEnd -and (-not $inQuote) -and (Test-ERBoardSpaceTrigger $line)) {
                 [Microsoft.PowerShell.PSConsoleReadLine]::MenuComplete()
             }
         }
