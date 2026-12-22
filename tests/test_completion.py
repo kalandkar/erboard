@@ -335,7 +335,7 @@ def test_zsh_bash_fish_scripts_contain_blue_theme_and_space_trigger() -> None:
     assert "max_cmd_len=16" in bash
     assert "inner_width=" in bash
     assert "desc_width=" in bash
-    assert "\\r%s(Press <Tab> to insert '%s'" in bash
+    assert "(Press <Tab> to insert '%s'" in bash
     assert "_erboard_interactive_menu" in bash
     assert "selected_idx" in bash
     assert "_erboard_magic_space" in bash
@@ -2401,3 +2401,168 @@ fi
     assert proc_menu.returncode == 0, (
         f"Bash multi-step menu test failed:\n{proc_menu.stdout}\n{proc_menu.stderr}"
     )
+
+
+def test_bash_completion_atomic_rendering_script_assertions() -> None:
+    """Verify Bash completion script uses DEC 2026 sync, cursor toggles, and viewporting."""
+    bash = generate_bash_completion()
+
+    # Synchronized output & cursor control sequences
+    assert r"\033[?2026h" in bash
+    assert r"\033[?2026l" in bash
+    assert r"\033[?25l" in bash
+    assert r"\033[?25h" in bash
+    assert r"\033[K" in bash
+
+    # Viewport windowing & indicators
+    assert "scroll_offset" in bash
+    assert "visible_count" in bash
+    assert "max_visible" in bash
+    assert "▲" in bash
+    assert "▼" in bash
+    assert "stty size" in bash
+
+    # Extended navigation keys
+    for key_tok in ('"OA"', '"OB"', '"[5"', '"[6"', '"[1"', '"[4"', '"[H"', '"[F"', '"OH"', '"OF"'):
+        assert key_tok in bash
+
+    # _erboard_draw_menu must NOT emit \033[J (only _erboard_close_menu may clear)
+    draw_start = bash.index("_erboard_draw_menu() {")
+    draw_end = bash.index("_erboard_interactive_menu() {")
+    draw_body = bash[draw_start:draw_end]
+    assert r"\033[J" not in draw_body
+
+    close_start = bash.index("_erboard_close_menu() {")
+    close_end = bash.index("_erboard_draw_menu() {")
+    close_body = bash[close_start:close_end]
+    assert r"\033[J" in close_body
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed on PATH")
+def test_bash_completion_viewport_scrolling_and_atomic_redraw(tmp_path: Path) -> None:
+    """Verify real Bash viewport scrolling, DEC 2026 framing, teardown, and anti-wrap bounds."""
+    import re
+
+    ansi_re = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+    menu_script = tmp_path / "erboard_tui.bash"
+    menu_script.write_text(
+        generate_bash_completion().replace(" < /dev/tty", ""),
+        encoding="utf-8",
+    )
+
+    items = [
+        f"item-{i:02d}\tDescription for option number {i:02d} with extra detail"
+        for i in range(1, 21)
+    ]
+
+    # 1. Scroll down past viewport with Down, PageDown, Down, Up, then Enter.
+    #    With term_rows=12, max_visible = 6, visible_count = 6, redraw_up = 8, close_up = 9.
+    driver_enter = r"""
+set -euo pipefail
+source "$1"
+export LINES=12 COLUMNS=80
+stty() { printf '12 80\n'; }
+shift
+READLINE_LINE="erboard review "
+READLINE_POINT=${#READLINE_LINE}
+_erboard_interactive_menu "$@"
+printf '%s' "$READLINE_LINE"
+"""
+    # Down (idx 0->1), PageDown (1->7, scroll 0->2), Down (7->8, scroll 2->3),
+    # Up (8->7, scroll 3), Enter -> selects item-08 (1-indexed: item-08)
+    keys_enter = "\x1b[B\x1b[6~\x1b[B\x1b[A\n"
+    proc_enter = subprocess.run(
+        ["bash", "-c", driver_enter, "_", str(menu_script), *items],
+        input=keys_enter,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_enter.returncode == 0, f"stderr={proc_enter.stderr!r}"
+    assert proc_enter.stdout == "erboard review item-08", f"got {proc_enter.stdout!r}"
+
+    err = proc_enter.stderr
+    assert err.count("\x1b[?2026h") == err.count("\x1b[?2026l")
+    assert err.count("\x1b[?2026h") >= 4
+    assert "\x1b[?25l" in err
+    assert "\x1b[?25h" in err
+
+    frames = err.split("\x1b[?2026h")[1:]
+    # Every frame before the final close teardown must NOT contain \x1b[J
+    for frame in frames[:-1]:
+        assert "\x1b[J" not in frame, f"Unexpected clear-screen in redraw frame: {frame!r}"
+    assert "\x1b[J" in frames[-1]
+
+    # Initial draw frame shows down indicator and only the first 6 items
+    first_frame = frames[0]
+    assert "▼ 14 more" in first_frame
+    assert "▲" not in first_frame
+    assert "item-01" in first_frame
+    assert "item-06" in first_frame
+    assert "item-07" not in first_frame
+    assert "item-20" not in first_frame
+
+    # Scrolled frame (after Down + PageDown + Down) shows ▲ indicator and item-08
+    scrolled_frame = frames[3]
+    assert "▲ 3 more" in scrolled_frame
+    assert "item-08" in scrolled_frame
+    assert "item-01" not in scrolled_frame
+    assert "[9/20]" in scrolled_frame
+
+    # Verify redraw cursor-up count is strictly visible_count + 2 = 8 (never >= term_rows=12)
+    for frame in frames[1:-1]:
+        match = re.search(r"\x1b\[(\d+)A", frame)
+        assert match is not None, f"Missing redraw move-up in frame: {frame!r}"
+        assert int(match.group(1)) == 8
+
+    # Close teardown moves up visible_count + 3 = 9
+    close_match = re.search(r"\x1b\[(\d+)A", frames[-1])
+    assert close_match is not None
+    assert int(close_match.group(1)) == 9
+
+    # 2. Verify Esc cancel leaves READLINE_LINE untouched and restores cursor + closes sync
+    proc_esc = subprocess.run(
+        ["bash", "-c", driver_enter, "_", str(menu_script), *items],
+        input="\x1b[B\x1b",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_esc.returncode == 0
+    assert proc_esc.stdout == "erboard review "
+    assert "\x1b[?25l" in proc_esc.stderr
+    assert "\x1b[?25h" in proc_esc.stderr
+    assert proc_esc.stderr.count("\x1b[?2026h") == proc_esc.stderr.count("\x1b[?2026l")
+
+    # 3. Verify narrow terminal (12x50) keeps every visible rendered line <= 49 columns
+    narrow_items = [
+        f"very-long-option-name-{i:02d}-extra\tVery long description text that would wrap"
+        for i in range(1, 15)
+    ]
+    driver_narrow = r"""
+set -euo pipefail
+source "$1"
+export LINES=12 COLUMNS=50
+stty() { printf '12 50\n'; }
+shift
+READLINE_LINE="erboard review "
+READLINE_POINT=${#READLINE_LINE}
+_erboard_interactive_menu "$@"
+"""
+    proc_narrow = subprocess.run(
+        ["bash", "-c", driver_narrow, "_", str(menu_script), *narrow_items],
+        input="\x1b[6~\x1b",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_narrow.returncode == 0
+    narrow_frames = proc_narrow.stderr.split("\x1b[?2026h")[1:-1]
+    assert len(narrow_frames) >= 2
+    for frame in narrow_frames:
+        plain = ansi_re.sub("", frame)
+        for raw_line in plain.split("\n"):
+            line = raw_line.replace("\r", "")
+            if not line:
+                continue
+            assert len(line) <= 49, f"Rendered line exceeded 49 cols ({len(line)}): {line!r}"
