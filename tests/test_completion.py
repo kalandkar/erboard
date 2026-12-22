@@ -340,7 +340,7 @@ def test_zsh_bash_fish_scripts_contain_blue_theme_and_space_trigger() -> None:
     assert "selected_idx" in bash
     assert "_erboard_magic_space" in bash
     assert "bind -x" in bash
-    assert "complete -o default -F _erboard_completion erboard" in bash
+    assert "complete -o nospace -o default -F _erboard_completion erboard" in bash
 
     fish = generate_fish_completion()
     assert "1d4ed8" in fish
@@ -2193,3 +2193,211 @@ def test_gemini_model_aliases_excluded_from_catalog_and_cache(
         "minimal",
         "xhigh",
     ]
+
+
+def test_shell_completion_no_trailing_space_and_duplicate_space_guards() -> None:
+    """Verify bash, zsh, powershell, and fish prevent trailing and duplicate spaces."""
+    # Bash
+    bash = generate_bash_completion()
+    assert "complete -o nospace -o default -F _erboard_completion erboard" in bash
+    assert 'local suffix=" "' not in bash
+    assert 'local suffix=""' in bash
+    assert 'if [[ "$line_before" != *" " ]]; then' in bash
+    assert "_erboard_in_unclosed_quote" in bash
+
+    # Zsh
+    zsh = generate_zsh_completion()
+    assert "compadd -Q -S '' -V erboard_suggestions -d display_descriptions -a raw_values" in zsh
+    assert "_erboard_in_unclosed_quote" in zsh
+    zsh_dup_idx = zsh.index('[[ "$LBUFFER" =~ ^[[:space:]]*erboard([[:space:]]+.*)?[[:space:]]$ ]]')
+    zsh_self_insert_idx = zsh.index("zle self-insert")
+    assert zsh_dup_idx < zsh_self_insert_idx
+
+    # PowerShell
+    ps = generate_powershell_completion()
+    assert ps.isascii()
+    assert "`e" not in ps
+    assert "??" not in ps
+    assert "&&" not in ps
+    assert "||" not in ps
+    assert "Test-ERBoardInUnclosedQuote" in ps
+    assert "--thinking-level" in ps
+    assert "$completionText = if ($value -match '\\s') { \"'$value'\" } else { $value }" in ps
+    ps_get_buf_idx = ps.index("GetBufferState([ref]$line, [ref]$cursor)")
+    ps_insert_idx = ps.index("Insert(' ')")
+    assert ps_get_buf_idx < ps_insert_idx
+
+    # Fish
+    fish = generate_fish_completion()
+    assert "_erboard_in_unclosed_quote" in fish
+    fish_guard_idx = fish.index("commandline -cp")
+    fish_dup_pat_idx = fish.index("string match -qr ' $'")
+    fish_insert_idx = fish.index("commandline -i ' '")
+    assert fish_guard_idx < fish_dup_pat_idx < fish_insert_idx
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed on PATH")
+def test_bash_completion_single_space_interactive_flow(tmp_path: Path) -> None:
+    """Verify real Bash execution of _erboard_magic_space and _erboard_interactive_menu."""
+    bash_script = tmp_path / "erboard.bash"
+    bash_script.write_text(generate_bash_completion(), encoding="utf-8")
+
+    # 1. Verify multi-step flow produces exact single spaces and no trailing space.
+    #    Also verify reopening menu on trailing space, non-erboard commands, quoted paths,
+    #    and safe tokenization (no glob expansion and ignoring text after cursor).
+    driver = r"""
+set -euo pipefail
+source "$1"
+
+LOG_FILE="$2/calls.log"
+erboard() {
+  local first=1
+  for arg in "$@"; do
+    if (( first )); then
+      printf '%s' "$arg" >> "$LOG_FILE"
+      first=0
+    else
+      printf '|%s' "$arg" >> "$LOG_FILE"
+    fi
+  done
+  printf '\n' >> "$LOG_FILE"
+  printf 'review\tMock description\n'
+}
+
+assert_eq() {
+  local label="$1" actual="$2" expected="$3"
+  if [[ "$actual" != "$expected" ]]; then
+    printf '%s: expected [%s], got [%s]\n' "$label" "$expected" "$actual" >&2
+    exit 1
+  fi
+}
+
+# Test A: erboard + <Space> adds a single space and triggers _complete at cword=1
+READLINE_LINE="erboard"
+READLINE_POINT=${#READLINE_LINE}
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "A line" "$READLINE_LINE" "erboard "
+assert_eq "A point" "$READLINE_POINT" "8"
+assert_eq "A log" "$(cat "$LOG_FILE")" "_complete|--cword|1|--|erboard"
+
+# Test B: reopen menu when line_before already ends with a space (no second space)
+READLINE_LINE="erboard review "
+READLINE_POINT=${#READLINE_LINE}
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "B line" "$READLINE_LINE" "erboard review "
+assert_eq "B point" "$READLINE_POINT" "15"
+assert_eq "B log" "$(cat "$LOG_FILE")" "_complete|--cword|2|--|erboard|review"
+
+# Test C: non-erboard command inserts literal space and does NOT trigger completion
+READLINE_LINE="git status"
+READLINE_POINT=${#READLINE_LINE}
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "C line" "$READLINE_LINE" "git status "
+assert_eq "C point" "$READLINE_POINT" "11"
+assert_eq "C log" "$(cat "$LOG_FILE")" ""
+
+# Test D: inside unclosed double quote inserts literal space and does NOT trigger completion
+READLINE_LINE='erboard review "my'
+READLINE_POINT=${#READLINE_LINE}
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "D line" "$READLINE_LINE" 'erboard review "my '
+assert_eq "D point" "$READLINE_POINT" "19"
+assert_eq "D log" "$(cat "$LOG_FILE")" ""
+
+# Test E: inside unclosed single quote inserts literal space and does NOT trigger completion
+READLINE_LINE="erboard review 'my"
+READLINE_POINT=${#READLINE_LINE}
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "E line" "$READLINE_LINE" "erboard review 'my "
+assert_eq "E point" "$READLINE_POINT" "19"
+assert_eq "E log" "$(cat "$LOG_FILE")" ""
+
+# Test F: safe tokenization avoids glob expansion and ignores text after cursor
+touch "$2/aaa.txt" "$2/bbb.txt"
+cd "$2"
+READLINE_LINE="erboard review * --extra"
+READLINE_POINT=16
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "F line" "$READLINE_LINE" "erboard review *  --extra"
+assert_eq "F point" "$READLINE_POINT" "17"
+assert_eq "F log" "$(cat "$LOG_FILE")" "_complete|--cword|3|--|erboard|review|*"
+
+# Test G: quoted path before cursor is tokenized as a single argument
+READLINE_LINE='erboard review "my repo"'
+READLINE_POINT=${#READLINE_LINE}
+: > "$LOG_FILE"
+_erboard_magic_space
+assert_eq "G line" "$READLINE_LINE" 'erboard review "my repo" '
+assert_eq "G point" "$READLINE_POINT" "25"
+assert_eq "G log" "$(cat "$LOG_FILE")" "_complete|--cword|3|--|erboard|review|my repo"
+"""
+    proc = subprocess.run(
+        ["bash", "-c", driver, "_", str(bash_script), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"Bash behavioral test failed:\n{proc.stdout}\n{proc.stderr}"
+
+    # 2. Verify full interactive multi-step flow through real _erboard_interactive_menu
+    menu_driver = r"""
+set -euo pipefail
+source "$1"
+
+_erboard_draw_menu() { :; }
+
+STEP=0
+PICKS=("review" "." "--model" "gemini-3.5-flash-lite" "--thinking-level" "medium")
+erboard() {
+  printf '%s\tMock item\n' "${PICKS[$STEP]}"
+}
+
+READLINE_LINE="erboard"
+READLINE_POINT=${#READLINE_LINE}
+
+# Simulate pressing Enter on the first item in _erboard_interactive_menu
+read() {
+  if [[ "$*" == *"-rsn1"* ]]; then
+    key=""
+    return 0
+  fi
+  builtin read "$@"
+}
+for idx in "${!PICKS[@]}"; do
+  STEP=$idx
+  _erboard_magic_space
+  if ! [[ -t 2 && -r /dev/tty ]]; then
+    _erboard_interactive_menu "${PICKS[$idx]}"$'\tMock item'
+  fi
+done
+
+expected="erboard review . --model gemini-3.5-flash-lite --thinking-level medium"
+if [[ "$READLINE_LINE" != "$expected" ]]; then
+  printf 'EXPECTED: [%s]\nACTUAL:   [%s]\n' "$expected" "$READLINE_LINE" >&2
+  exit 1
+fi
+if [[ "$READLINE_POINT" -ne ${#expected} ]]; then
+  printf 'EXPECTED POINT: %d\nACTUAL POINT:   %d\n' "${#expected}" "$READLINE_POINT" >&2
+  exit 1
+fi
+"""
+    menu_script = tmp_path / "erboard_menu_test.bash"
+    menu_script.write_text(
+        generate_bash_completion().replace(" < /dev/tty", ""),
+        encoding="utf-8",
+    )
+    proc_menu = subprocess.run(
+        ["bash", "-c", menu_driver, "_", str(menu_script)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_menu.returncode == 0, (
+        f"Bash multi-step menu test failed:\n{proc_menu.stdout}\n{proc_menu.stderr}"
+    )

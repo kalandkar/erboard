@@ -228,6 +228,7 @@ def test_powershell_completion_ast_and_space_trigger(tmp_path: Path) -> None:
         "  'erboard ', "
         "  'erboard review ', "
         "  'erboard review . --profile ', "
+        "  'erboard review . --thinking-level ', "
         "  'erboard logs --level ', "
         "  'erboard review . ', "
         "  '& erboard.exe review --gemini '"
@@ -248,6 +249,15 @@ def test_powershell_completion_ast_and_space_trigger(tmp_path: Path) -> None:
         "  if (Test-ERBoardSpaceTrigger $n) { "
         '    Write-Error "Expected negative trigger for: [$n]"; exit 1 '
         "  } "
+        "}; "
+        "if (-not (Test-ERBoardInUnclosedQuote 'erboard review \"my')) { "
+        "  Write-Error 'Expected unclosed double quote'; exit 1 "
+        "}; "
+        'if (-not (Test-ERBoardInUnclosedQuote "erboard review \'my")) { '
+        "  Write-Error 'Expected unclosed single quote'; exit 1 "
+        "}; "
+        "if (Test-ERBoardInUnclosedQuote 'erboard review \"my repo\" ') { "
+        "  Write-Error 'Expected closed double quote'; exit 1 "
         "}"
     )
     proc_trigger = subprocess.run(

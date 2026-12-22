@@ -2573,22 +2573,65 @@ _erboard() {
   done < <(erboard _complete --cword "$cword" -- "${words[@]}" 2>/dev/null)
 
   if [[ ${#raw_values[@]} -gt 0 ]]; then
-    compadd -Q -V erboard_suggestions -d display_descriptions -a raw_values
+    compadd -Q -S '' -V erboard_suggestions -d display_descriptions -a raw_values
   fi
 }
 
 compdef _erboard erboard 2>/dev/null || true
 
+_erboard_in_unclosed_quote() {
+  local text="$1"
+  local len=${#text}
+  local i=0 ch quote="" escaped=0
+  while (( i < len )); do
+    ch="${text:$i:1}"
+    if (( escaped )); then
+      escaped=0
+    elif [[ "$quote" == "'" ]]; then
+      [[ "$ch" == "'" ]] && quote=""
+    elif [[ "$quote" == '"' ]]; then
+      if [[ "$ch" == "\\\\" ]]; then
+        escaped=1
+      elif [[ "$ch" == '"' ]]; then
+        quote=""
+      fi
+    else
+      if [[ "$ch" == "\\\\" ]]; then
+        escaped=1
+      elif [[ "$ch" == "'" || "$ch" == '"' ]]; then
+        quote="$ch"
+      fi
+    fi
+    i=$((i + 1))
+  done
+  [[ -n "$quote" ]]
+}
+
 _erboard_magic_space() {
+  local is_erboard=0
+  if [[ "$LBUFFER" =~ ^[[:space:]]*erboard($|[[:space:]]) ]]; then
+    is_erboard=1
+  fi
+
+  if (( is_erboard )) && ! _erboard_in_unclosed_quote "$LBUFFER"; then
+    if [[ "$LBUFFER" =~ ^[[:space:]]*erboard([[:space:]]+.*)?[[:space:]]$ ]]; then
+      zle expand-or-complete
+      return
+    fi
+  fi
+
   zle self-insert
-  local flag_pat="^[[:space:]]*erboard[[:space:]]+(--profile|--skip|--fail-on|"
-  flag_pat+="--format|--output-format|--provider|--model|--thinking-level|--vertex-location|"
-  flag_pat+="--level|--agent|"
-  flag_pat+="dashboard|reports|logs|setup|configure|doctor|models|completion)[[:space:]]+$"
-  if [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+$ ]] || \
-     [[ "$LBUFFER" =~ $flag_pat ]] || \
-     [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+.*[[:space:]]+$ ]]; then
-    zle expand-or-complete
+
+  if (( is_erboard )) && ! _erboard_in_unclosed_quote "$LBUFFER"; then
+    local flag_pat="^[[:space:]]*erboard[[:space:]]+(--profile|--skip|--fail-on|"
+    flag_pat+="--format|--output-format|--provider|--model|--thinking-level|--vertex-location|"
+    flag_pat+="--level|--agent|"
+    flag_pat+="dashboard|reports|logs|setup|configure|doctor|models|completion)[[:space:]]+$"
+    if [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+$ ]] || \
+       [[ "$LBUFFER" =~ $flag_pat ]] || \
+       [[ "$LBUFFER" =~ ^[[:space:]]*erboard[[:space:]]+.*[[:space:]]+$ ]]; then
+      zle expand-or-complete
+    fi
   fi
 }
 zle -N _erboard_magic_space
@@ -2710,10 +2753,7 @@ _erboard_interactive_menu() {
         local cur_word="${BASH_REMATCH[1]}"
         line_before="${line_before:0:$(( ${#line_before} - ${#cur_word} ))}"
       fi
-      local suffix=" "
-      if [[ "$sel_val" == *, || "$sel_val" == *= ]]; then
-        suffix=""
-      fi
+      local suffix=""
       READLINE_LINE="${line_before}${sel_val}${suffix}${line_after}"
       READLINE_POINT=$(( ${#line_before} + ${#sel_val} + ${#suffix} ))
       break
@@ -2762,28 +2802,113 @@ _erboard_completion() {
   return 0
 }
 
-_erboard_magic_space() {
-  local line="${READLINE_LINE:0:$READLINE_POINT}"
-  READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT} ${READLINE_LINE:$READLINE_POINT}"
-  READLINE_POINT=$((READLINE_POINT + 1))
-  if [[ "$line" =~ ^[[:space:]]*erboard$ ]] || \
-     [[ "$line" =~ ^[[:space:]]*erboard[[:space:]]+.* ]]; then
-    local -a comp_words=($READLINE_LINE)
-    local cword=${#comp_words[@]}
-    local -a raw_items=()
-    while IFS= read -r l; do
-      [[ -n "$l" ]] && raw_items+=("$l")
-    done < <(erboard _complete --cword "$cword" -- "${comp_words[@]}" 2>/dev/null)
-    if [[ ${#raw_items[@]} -gt 0 && -t 2 && -r /dev/tty ]]; then
-      _erboard_interactive_menu "${raw_items[@]}"
+_erboard_in_unclosed_quote() {
+  local text="$1"
+  local len=${#text}
+  local i=0 ch quote="" escaped=0
+  while (( i < len )); do
+    ch="${text:i:1}"
+    if (( escaped )); then
+      escaped=0
+    elif [[ "$quote" == "'" ]]; then
+      [[ "$ch" == "'" ]] && quote=""
+    elif [[ "$quote" == '"' ]]; then
+      if [[ "$ch" == "\\\\" ]]; then
+        escaped=1
+      elif [[ "$ch" == '"' ]]; then
+        quote=""
+      fi
+    else
+      if [[ "$ch" == "\\\\" ]]; then
+        escaped=1
+      elif [[ "$ch" == "'" || "$ch" == '"' ]]; then
+        quote="$ch"
+      fi
     fi
+    i=$((i + 1))
+  done
+  [[ -n "$quote" ]]
+}
+
+_erboard_magic_space() {
+  local line_before="${READLINE_LINE:0:$READLINE_POINT}"
+  if [[ ! "$line_before" =~ ^[[:space:]]*erboard($|[[:space:]]) ]] || \\
+     _erboard_in_unclosed_quote "$line_before"; then
+    READLINE_LINE="${line_before} ${READLINE_LINE:$READLINE_POINT}"
+    READLINE_POINT=$((READLINE_POINT + 1))
+    return 0
+  fi
+
+  if [[ "$line_before" != *" " ]]; then
+    READLINE_LINE="${line_before} ${READLINE_LINE:$READLINE_POINT}"
+    READLINE_POINT=$((READLINE_POINT + 1))
+    line_before="${READLINE_LINE:0:$READLINE_POINT}"
+  fi
+
+  local -a comp_words=()
+  local word="" in_word=0 quote="" escaped=0 ch
+  local len=${#line_before}
+  local i=0
+  while (( i < len )); do
+    ch="${line_before:i:1}"
+    if (( escaped )); then
+      word+="$ch"
+      in_word=1
+      escaped=0
+    elif [[ "$quote" == "'" ]]; then
+      if [[ "$ch" == "'" ]]; then
+        quote=""
+      else
+        word+="$ch"
+      fi
+      in_word=1
+    elif [[ "$quote" == '"' ]]; then
+      if [[ "$ch" == "\\\\" ]]; then
+        escaped=1
+      elif [[ "$ch" == '"' ]]; then
+        quote=""
+      else
+        word+="$ch"
+      fi
+      in_word=1
+    else
+      if [[ "$ch" == "\\\\" ]]; then
+        escaped=1
+        in_word=1
+      elif [[ "$ch" == "'" || "$ch" == '"' ]]; then
+        quote="$ch"
+        in_word=1
+      elif [[ "$ch" == [[:space:]] ]]; then
+        if (( in_word )); then
+          comp_words+=("$word")
+          word=""
+          in_word=0
+        fi
+      else
+        word+="$ch"
+        in_word=1
+      fi
+    fi
+    i=$((i + 1))
+  done
+  if (( in_word )); then
+    comp_words+=("$word")
+  fi
+
+  local cword=${#comp_words[@]}
+  local -a raw_items=()
+  while IFS= read -r l; do
+    [[ -n "$l" ]] && raw_items+=("$l")
+  done < <(erboard _complete --cword "$cword" -- "${comp_words[@]}" 2>/dev/null)
+  if [[ ${#raw_items[@]} -gt 0 && -t 2 && -r /dev/tty ]]; then
+    _erboard_interactive_menu "${raw_items[@]}"
   fi
 }
 
 if [[ $- == *i* ]]; then
   bind -x '" ": _erboard_magic_space' 2>/dev/null || true
 fi
-complete -o default -F _erboard_completion erboard
+complete -o nospace -o default -F _erboard_completion erboard
 """
 
 
@@ -2809,13 +2934,52 @@ end
 
 complete -c erboard -f -k -a "(__erboard_complete)"
 
+function _erboard_in_unclosed_quote
+    set -l text "$argv[1]"
+    set -l chars (string split '' -- "$text")
+    set -l quote ""
+    set -l escaped 0
+    for ch in $chars
+        if test $escaped -eq 1
+            set escaped 0
+        else if test "$quote" = "'"
+            if test "$ch" = "'"
+                set quote ""
+            end
+        else if test "$quote" = '"'
+            if test "$ch" = '\\\\'
+                set escaped 1
+            else if test "$ch" = '"'
+                set quote ""
+            end
+        else
+            if test "$ch" = '\\\\'
+                set escaped 1
+            else if test "$ch" = "'" -o "$ch" = '"'
+                set quote "$ch"
+            end
+        end
+    end
+    test -n "$quote"
+end
+
 function _erboard_magic_space
+    set -l cmd_before (commandline -cp)
+    if string match -qr '^\\s*erboard($|\\s)' -- "$cmd_before"
+        if not _erboard_in_unclosed_quote "$cmd_before"
+            if string match -qr ' $' -- "$cmd_before"
+                commandline -f complete
+                return
+            end
+        end
+    end
+
     commandline -i ' '
-    set -l cmd (commandline -b)
-    if string match -r '^\\s*erboard\\s*$' "$cmd" >/dev/null
-        commandline -f complete
-    else if string match -r '^\\s*erboard\\s+.*' "$cmd" >/dev/null
-        commandline -f complete
+    set -l cmd_after (commandline -cp)
+    if string match -qr '^\\s*erboard($|\\s)' -- "$cmd_after"
+        if not _erboard_in_unclosed_quote "$cmd_after"
+            commandline -f complete
+        end
     end
 end
 
@@ -2830,6 +2994,34 @@ def generate_powershell_completion() -> str:
 #  Order: Strict relevance ordering preserved via CompletionResult emission
 #  Trigger: <Tab> / Ctrl+Space (Native completer) and <Space> (MenuComplete)
 # ==============================================================================
+
+function Test-ERBoardInUnclosedQuote {
+    param([string]$Line)
+    if ([string]::IsNullOrEmpty($Line)) { return $false }
+    $quote = $null
+    $escaped = $false
+    for ($i = 0; $i -lt $Line.Length; $i++) {
+        $ch = $Line[$i]
+        if ($escaped) {
+            $escaped = $false
+        } elseif ($quote -eq "'") {
+            if ($ch -eq "'") { $quote = $null }
+        } elseif ($quote -eq '"') {
+            if ($ch -eq '`') {
+                $escaped = $true
+            } elseif ($ch -eq '"') {
+                $quote = $null
+            }
+        } else {
+            if ($ch -eq '`') {
+                $escaped = $true
+            } elseif ($ch -eq "'" -or $ch -eq '"') {
+                $quote = $ch
+            }
+        }
+    }
+    return ($null -ne $quote)
+}
 
 function Test-ERBoardSpaceTrigger {
     param([string]$Line)
@@ -2957,12 +3149,22 @@ if (Get-Module -Name PSReadLine -ErrorAction SilentlyContinue) {
             param($key, $arg)
             $null = $key
             $null = $arg
+            $line = $null
+            $cursor = $null
+            [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
+            $atEnd = ($null -ne $line) -and ($cursor -eq $line.Length)
+            $inQuote = if ($null -ne $line) { Test-ERBoardInUnclosedQuote $line } else { $false }
+            if ($atEnd -and (-not $inQuote) -and (Test-ERBoardSpaceTrigger $line)) {
+                [Microsoft.PowerShell.PSConsoleReadLine]::MenuComplete()
+                return
+            }
             [Microsoft.PowerShell.PSConsoleReadLine]::Insert(' ')
             $line = $null
             $cursor = $null
             [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
             $atEnd = ($null -ne $line) -and ($cursor -eq $line.Length)
-            if ($atEnd -and (Test-ERBoardSpaceTrigger $line)) {
+            $inQuote = if ($null -ne $line) { Test-ERBoardInUnclosedQuote $line } else { $false }
+            if ($atEnd -and (-not $inQuote) -and (Test-ERBoardSpaceTrigger $line)) {
                 [Microsoft.PowerShell.PSConsoleReadLine]::MenuComplete()
             }
         }
