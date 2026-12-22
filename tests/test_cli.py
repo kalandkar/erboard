@@ -3118,7 +3118,7 @@ def test_cli_review_zdr_with_free_openrouter_model_exits_2(
             ):
                 result = runner.invoke(app, args)
                 assert result.exit_code == 2, f"Expected exit 2 for {args}, got {result.exit_code}"
-                flat = " ".join(result.output.split())
+                flat = " ".join(result.output.replace("│", " ").split())
                 assert (
                     "OpenRouter Zero Data Retention (--zdr) cannot be used with ':free' models"
                     in flat
