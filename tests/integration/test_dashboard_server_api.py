@@ -771,3 +771,98 @@ def test_security_headers_on_html_assets_api_and_error_responses(
     status_file_403, headers_file_403, _ = _http_get(f"{server.url}/api/file-content?path=.env")
     assert status_file_403 == 403
     _assert_security_headers(headers_file_403, "403 /api/file-content")
+
+
+def test_post_endpoints_security_hardening_over_http(
+    dashboard: tuple[ManagedDashboardServer, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify live HTTP enforcement of CSRF Origin, Content-Type 415, size cap 413, and filename."""
+    import http.client
+    import urllib.parse
+
+    from erboard.reporting import server as server_mod
+
+    server, reports_dir = dashboard
+    report_files = [
+        f for f in reports_dir.glob("planted-issues_report_*.json") if "hiring" not in f.name
+    ]
+    report_name = report_files[0].name
+    parsed = urllib.parse.urlparse(server.url)
+    assert parsed.hostname is not None and parsed.port is not None
+
+    def _raw_post(path: str, body: bytes, headers: dict[str, str]) -> tuple[int, dict[str, str]]:
+        conn = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=10)
+        try:
+            conn.request("POST", path, body=body, headers=headers)
+            resp = conn.getresponse()
+            resp.read()
+            return resp.status, {k.lower(): v for k, v in resp.getheaders()}
+        finally:
+            conn.close()
+
+    triage_payload = json.dumps(
+        {"report_filename": report_name, "finding_id": "sec:1", "triage_status": "open"}
+    ).encode("utf-8")
+
+    # 1. Wrong Content-Type -> 415
+    status_415, _ = _raw_post(
+        "/api/triage",
+        triage_payload,
+        {"Content-Type": "text/plain", "Content-Length": str(len(triage_payload))},
+    )
+    assert status_415 == 415
+
+    # 2. Cross-origin Origin -> 403
+    status_origin, _ = _raw_post(
+        "/api/triage",
+        triage_payload,
+        {
+            "Content-Type": "application/json",
+            "Content-Length": str(len(triage_payload)),
+            "Origin": "https://evil.example",
+        },
+    )
+    assert status_origin == 403
+
+    # 3. Sec-Fetch-Site: cross-site -> 403
+    status_sfs, _ = _raw_post(
+        "/api/export-pdf",
+        b"{}",
+        {
+            "Content-Type": "application/json",
+            "Content-Length": "2",
+            "Sec-Fetch-Site": "cross-site",
+        },
+    )
+    assert status_sfs == 403
+
+    # 4. Oversized Content-Length -> 413 without sending payload
+    status_413, _ = _raw_post(
+        "/api/triage",
+        b"",
+        {
+            "Content-Type": "application/json",
+            "Content-Length": str(server_mod.MAX_TRIAGE_BODY_BYTES + 1),
+        },
+    )
+    assert status_413 == 413
+
+    # 5. Loopback Origin + CR/LF filename sanitized cleanly
+    monkeypatch.setattr(server_mod, "render_html_to_pdf_bytes", lambda *a, **kw: b"%PDF-1.4\n%%EOF")
+    pdf_payload = json.dumps(
+        {"html": "<html><body>Safe</body></html>", "filename": 'evil.pdf"\r\nX-Injected: 1'}
+    ).encode("utf-8")
+    status_pdf, pdf_headers = _raw_post(
+        "/api/export-pdf",
+        pdf_payload,
+        {
+            "Content-Type": "application/json",
+            "Content-Length": str(len(pdf_payload)),
+            "Origin": server.url,
+        },
+    )
+    assert status_pdf == 200
+    assert "x-injected" not in pdf_headers
+    disp = pdf_headers.get("content-disposition", "")
+    assert "\r" not in disp and "\n" not in disp and disp.endswith('.pdf"')

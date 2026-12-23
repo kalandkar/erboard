@@ -68,6 +68,59 @@ from erboard.repository.secret_redactor import redact_secrets
 
 _logger = get_logger(__name__)
 
+MAX_TRIAGE_BODY_BYTES = 64 * 1024  # 64 KB
+MAX_EXPORT_PDF_BODY_BYTES = 25 * 1024 * 1024  # 25 MB
+
+
+def _get_header(headers: Any, name: str) -> str | None:
+    """Case-insensitive header lookup supporting both HTTPMessage and dict mocks."""
+    if headers is None:
+        return None
+    if hasattr(headers, "get"):
+        value = headers.get(name)
+        if value is not None:
+            return str(value)
+    target = name.lower()
+    if hasattr(headers, "items"):
+        for key, val in headers.items():
+            if str(key).lower() == target and val is not None:
+                return str(val)
+    return None
+
+
+def _sanitize_pdf_filename(raw_filename: Any) -> str:
+    """Sanitize a PDF download filename to block traversal and CR/LF header injection."""
+    if not isinstance(raw_filename, str):
+        return "erb_report.pdf"
+    pre_cleaned = re.sub(r'[\x00-\x1f\x7f"\';?%*:|<>]+', "_", raw_filename)
+    basename = Path(pre_cleaned.replace("\\", "/")).name
+    safe = re.sub(r'[\x00-\x1f\x7f"\';/\\?%*:|<>]+', "_", basename)
+    safe = re.sub(r"_+", "_", safe).strip()
+    if not safe or not safe.strip("_.") or safe.lower() == ".pdf":
+        return "erb_report.pdf"
+    safe = safe.strip(" .")
+    if not safe or not safe.strip("_") or safe.lower() == ".pdf":
+        return "erb_report.pdf"
+    if not safe.lower().endswith(".pdf"):
+        safe = f"{safe}.pdf"
+    if safe.lower() in ("", ".pdf"):
+        return "erb_report.pdf"
+    return safe
+
+
+def _is_loopback_url_origin(raw_url: str) -> bool:
+    """Return True if raw_url is an http(s) URL pointing to a loopback hostname."""
+    cleaned = raw_url.strip()
+    if not cleaned or cleaned.lower() == "null":
+        return False
+    try:
+        parsed = urllib.parse.urlparse(cleaned)
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    return _is_loopback_client(parsed.hostname)
+
 
 def render_html_to_pdf_bytes(
     html_content: str,
@@ -142,37 +195,162 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         self.send_error(404, "Endpoint not found")
 
-    def handle_api_export_pdf(self) -> None:
+    def _validate_post_security(
+        self,
+        *,
+        non_loopback_event: str,
+        non_loopback_message: str,
+    ) -> bool:
+        """Enforce loopback client, same-origin CSRF checks, and JSON Content-Type."""
         client_addr = getattr(self, "client_address", None)
         client_ip = client_addr[0] if client_addr else None
         if not _is_loopback_client(client_ip):
             log_event(
                 _logger,
                 logging.WARNING,
-                "api_export_pdf_blocked",
-                "Blocked non-loopback /api/export-pdf request",
+                non_loopback_event,
+                f"Blocked non-loopback POST request to {self.path}",
                 data={"client_ip": client_ip},
             )
-            self._send_json_error(
-                403,
-                "Server-side PDF export is restricted to localhost; "
-                "use your browser's Print / Save as PDF instead.",
-            )
-            return
+            self._send_json_error(403, non_loopback_message)
+            return False
 
-        try:
-            content_length = int(self.headers.get("Content-Length", 0))
-            body_bytes = self.rfile.read(content_length)
-            data = json.loads(body_bytes.decode("utf-8"))
-        except Exception:
+        sec_fetch_site = _get_header(self.headers, "Sec-Fetch-Site")
+        if sec_fetch_site is not None and sec_fetch_site.strip().lower() == "cross-site":
             log_event(
                 _logger,
                 logging.WARNING,
-                "api_export_pdf_error",
-                "Invalid JSON body in /api/export-pdf",
+                "api_csrf_blocked",
+                "Blocked cross-site POST request (Sec-Fetch-Site: cross-site)",
+                data={"path": self.path, "sec_fetch_site": sec_fetch_site},
+            )
+            self._send_json_error(403, "Cross-origin request forbidden")
+            return False
+
+        origin = _get_header(self.headers, "Origin")
+        if origin is not None:
+            if not _is_loopback_url_origin(origin):
+                log_event(
+                    _logger,
+                    logging.WARNING,
+                    "api_csrf_blocked",
+                    "Blocked cross-origin POST request (invalid Origin)",
+                    data={"path": self.path, "origin": origin},
+                )
+                self._send_json_error(403, "Cross-origin request forbidden")
+                return False
+        else:
+            referer = _get_header(self.headers, "Referer")
+            if referer is not None and not _is_loopback_url_origin(referer):
+                log_event(
+                    _logger,
+                    logging.WARNING,
+                    "api_csrf_blocked",
+                    "Blocked cross-origin POST request (invalid Referer)",
+                    data={"path": self.path, "referer": referer},
+                )
+                self._send_json_error(403, "Cross-origin request forbidden")
+                return False
+
+        raw_ct = _get_header(self.headers, "Content-Type")
+        media_type = raw_ct.split(";", 1)[0].strip().lower() if raw_ct is not None else ""
+        if media_type != "application/json":
+            log_event(
+                _logger,
+                logging.WARNING,
+                "api_invalid_content_type",
+                "Rejected POST request with non-JSON Content-Type",
+                data={"path": self.path, "content_type": raw_ct},
+            )
+            self._send_json_error(415, "Content-Type must be application/json")
+            return False
+
+        return True
+
+    def _read_json_body(
+        self,
+        *,
+        max_bytes: int,
+        endpoint_event: str,
+    ) -> dict[str, Any] | None:
+        """Strictly parse Content-Length, enforce size cap before reading, and decode JSON dict."""
+        raw_len = _get_header(self.headers, "Content-Length")
+        if raw_len is None:
+            log_event(
+                _logger,
+                logging.WARNING,
+                endpoint_event,
+                f"Missing Content-Length header in {self.path}",
+            )
+            self._send_json_error(400, "Missing Content-Length header")
+            return None
+
+        raw_len_str = raw_len.strip()
+        if not re.fullmatch(r"\d+", raw_len_str):
+            log_event(
+                _logger,
+                logging.WARNING,
+                endpoint_event,
+                f"Invalid Content-Length header in {self.path}",
+                data={"content_length": raw_len},
+            )
+            self._send_json_error(400, "Invalid Content-Length header")
+            return None
+
+        content_length = int(raw_len_str)
+        if content_length > max_bytes:
+            log_event(
+                _logger,
+                logging.WARNING,
+                endpoint_event,
+                f"Request body too large in {self.path} ({content_length} > {max_bytes})",
+                data={"content_length": content_length, "max_bytes": max_bytes},
+            )
+            self._send_json_error(413, "Request body too large")
+            return None
+
+        try:
+            body_bytes = self.rfile.read(content_length)
+            data = json.loads(body_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+            log_event(
+                _logger,
+                logging.WARNING,
+                endpoint_event,
+                f"Invalid JSON body in {self.path}",
                 exc_info=True,
             )
-            self.send_error(400, "Invalid JSON body")
+            self._send_json_error(400, "Invalid JSON body")
+            return None
+
+        if not isinstance(data, dict):
+            log_event(
+                _logger,
+                logging.WARNING,
+                endpoint_event,
+                f"Non-object JSON body in {self.path}",
+                data={"body_type": type(data).__name__},
+            )
+            self._send_json_error(400, "JSON body must be an object")
+            return None
+
+        return data
+
+    def handle_api_export_pdf(self) -> None:
+        if not self._validate_post_security(
+            non_loopback_event="api_export_pdf_blocked",
+            non_loopback_message=(
+                "Server-side PDF export is restricted to localhost; "
+                "use your browser's Print / Save as PDF instead."
+            ),
+        ):
+            return
+
+        data = self._read_json_body(
+            max_bytes=MAX_EXPORT_PDF_BODY_BYTES,
+            endpoint_event="api_export_pdf_error",
+        )
+        if data is None:
             return
 
         html_content = data.get("html", "")
@@ -180,18 +358,10 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_error(400, "Missing or invalid 'html' in request body")
             return
 
-        raw_filename = data.get("filename", "erb_report.pdf")
-        if not isinstance(raw_filename, str) or not raw_filename.strip():
-            raw_filename = "erb_report.pdf"
-
         footer_label = data.get("footer_label")
 
-        # Sanitize filename: strip directory traversal, ensure .pdf extension
-        safe_filename = re.sub(r'[/\\?%*:|"<>]+', "_", Path(raw_filename).name).strip()
-        if not safe_filename.lower().endswith(".pdf"):
-            safe_filename = f"{safe_filename}.pdf"
-        if safe_filename in ("", ".pdf"):
-            safe_filename = "erb_report.pdf"
+        # Sanitize filename: strip directory traversal, control chars, ensure .pdf extension
+        safe_filename = _sanitize_pdf_filename(data.get("filename", "erb_report.pdf"))
 
         project_dir = self.project_dir.resolve()
         pdf_bytes = render_html_to_pdf_bytes(
@@ -240,32 +410,17 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(pdf_bytes)
 
     def handle_api_triage(self) -> None:
-        client_addr = getattr(self, "client_address", None)
-        client_ip = client_addr[0] if client_addr else None
-        if not _is_loopback_client(client_ip):
-            log_event(
-                _logger,
-                logging.WARNING,
-                "api_triage_blocked",
-                "Blocked triage mutation from non-loopback client (read-only LAN mode)",
-                data={"client_ip": client_ip},
-            )
-            self._send_json_error(403, "Cannot edit: read-only mode (LAN)")
+        if not self._validate_post_security(
+            non_loopback_event="api_triage_blocked",
+            non_loopback_message="Cannot edit: read-only mode (LAN)",
+        ):
             return
 
-        try:
-            content_length = int(self.headers.get("Content-Length", 0))
-            body_bytes = self.rfile.read(content_length)
-            data = json.loads(body_bytes.decode("utf-8"))
-        except Exception:
-            log_event(
-                _logger,
-                logging.WARNING,
-                "api_triage_error",
-                "Invalid JSON body in /api/triage",
-                exc_info=True,
-            )
-            self.send_error(400, "Invalid JSON body")
+        data = self._read_json_body(
+            max_bytes=MAX_TRIAGE_BODY_BYTES,
+            endpoint_event="api_triage_error",
+        )
+        if data is None:
             return
 
         report_filename = data.get("report_filename")
@@ -310,15 +465,46 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
                 if updated:
                     self._atomic_write_json(target_file, report_data)
             except Exception:
-                pass
+                log_event(
+                    _logger,
+                    logging.ERROR,
+                    "api_triage_write_failed",
+                    f"Failed to persist triage status to report file '{report_filename}'",
+                    data={
+                        "report_filename": report_filename,
+                        "finding_id": finding_id,
+                        "fingerprint": fingerprint,
+                    },
+                    exc_info=True,
+                )
+                self._send_json_error(500, "Failed to persist triage status to report file")
+                return
 
         # 2. Update triage_state.json
         triage_state_path = project_dir / "triage_state.json"
         triage_map: dict[str, str] = {}
         if triage_state_path.is_file():
             try:
-                triage_map = json.loads(triage_state_path.read_text(encoding="utf-8"))
+                loaded_map = json.loads(triage_state_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_map, dict):
+                    triage_map = loaded_map
+                else:
+                    log_event(
+                        _logger,
+                        logging.WARNING,
+                        "api_triage_state_corrupt",
+                        "Existing triage_state.json is not a JSON object; rebuilding",
+                        data={"path": str(triage_state_path)},
+                    )
             except Exception:
+                log_event(
+                    _logger,
+                    logging.WARNING,
+                    "api_triage_state_corrupt",
+                    "Existing triage_state.json is unreadable or corrupt; rebuilding",
+                    data={"path": str(triage_state_path)},
+                    exc_info=True,
+                )
                 triage_map = {}
 
         if fingerprint:
@@ -329,7 +515,20 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         try:
             self._atomic_write_json(triage_state_path, triage_map)
         except Exception:
-            pass
+            log_event(
+                _logger,
+                logging.ERROR,
+                "api_triage_state_write_failed",
+                "Failed to persist triage_state.json",
+                data={
+                    "report_filename": report_filename,
+                    "finding_id": finding_id,
+                    "fingerprint": fingerprint,
+                },
+                exc_info=True,
+            )
+            self._send_json_error(500, "Failed to persist triage_state.json")
+            return
 
         # 3. Synchronize matching findings across other *_report_*.json in project_dir
         other_files = list(project_dir.glob("*_report_*.json"))
@@ -355,6 +554,18 @@ class DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
                 if other_updated:
                     self._atomic_write_json(other_json, rep)
             except Exception:
+                log_event(
+                    _logger,
+                    logging.WARNING,
+                    "api_triage_sync_failed",
+                    f"Failed to sync triage status to '{other_json.name}'",
+                    data={
+                        "other_report": other_json.name,
+                        "finding_id": finding_id,
+                        "fingerprint": fingerprint,
+                    },
+                    exc_info=True,
+                )
                 continue
 
         log_event(
