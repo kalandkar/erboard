@@ -309,3 +309,287 @@ def test_ensure_vertex_locations_file_copies_to_erb_home(
     assert target == mock_erb_home / ".erboard" / "vertex_locations.json"
     data = json.loads(target.read_text(encoding="utf-8"))
     assert data["default_location"] == "global"
+
+
+def test_uninstall_script_purge_respects_erb_home_parent_dir(tmp_path: Path) -> None:
+    """Verify uninstall.sh --purge treats ERB_HOME as parent dir and preserves siblings."""
+    import os
+
+    root = _get_project_root()
+    uninstall_script = root / "uninstall.sh"
+
+    mock_home = tmp_path / "home"
+    mock_home.mkdir()
+    mock_erb_parent = tmp_path / "erb_parent"
+    mock_erb_parent.mkdir()
+    sibling_file = mock_erb_parent / "keep_me.txt"
+    sibling_file.write_text("do not delete\n", encoding="utf-8")
+
+    mock_erb_data = mock_erb_parent / ".erboard"
+    mock_erb_data.mkdir()
+    (mock_erb_data / ".env").write_text("ERB_GEMINI_API_KEY=test\n", encoding="utf-8")
+
+    env = {**os.environ, "HOME": str(mock_home), "ERB_HOME": str(mock_erb_parent)}
+
+    res = subprocess.run(
+        [str(uninstall_script), "--purge"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, f"uninstall.sh failed: {res.stderr}\n{res.stdout}"
+    assert not mock_erb_data.exists()
+    assert mock_erb_parent.is_dir()
+    assert sibling_file.is_file()
+    assert sibling_file.read_text(encoding="utf-8") == "do not delete\n"
+
+
+def test_uninstall_script_purge_erb_home_equals_home_preserves_siblings(tmp_path: Path) -> None:
+    """Verify uninstall.sh --purge with ERB_HOME=HOME only deletes HOME/.erboard."""
+    import os
+
+    root = _get_project_root()
+    uninstall_script = root / "uninstall.sh"
+
+    mock_home = tmp_path / "home"
+    docs_dir = mock_home / "Documents"
+    docs_dir.mkdir(parents=True)
+    notes_file = docs_dir / "notes.txt"
+    notes_file.write_text("important notes\n", encoding="utf-8")
+
+    mock_erb_data = mock_home / ".erboard"
+    mock_erb_data.mkdir()
+    (mock_erb_data / ".env").write_text("ERB_GEMINI_API_KEY=test\n", encoding="utf-8")
+
+    env = {**os.environ, "HOME": str(mock_home), "ERB_HOME": str(mock_home)}
+
+    res = subprocess.run(
+        [str(uninstall_script), "--purge"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, f"uninstall.sh failed: {res.stderr}\n{res.stdout}"
+    assert not mock_erb_data.exists()
+    assert mock_home.is_dir()
+    assert notes_file.is_file()
+    assert notes_file.read_text(encoding="utf-8") == "important notes\n"
+
+
+def test_uninstall_script_purge_refuses_symlinked_erb_dir(tmp_path: Path) -> None:
+    """Verify uninstall.sh --purge refuses symlinked .erboard and leaves target intact."""
+    import os
+
+    root = _get_project_root()
+    uninstall_script = root / "uninstall.sh"
+
+    mock_home = tmp_path / "home"
+    mock_home.mkdir()
+    mock_erb_parent = tmp_path / "erb_parent"
+    mock_erb_parent.mkdir()
+
+    real_target = tmp_path / "real_target"
+    (real_target / "completions").mkdir(parents=True)
+    keep_file = real_target / "keep.txt"
+    keep_file.write_text("sensitive data\n", encoding="utf-8")
+    comp_file = real_target / "completions" / "erboard.bash"
+    comp_file.write_text("# comp\n", encoding="utf-8")
+
+    symlink_erb = mock_erb_parent / ".erboard"
+    symlink_erb.symlink_to(real_target)
+
+    env = {**os.environ, "HOME": str(mock_home), "ERB_HOME": str(mock_erb_parent)}
+
+    res = subprocess.run(
+        [str(uninstall_script), "--purge"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 1
+    assert "symlink" in res.stderr.lower()
+    assert real_target.is_dir()
+    assert keep_file.is_file()
+    assert comp_file.is_file()
+    assert symlink_erb.is_symlink()
+
+
+def test_uninstall_script_cleans_rc_files_portably(tmp_path: Path) -> None:
+    """Verify uninstall.sh removes ERBoard hooks without harming user lines or leaving backups."""
+    root = _get_project_root()
+    uninstall_script = root / "uninstall.sh"
+
+    mock_home = tmp_path / "home"
+    fish_dir = mock_home / ".config" / "fish"
+    fish_dir.mkdir(parents=True)
+
+    bashrc = mock_home / ".bashrc"
+    zshrc = mock_home / ".zshrc"
+    fishrc = fish_dir / "config.fish"
+
+    bashrc.write_text(
+        "\n".join(
+            [
+                'export PATH="/usr/local/bin:$PATH"',
+                "# ERBOARD CLI Autocomplete",
+                '[ -f "$HOME/.erboard/completions/erboard.bash" ] && '
+                'source "$HOME/.erboard/completions/erboard.bash"',
+                "# ERBOARD CLI Autocomplete",
+                "source ~/.my_aliases",
+                'source "$HOME/.erboard/completions/erboard.bash"',
+                'alias ll="ls -la /tmp"',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    zshrc.write_text(
+        "\n".join(
+            [
+                'export FPATH="/opt/homebrew/share/zsh/site-functions:$FPATH"',
+                "# ERBOARD CLI Autocomplete",
+                "source /custom/dir/erboard.zsh",
+                "# ERBOARD CLI Autocomplete",
+                'echo "kept line / with slashes"',
+                'source "$HOME/.erboard/completions/erboard.zsh"',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    fishrc.write_text(
+        "\n".join(
+            [
+                "set -gx PATH /usr/local/bin $PATH",
+                "# ERBOARD CLI Autocomplete",
+                "source $HOME/.erboard/completions/erboard.fish",
+                "# ERBOARD CLI Autocomplete",
+                "set -gx EDITOR nvim",
+                "source /Users/me/.erboard/completions/erboard.fish",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # Use a minimal PATH without erboard so we exercise uninstall.sh's own clean_rc_file()
+    env = {"HOME": str(mock_home), "PATH": "/usr/bin:/bin"}
+
+    res = subprocess.run(
+        [str(uninstall_script), "--keep-data"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, f"uninstall.sh failed: {res.stderr}\n{res.stdout}"
+
+    assert bashrc.read_text(encoding="utf-8") == (
+        'export PATH="/usr/local/bin:$PATH"\nsource ~/.my_aliases\nalias ll="ls -la /tmp"\n'
+    )
+    assert zshrc.read_text(encoding="utf-8") == (
+        'export FPATH="/opt/homebrew/share/zsh/site-functions:$FPATH"\n'
+        'echo "kept line / with slashes"\n'
+    )
+    assert fishrc.read_text(encoding="utf-8") == (
+        "set -gx PATH /usr/local/bin $PATH\nset -gx EDITOR nvim\n"
+    )
+
+    leftovers = [
+        p
+        for p in mock_home.rglob("*")
+        if p.name.endswith(".bak") or ".erboard-rc-clean." in p.name or ".tmp." in p.name
+    ]
+    assert leftovers == []
+
+
+def test_install_script_unknown_flag_exits_2() -> None:
+    """Verify install.sh exits with code 2 and stderr error on unknown CLI options."""
+    root = _get_project_root()
+    install_script = root / "install.sh"
+
+    res = subprocess.run(
+        [str(install_script), "--unknown-flag"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 2
+    assert "Unknown option: --unknown-flag" in res.stderr
+    assert "--help" in res.stderr
+
+
+@pytest.mark.parametrize("bad_source", ["testpypi", "https://test.pypi.org/simple/"])
+def test_install_script_remote_mode_rejects_testpypi(tmp_path: Path, bad_source: str) -> None:
+    """Verify install.sh in remote mode rejects TestPyPI index mixing with exit code 1."""
+    import os
+    import shutil
+
+    root = _get_project_root()
+    remote_dir = tmp_path / "remote"
+    remote_dir.mkdir()
+    script_copy = remote_dir / "install.sh"
+    shutil.copy2(root / "install.sh", script_copy)
+
+    env = {**os.environ, "HOME": str(tmp_path / "home"), "ERB_INSTALL_SOURCE": bad_source}
+
+    res = subprocess.run(
+        ["bash", str(script_copy)],
+        cwd=remote_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 1
+    assert ".whl" in res.stderr
+
+
+def test_install_script_remote_mode_rejects_editable(tmp_path: Path) -> None:
+    """Verify install.sh in remote mode rejects --editable with exit code 1."""
+    import os
+    import shutil
+
+    root = _get_project_root()
+    remote_dir = tmp_path / "remote"
+    remote_dir.mkdir()
+    script_copy = remote_dir / "install.sh"
+    shutil.copy2(root / "install.sh", script_copy)
+
+    env = {**os.environ, "HOME": str(tmp_path / "home")}
+
+    res = subprocess.run(
+        ["bash", str(script_copy), "--editable"],
+        cwd=remote_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 1
+    assert "--editable" in res.stderr
+
+
+def test_install_and_uninstall_script_contracts() -> None:
+    """Verify install.sh and uninstall.sh satisfy security and portability contracts."""
+    root = _get_project_root()
+    install_text = (root / "install.sh").read_text(encoding="utf-8")
+    uninstall_text = (root / "uninstall.sh").read_text(encoding="utf-8")
+
+    assert 'pipx install --force --editable "$SCRIPT_DIR"' in install_text
+    assert '"$VENV_DIR/bin/pip" install --upgrade -e "$SCRIPT_DIR"' in install_text
+    assert '"$VENV_DIR/bin/pip" install --upgrade "$REMOTE_SRC"' in install_text
+
+    for forbidden in (
+        "unsafe-best-match",
+        "--extra-index-url",
+        "USE_TESTPYPI",
+        'python3 -c "from erboard.llm.settings',
+    ):
+        assert forbidden not in install_text, f"Forbidden string in install.sh: {forbidden}"
+
+    for forbidden in ("sed -i.bak", ",+1d"):
+        assert forbidden not in uninstall_text, f"Forbidden string in uninstall.sh: {forbidden}"

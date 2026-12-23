@@ -254,12 +254,12 @@ try {
     }
 
     # Resolve remote install source (defaults to PyPI package; supports ERB_INSTALL_SOURCE / ERBOARD_INSTALL_SOURCE)
-    $useTestPyPI = $false
     $remoteSource = $script:PackageName
     if (-not [string]::IsNullOrWhiteSpace($script:InstallSourceOverride)) {
         if ($script:InstallSourceOverride -match '^(testpypi|https://test\.pypi\.org/simple/?)$') {
-            $useTestPyPI = $true
-            $remoteSource = $script:PackageName
+            Write-ErrorMessage "TestPyPI index mixing was removed to prevent dependency confusion. Pass a direct .whl URL via ERB_INSTALL_SOURCE instead."
+            Exit-Script 1
+            return
         } elseif ($script:InstallSourceOverride -match '^https?://.*\.git$') {
             $remoteSource = "git+" + $script:InstallSourceOverride
         } else {
@@ -389,13 +389,6 @@ try {
                 $uvArgs += "--editable"
             }
             $uvArgs += $localSourceDir
-        } elseif ($useTestPyPI) {
-            $uvArgs += @(
-                "--default-index", "https://test.pypi.org/simple/",
-                "--index", "https://pypi.org/simple/",
-                "--index-strategy", "unsafe-best-match",
-                $remoteSource
-            )
         } else {
             $uvArgs += $remoteSource
         }
@@ -416,12 +409,6 @@ try {
             } else {
                 $pipxArgs += $localSourceDir
             }
-        } elseif ($useTestPyPI) {
-            $pipxArgs += @(
-                "--index-url", "https://test.pypi.org/simple/",
-                "--pip-args=--extra-index-url https://pypi.org/simple/",
-                $remoteSource
-            )
         } else {
             $pipxArgs += $remoteSource
         }
@@ -456,19 +443,13 @@ try {
             Write-Verbose "pip upgrade returned code $LASTEXITCODE, proceeding..."
         }
 
-        $pipInstallArgs = @("install")
+        $pipInstallArgs = @("install", "--upgrade")
         if ($isLocalSource) {
             if ($Editable) {
                 $pipInstallArgs += @("-e", $localSourceDir)
             } else {
                 $pipInstallArgs += $localSourceDir
             }
-        } elseif ($useTestPyPI) {
-            $pipInstallArgs += @(
-                "--index-url", "https://test.pypi.org/simple/",
-                "--extra-index-url", "https://pypi.org/simple/",
-                $remoteSource
-            )
         } else {
             $pipInstallArgs += $remoteSource
         }

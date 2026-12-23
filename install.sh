@@ -9,7 +9,12 @@ set -euo pipefail
 PACKAGE_NAME="erboard"
 INSTALL_SOURCE="${ERB_INSTALL_SOURCE:-${ERBOARD_INSTALL_SOURCE:-$PACKAGE_NAME}}"
 BIN_DIR="$HOME/.local/bin"
-ERB_HOME="${ERB_HOME:-$HOME/.erboard}"
+VENV_DIR="$HOME/.local/share/erboard/venv"
+if [ -n "${ERB_HOME:-}" ]; then
+    ERB_DATA_DIR="${ERB_HOME%/}/.erboard"
+else
+    ERB_DATA_DIR="$HOME/.erboard"
+fi
 # ----------------------------------------------------------------------------
 
 # ---- Parse Options ---------------------------------------------------------
@@ -25,9 +30,14 @@ for arg in "$@"; do
             echo "Install ERBoard (Engineering Review Board) globally as a standalone CLI tool."
             echo ""
             echo "Options:"
-            echo "  -e, --editable    Install in editable mode (uv tool install --editable)"
+            echo "  -e, --editable    Install in editable mode (local cloned repository only)"
             echo "  -h, --help        Show this help message and exit"
             exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg" >&2
+            echo "Run './install.sh --help' for usage." >&2
+            exit 2
             ;;
     esac
 done
@@ -98,6 +108,20 @@ if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/pyproject.toml" ] && grep -q 'name 
     IS_LOCAL_SOURCE=1
 fi
 
+if [ "$EDITABLE" -eq 1 ] && [ "$IS_LOCAL_SOURCE" -eq 0 ]; then
+    die "--editable can only be used when installing from a cloned local repository."
+fi
+
+REMOTE_SRC="$INSTALL_SOURCE"
+case "$REMOTE_SRC" in
+    testpypi|https://test.pypi.org/simple|https://test.pypi.org/simple/)
+        die "TestPyPI index mixing was removed to prevent dependency confusion. Pass a direct .whl URL via ERB_INSTALL_SOURCE instead."
+        ;;
+    http://*.git|https://*.git)
+        REMOTE_SRC="git+${REMOTE_SRC}"
+        ;;
+esac
+
 check_cmd() { command -v "$1" >/dev/null 2>&1; }
 
 # ---- Choose installation method --------------------------------------------
@@ -131,18 +155,6 @@ fi
 # ---- Install ERBoard -----------------------------------------------------------
 mkdir -p "$BIN_DIR"
 
-USE_TESTPYPI=0
-REMOTE_SRC="$INSTALL_SOURCE"
-case "$REMOTE_SRC" in
-    testpypi|https://test.pypi.org/simple|https://test.pypi.org/simple/)
-        USE_TESTPYPI=1
-        REMOTE_SRC="$PACKAGE_NAME"
-        ;;
-    http://*.git|https://*.git)
-        REMOTE_SRC="git+${REMOTE_SRC}"
-        ;;
-esac
-
 if [ "$INSTALL_METHOD" = "uv" ]; then
     info "Installing globally via uv tool..."
     if [ "$IS_LOCAL_SOURCE" -eq 1 ]; then
@@ -151,12 +163,6 @@ if [ "$INSTALL_METHOD" = "uv" ]; then
         else
             uv tool install --python 3.13 --compile-bytecode --force "$SCRIPT_DIR"
         fi
-    elif [ "$USE_TESTPYPI" -eq 1 ]; then
-        uv tool install --python 3.13 --compile-bytecode --force \
-            --default-index https://test.pypi.org/simple/ \
-            --index https://pypi.org/simple/ \
-            --index-strategy unsafe-best-match \
-            "$REMOTE_SRC"
     else
         uv tool install --python 3.13 --compile-bytecode --force "$REMOTE_SRC"
     fi
@@ -165,12 +171,11 @@ if [ "$INSTALL_METHOD" = "uv" ]; then
 elif [ "$INSTALL_METHOD" = "pipx" ]; then
     info "Installing globally via pipx..."
     if [ "$IS_LOCAL_SOURCE" -eq 1 ]; then
-        pipx install --force "$SCRIPT_DIR"
-    elif [ "$USE_TESTPYPI" -eq 1 ]; then
-        pipx install --force \
-            --index-url https://test.pypi.org/simple/ \
-            --pip-args="--extra-index-url https://pypi.org/simple/" \
-            "$REMOTE_SRC"
+        if [ "$EDITABLE" -eq 1 ]; then
+            pipx install --force --editable "$SCRIPT_DIR"
+        else
+            pipx install --force "$SCRIPT_DIR"
+        fi
     else
         pipx install --force "$REMOTE_SRC"
     fi
@@ -178,19 +183,17 @@ elif [ "$INSTALL_METHOD" = "pipx" ]; then
 
 elif [ "$INSTALL_METHOD" = "venv" ]; then
     info "Installing into dedicated standalone environment (~/.local/share/erboard/venv)..."
-    VENV_DIR="$HOME/.local/share/erboard/venv"
     mkdir -p "$(dirname "$VENV_DIR")"
     python3 -m venv "$VENV_DIR"
     "$VENV_DIR/bin/pip" install --upgrade pip --quiet
     if [ "$IS_LOCAL_SOURCE" -eq 1 ]; then
-        "$VENV_DIR/bin/pip" install "$SCRIPT_DIR" --quiet
-    elif [ "$USE_TESTPYPI" -eq 1 ]; then
-        "$VENV_DIR/bin/pip" install \
-            --index-url https://test.pypi.org/simple/ \
-            --extra-index-url https://pypi.org/simple/ \
-            "$REMOTE_SRC" --quiet
+        if [ "$EDITABLE" -eq 1 ]; then
+            "$VENV_DIR/bin/pip" install --upgrade -e "$SCRIPT_DIR" --quiet
+        else
+            "$VENV_DIR/bin/pip" install --upgrade "$SCRIPT_DIR" --quiet
+        fi
     else
-        "$VENV_DIR/bin/pip" install "$REMOTE_SRC" --quiet
+        "$VENV_DIR/bin/pip" install --upgrade "$REMOTE_SRC" --quiet
     fi
     ln -sf "$VENV_DIR/bin/erboard" "$BIN_DIR/erboard"
     ok "Installed standalone into $VENV_DIR with symlink at $BIN_DIR/erboard."
@@ -230,22 +233,56 @@ if check_cmd erboard; then
 fi
 
 # ---- Ensure ~/.erboard Directory --------------------------------------------
-mkdir -p "$ERB_HOME"
-mkdir -p "$ERB_HOME/completions"
+mkdir -p "$ERB_DATA_DIR"
+mkdir -p "$ERB_DATA_DIR/completions"
 
-if [ "$IS_LOCAL_SOURCE" -eq 1 ] && [ -f "$SCRIPT_DIR/src/erboard/llm/vertex_locations.json" ] && [ ! -f "$ERB_HOME/vertex_locations.json" ]; then
-    cp "$SCRIPT_DIR/src/erboard/llm/vertex_locations.json" "$ERB_HOME/vertex_locations.json" 2>/dev/null || true
-elif check_cmd erboard && [ ! -f "$ERB_HOME/vertex_locations.json" ]; then
-    python3 -c "from erboard.llm.settings import ensure_vertex_locations_file; ensure_vertex_locations_file()" 2>/dev/null || true
+if [ "$IS_LOCAL_SOURCE" -eq 1 ] && [ -f "$SCRIPT_DIR/src/erboard/llm/vertex_locations.json" ] && [ ! -f "$ERB_DATA_DIR/vertex_locations.json" ]; then
+    cp "$SCRIPT_DIR/src/erboard/llm/vertex_locations.json" "$ERB_DATA_DIR/vertex_locations.json" 2>/dev/null || true
+elif check_cmd erboard && [ ! -f "$ERB_DATA_DIR/vertex_locations.json" ]; then
+    TOOL_PYTHON=""
+    if [ "$INSTALL_METHOD" = "venv" ] && [ -x "$VENV_DIR/bin/python" ]; then
+        TOOL_PYTHON="$VENV_DIR/bin/python"
+    elif [ "$INSTALL_METHOD" = "uv" ] && check_cmd uv; then
+        UV_TOOL_DIR="$(uv tool dir 2>/dev/null || true)"
+        UV_TOOL_DIR="${UV_TOOL_DIR%/}"
+        if [ -n "$UV_TOOL_DIR" ] && [ -x "$UV_TOOL_DIR/erboard/bin/python" ]; then
+            TOOL_PYTHON="$UV_TOOL_DIR/erboard/bin/python"
+        fi
+    fi
+    if [ -z "$TOOL_PYTHON" ]; then
+        ERB_BIN="$(command -v erboard 2>/dev/null || true)"
+        if [ -n "$ERB_BIN" ] && [ -f "$ERB_BIN" ]; then
+            SHEBANG="$(head -n 1 "$ERB_BIN" 2>/dev/null || true)"
+            case "$SHEBANG" in
+                '#!'*)
+                    CANDIDATE="${SHEBANG#\#!}"
+                    CANDIDATE="${CANDIDATE#"${CANDIDATE%%[![:space:]]*}"}"
+                    case "$CANDIDATE" in
+                        *python*)
+                            if [ -x "$CANDIDATE" ] && [ "$CANDIDATE" != "/usr/bin/env" ]; then
+                                TOOL_PYTHON="$CANDIDATE"
+                            fi
+                            ;;
+                    esac
+                    ;;
+            esac
+        fi
+    fi
+    if [ -z "$TOOL_PYTHON" ] && [ -x "$HOME/.local/pipx/venvs/erboard/bin/python" ]; then
+        TOOL_PYTHON="$HOME/.local/pipx/venvs/erboard/bin/python"
+    fi
+    if [ -n "$TOOL_PYTHON" ]; then
+        "$TOOL_PYTHON" -c "from erboard.llm.settings import ensure_vertex_locations_file; ensure_vertex_locations_file()" 2>/dev/null || true
+    fi
 fi
 
 # ---- Refresh Existing Project Reports UI Assets & docs.json -----------------
-if [ -d "$ERB_HOME/reports" ] && [ -n "$(ls -A "$ERB_HOME/reports" 2>/dev/null)" ] && check_cmd erboard; then
+if [ -d "$ERB_DATA_DIR/reports" ] && [ -n "$(ls -A "$ERB_DATA_DIR/reports" 2>/dev/null)" ] && check_cmd erboard; then
     erboard dashboard --all --refresh-ui --no-serve >/dev/null 2>&1 || true
 fi
 
 # ---- Interactive Setup Prompt ----------------------------------------------
-ENV_FILE="$ERB_HOME/.env"
+ENV_FILE="$ERB_DATA_DIR/.env"
 if [ ! -f "$ENV_FILE" ]; then
     echo
     info "No ~/.erboard/.env file found."
