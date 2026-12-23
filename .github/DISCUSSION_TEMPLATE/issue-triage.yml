@@ -72,7 +72,7 @@ body:
       label: ERBoard Version & Environment
       description: Paste the output of `erboard version` (and `erboard doctor` if relevant).
       placeholder: |
-        Engineering Review Board 0.1.0
+        ERBoard (Engineering Review Board) 0.2.0
       render: text
     validations:
       required: true

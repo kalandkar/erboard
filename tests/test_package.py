@@ -119,7 +119,7 @@ def test_installed_cli_version_subprocess() -> None:
         check=False,
     )
     assert res.returncode == 0
-    assert f"Engineering Review Board {erboard.__version__}" in res.stdout
+    assert f"ERBoard (Engineering Review Board) {erboard.__version__}" in res.stdout
 
 
 def test_installed_cli_invalid_command_fails() -> None:

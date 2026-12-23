@@ -680,7 +680,7 @@ def version() -> None:
     from erboard import __version__
 
     console.print(
-        f"Engineering Review Board {__version__}",
+        f"ERBoard (Engineering Review Board) {__version__}",
     )
 
 

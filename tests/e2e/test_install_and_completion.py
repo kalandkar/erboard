@@ -87,10 +87,7 @@ def test_wheel_build_and_package_data_integrity(tmp_path: Path) -> None:
         [str(installed_erboard), "version"], capture_output=True, text=True
     )
     assert res_version.returncode == 0
-    assert (
-        "Engineering Review Board" in res_version.stdout
-        or f"Engineering Review Board {erboard.__version__}" in res_version.stdout
-    )
+    assert f"ERBoard (Engineering Review Board) {erboard.__version__}" in res_version.stdout
 
 
 def test_installer_and_uninstaller_scripts_help() -> None:

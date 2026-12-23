@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
+import erboard
 from erboard.cli import app
 from erboard.cli_validation import (
     CommandReplacement,
@@ -190,7 +191,7 @@ def test_help_and_version_unchanged() -> None:
 
     ver_res = runner.invoke(app, ["version"])
     assert ver_res.exit_code == 0
-    assert "Engineering Review Board" in ver_res.stdout
+    assert f"ERBoard (Engineering Review Board) {erboard.__version__}" in ver_res.stdout
 
 
 # ---------------------------------------------------------------------------

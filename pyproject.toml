@@ -1,6 +1,6 @@
 [project]
 name = "erboard"
-version = "0.1.1"
+version = "0.2.0"
 description = "ERBoard is an evidence-grounded, multi-agent engineering review CLI for software repositories."
 readme = "README.md"
 requires-python = ">=3.13,<3.14"

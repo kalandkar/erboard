@@ -266,7 +266,7 @@ def test_version() -> None:
     result = runner.invoke(app, ["version"])
 
     assert result.exit_code == 0
-    assert f"Engineering Review Board {erboard.__version__}" in result.stdout
+    assert f"ERBoard (Engineering Review Board) {erboard.__version__}" in result.stdout
 
 
 def test_cli_rejects_conflicting_providers(tmp_path: Path) -> None:
