@@ -7,13 +7,17 @@ from erboard.core.findings import Finding, FindingCategory, FindingSeverity
 from erboard.evidence.models import EvidenceItem, EvidenceType
 from erboard.llm.models import LLMUsage
 from erboard.review.checkpoint import (
+    AgentCheckpointEntry,
+    HiringSignalsCheckpoint,
     ReviewCheckpoint,
     delete_checkpoint,
     get_checkpoint_path,
     hydrate_state_from_checkpoint,
     load_checkpoint,
+    load_hiring_signals_checkpoint,
     record_agent_in_checkpoint,
     save_checkpoint,
+    save_hiring_signals_checkpoint,
 )
 from erboard.review.state import ReviewState
 
@@ -201,3 +205,99 @@ def test_checkpoint_persists_per_agent_provider_model_and_hydrates_legacy(tmp_pa
     legacy_prov = legacy_state.metadata["checkpoint_agent_provenance"]
     assert legacy_prov["architecture"]["provider"] == "gemini"
     assert legacy_prov["architecture"]["model"] == "gemini-4-hydrogen"
+
+
+def test_hydrate_state_validates_before_registering_evidence(
+    tmp_path: Path,
+    caplog: object,
+) -> None:
+    """Verify corrupt result or usage leaves zero evidence registered for the failed agent."""
+    import logging
+
+    import pytest
+
+    assert isinstance(caplog, pytest.LogCaptureFixture)
+
+    ev_good = _make_evidence_item("ev-1111111111111111")
+    ev_bad_res = _make_evidence_item("ev-2222222222222222")
+    ev_bad_usage = _make_evidence_item("ev-3333333333333333")
+    good_result = _make_agent_result("architecture", ev_good.evidence_id)
+    bad_usage_result = _make_agent_result("reliability", ev_bad_usage.evidence_id)
+
+    chk = ReviewCheckpoint(
+        project_name="atomic-hydrate",
+        repository_path=str(tmp_path / "atomic-hydrate"),
+        evidence_catalog={
+            ev_good.evidence_id: ev_good.model_dump(mode="json"),
+            ev_bad_res.evidence_id: ev_bad_res.model_dump(mode="json"),
+            ev_bad_usage.evidence_id: ev_bad_usage.model_dump(mode="json"),
+        },
+        completed_agents={
+            "architecture": AgentCheckpointEntry(
+                agent_name="architecture",
+                result=good_result.model_dump(mode="json"),
+                usage=good_result.usage.model_dump(mode="json") if good_result.usage else None,
+                supplied_evidence_ids=[ev_good.evidence_id],
+            ),
+            "security": AgentCheckpointEntry(
+                agent_name="security",
+                result={"findings": "not-a-list"},
+                supplied_evidence_ids=[ev_bad_res.evidence_id],
+            ),
+            "reliability": AgentCheckpointEntry(
+                agent_name="reliability",
+                result=bad_usage_result.model_dump(mode="json"),
+                usage={"input_tokens": "not-an-int"},
+                supplied_evidence_ids=[ev_bad_usage.evidence_id],
+            ),
+        },
+    )
+
+    state = ReviewState()
+    with caplog.at_level(logging.WARNING):
+        restored = hydrate_state_from_checkpoint(state, chk)
+
+    assert restored == ["architecture"]
+    assert state.evidence_ids_for("architecture") == {ev_good.evidence_id}
+    assert state.evidence_ids_for("security") == set()
+    assert state.evidence_ids_for("reliability") == set()
+    assert "security" not in state.agent_results
+    assert "reliability" not in state.agent_results
+    assert (
+        len(
+            [
+                r
+                for r in caplog.records
+                if getattr(r, "erb_event", None) == "checkpoint_agent_invalid"
+            ]
+        )
+        == 2
+    )
+
+
+def test_load_checkpoints_reject_same_basename_different_paths(tmp_path: Path) -> None:
+    """Verify two distinct checkouts sharing basename 'erboard' never cross-hydrate."""
+    repo_a = tmp_path / "dir_a" / "erboard"
+    repo_b = tmp_path / "dir_b" / "erboard"
+    repo_a.mkdir(parents=True)
+    repo_b.mkdir(parents=True)
+    base_dir = tmp_path / "reports"
+
+    review_chk = ReviewCheckpoint(project_name="erboard", repository_path=str(repo_a))
+    save_checkpoint(review_chk, base_dir=base_dir)
+
+    hs_chk = HiringSignalsCheckpoint(project_name="erboard", repository_path=str(repo_a))
+    save_hiring_signals_checkpoint(hs_chk, base_dir=base_dir)
+
+    # Exact resolved path (including non-normalized equivalent) loads cleanly
+    non_normalized_a = repo_a / ".." / "erboard"
+    assert load_checkpoint("erboard", repo_a, base_dir=base_dir) is not None
+    assert load_checkpoint("erboard", non_normalized_a, base_dir=base_dir) is not None
+    assert load_hiring_signals_checkpoint("erboard", repo_a, base_dir=base_dir) is not None
+    assert (
+        load_hiring_signals_checkpoint("erboard", non_normalized_a, base_dir=base_dir) is not None
+    )
+
+    # Different directory with identical basename 'erboard' must return None
+    assert load_checkpoint("erboard", repo_b, base_dir=base_dir) is None
+    assert load_hiring_signals_checkpoint("erboard", repo_b, base_dir=base_dir) is None

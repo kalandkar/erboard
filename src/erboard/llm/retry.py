@@ -63,12 +63,11 @@ def is_auth_error(exc: BaseException | None) -> bool:
     return False
 
 
-def is_rate_limit_error(exc: Exception) -> bool:
-    """Check if exception represents a 429 or quota/TPM resource exhaustion error."""
-    status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-    if status_code == 429:
+def _matches_rate_limit_error(node: BaseException) -> bool:
+    """Return True if a single exception node matches 429 or quota/TPM indicators."""
+    if _extract_http_status_code(node) == 429:
         return True
-    err_str = f"{exc.__class__.__name__}: {exc}".lower()
+    err_str = f"{node.__class__.__name__}: {node}".lower()
     indicators = (
         "429",
         "resource_exhausted",
@@ -84,13 +83,25 @@ def is_rate_limit_error(exc: Exception) -> bool:
     if "rate" in err_str and "limit" in err_str and ("429" in err_str or "exceed" in err_str):
         return True
 
-    details = getattr(exc, "details", None)
+    details = getattr(node, "details", None)
     if details:
         details_str = str(details).lower()
         detail_indicators = ("429", "resource_exhausted", "quota", "tpm", "retrydelay")
         if any(ind in details_str for ind in detail_indicators):
             return True
 
+    return False
+
+
+def is_rate_limit_error(exc: Exception) -> bool:
+    """Check if exception (or its cause/context chain) represents a 429 or quota/TPM error."""
+    cur: BaseException | None = exc
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if _matches_rate_limit_error(cur):
+            return True
+        cur = cur.__cause__ or cur.__context__
     return False
 
 
@@ -156,6 +167,19 @@ def _extract_http_status_code(node: BaseException) -> int | None:
     ):
         if isinstance(candidate, int) and not isinstance(candidate, bool):
             return candidate
+    return None
+
+
+def _extract_status_code_from_chain(exc: BaseException) -> int | None:
+    """Return the first HTTP status code attached to `exc` or its cause/context chain."""
+    cur: BaseException | None = exc
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        code = _extract_http_status_code(cur)
+        if code is not None:
+            return code
+        cur = cur.__cause__ or cur.__context__
     return None
 
 
@@ -483,7 +507,7 @@ def _prepare_retry_step(
         return None
 
     error_class = exc.__class__.__name__
-    status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    status_code = _extract_status_code_from_chain(exc)
     standard_total_attempts, rate_limit_total_attempts, overload_total_attempts = attempt_limits
 
     is_rate_limit = is_rate_limit_error(exc)
@@ -699,7 +723,7 @@ def _parse_delay_value(val: Any) -> float | None:
     return None
 
 
-def _extract_delay_from_headers(exc: Exception) -> float | None:
+def _extract_delay_from_headers(exc: BaseException) -> float | None:
     """Extract positive Retry-After header delay from an attached HTTP response."""
     response = getattr(exc, "response", None)
     headers = getattr(response, "headers", None) if response is not None else None
@@ -727,7 +751,7 @@ def _extract_delay_from_details(details: Any) -> float | None:
     return None
 
 
-def _collect_exception_texts(exc: Exception, details: Any) -> list[str]:
+def _collect_exception_texts(exc: BaseException, details: Any) -> list[str]:
     """Collect string representations from an exception for delay pattern matching."""
     candidates: list[str] = [str(exc)]
     if hasattr(exc, "message") and exc.message:
@@ -761,28 +785,41 @@ def _extract_delay_from_texts(candidates: list[str]) -> float | None:
     return None
 
 
-def _extract_retry_delay(exc: Exception) -> float | None:
-    """Extract suggested retry delay in seconds from exception or error message."""
+def _extract_retry_delay_single(node: BaseException) -> float | None:
+    """Extract suggested retry delay in seconds from a single exception node."""
     # 1. Direct retry_after attribute
-    retry_after = getattr(exc, "retry_after", None)
+    retry_after = getattr(node, "retry_after", None)
     if isinstance(retry_after, (int, float)):
         parsed_attr = _to_finite_positive_float(retry_after)
         if parsed_attr is not None:
             return parsed_attr
 
     # 2. Check HTTP response headers if attached to exception
-    header_delay = _extract_delay_from_headers(exc)
+    header_delay = _extract_delay_from_headers(node)
     if header_delay is not None:
         return header_delay
 
     # 3. Check Google GenAI / RPC details structure
-    details = getattr(exc, "details", None)
+    details = getattr(node, "details", None)
     details_delay = _extract_delay_from_details(details)
     if details_delay is not None:
         return details_delay
 
     # 4. Search across all string representations (str, repr, args, message, details)
-    return _extract_delay_from_texts(_collect_exception_texts(exc, details))
+    return _extract_delay_from_texts(_collect_exception_texts(node, details))
+
+
+def _extract_retry_delay(exc: Exception) -> float | None:
+    """Extract suggested retry delay in seconds from exception or its cause/context chain."""
+    cur: BaseException | None = exc
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        delay = _extract_retry_delay_single(cur)
+        if delay is not None:
+            return delay
+        cur = cur.__cause__ or cur.__context__
+    return None
 
 
 def _emit_debug(message: str, debug_sink: Callable[[str], None] | None = None) -> None:

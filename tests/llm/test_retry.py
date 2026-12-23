@@ -532,3 +532,83 @@ def test_retry_fails_fast_on_auth_error_without_retrying() -> None:
 
     # Must fail on the very first attempt without any retry
     assert calls == 1
+
+
+def test_is_rate_limit_error_walks_exception_chain_and_handles_cycles() -> None:
+    """Verify is_rate_limit_error detects wrapped 429 causes/contexts and guards cycles."""
+    from erboard.llm.errors import LLMProviderError
+    from erboard.llm.retry import is_rate_limit_error
+
+    class Inner429Error(Exception):
+        def __init__(self, msg: str, *, code: int | None = 429) -> None:
+            super().__init__(msg)
+            self.code = code
+
+    # Explicit __cause__
+    inner = Inner429Error("RESOURCE_EXHAUSTED: quota exceeded")
+    wrapped_cause = LLMProviderError("request failed")
+    wrapped_cause.__cause__ = inner
+    assert is_rate_limit_error(wrapped_cause) is True
+
+    # Implicit __context__
+    wrapped_context = LLMProviderError("outer failure")
+    wrapped_context.__context__ = Inner429Error("transient backend error", code=429)
+    assert is_rate_limit_error(wrapped_context) is True
+
+    # Cyclic non-429 chain terminates cleanly
+    cyc_a = RuntimeError("alpha")
+    cyc_b = RuntimeError("beta")
+    cyc_a.__cause__ = cyc_b
+    cyc_b.__cause__ = cyc_a
+    assert is_rate_limit_error(cyc_a) is False
+
+
+def test_execute_with_retry_handles_wrapped_429_delay_attempts_and_pacer(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Verify wrapped 429 triggers 429 attempt limit, retryDelay, status_code log, and pacer."""
+    import logging
+    from unittest.mock import MagicMock
+
+    from erboard.llm.errors import LLMProviderError
+
+    class GeminiInner429(Exception):
+        def __init__(self) -> None:
+            super().__init__("429 RESOURCE_EXHAUSTED")
+            self.code = 429
+            self.details = [
+                {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "12s"}
+            ]
+
+    attempts = 0
+    slept: list[float] = []
+    mock_pacer = MagicMock()
+
+    def flaky_wrapped_429() -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 4:
+            try:
+                raise GeminiInner429()
+            except GeminiInner429 as inner:
+                raise LLMProviderError("provider request failed") from inner
+        return "recovered"
+
+    with caplog.at_level(logging.WARNING):
+        result = execute_with_retry(
+            flaky_wrapped_429,
+            max_retries=1,
+            sleeper=slept.append,
+            rate_pacer=mock_pacer,
+        )
+
+    assert result == "recovered"
+    assert attempts == 4
+    # ceil(12s) + 2.0s buffer = 14.0s
+    assert slept == [14.0, 14.0, 14.0]
+    assert mock_pacer.handle_exception.call_count == 3
+    scheduled_records = [
+        r for r in caplog.records if getattr(r, "erb_event", None) == "llm_retry_scheduled"
+    ]
+    assert len(scheduled_records) == 3
+    assert all(getattr(r, "erb_data", {}).get("status_code") == 429 for r in scheduled_records)

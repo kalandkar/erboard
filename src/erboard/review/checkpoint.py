@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -10,8 +12,21 @@ from pydantic import BaseModel, Field
 from erboard.core.agent import AgentResult
 from erboard.evidence.models import EvidenceItem
 from erboard.llm.models import LLMUsage
+from erboard.logging import get_logger, log_event
 from erboard.reporting.html_dashboard import get_project_reports_dir
 from erboard.review.state import ReviewState
+
+_logger = get_logger(__name__)
+
+
+def _repository_paths_match(
+    target_path: str | Path,
+    checkpoint_path: str | Path,
+) -> bool:
+    """Return True only when both paths resolve to the exact same normalized location."""
+    target_norm = os.path.normcase(str(Path(target_path).resolve()))
+    checkpoint_norm = os.path.normcase(str(Path(checkpoint_path).resolve()))
+    return target_norm == checkpoint_norm
 
 
 class AgentCheckpointEntry(BaseModel):
@@ -64,13 +79,8 @@ def load_checkpoint(
         raw_data = json.loads(path.read_text(encoding="utf-8"))
         checkpoint = ReviewCheckpoint.model_validate(raw_data)
 
-        # Verify repository path matches
-        target_resolved = str(Path(repository_path).resolve())
-        chk_resolved = str(Path(checkpoint.repository_path).resolve())
-        if (
-            target_resolved != chk_resolved
-            and Path(repository_path).name != Path(checkpoint.repository_path).name
-        ):
+        # Verify repository path matches exactly after resolution
+        if not _repository_paths_match(repository_path, checkpoint.repository_path):
             return None
 
         return checkpoint
@@ -161,27 +171,43 @@ def hydrate_state_from_checkpoint(
             item = EvidenceItem.model_validate(item_dict)
             state.evidence_catalog[eid] = item
         except Exception:
-            pass
+            log_event(
+                _logger,
+                logging.WARNING,
+                "checkpoint_evidence_invalid",
+                f"Skipped invalid checkpoint evidence item '{eid}' during hydration",
+                data={"evidence_id": eid, "project_name": checkpoint.project_name},
+                exc_info=True,
+            )
 
     restored_agents: list[str] = []
     provenance_map: dict[str, dict[str, Any]] = {}
 
-    # 2. Restore agent evidence IDs and agent results
+    # 2. Restore agent evidence IDs and agent results (validate before mutating state)
     for agent_name, entry in checkpoint.completed_agents.items():
         try:
-            state.register_evidence(agent_name, entry.supplied_evidence_ids)
             result = AgentResult.model_validate(entry.result)
             if entry.usage:
                 result.usage = LLMUsage.model_validate(entry.usage)
-            state.add_result(result)
-            restored_agents.append(agent_name)
-            provenance_map[agent_name] = {
-                "provider": entry.provider or (checkpoint.provider or None),
-                "model": entry.model or (checkpoint.model or None),
-                "duration_seconds": entry.duration_seconds,
-            }
         except Exception:
-            pass
+            log_event(
+                _logger,
+                logging.WARNING,
+                "checkpoint_agent_invalid",
+                f"Skipped invalid checkpoint entry for agent '{agent_name}' during hydration",
+                data={"agent_name": agent_name, "project_name": checkpoint.project_name},
+                exc_info=True,
+            )
+            continue
+
+        state.register_evidence(agent_name, entry.supplied_evidence_ids)
+        state.add_result(result)
+        restored_agents.append(agent_name)
+        provenance_map[agent_name] = {
+            "provider": entry.provider or (checkpoint.provider or None),
+            "model": entry.model or (checkpoint.model or None),
+            "duration_seconds": entry.duration_seconds,
+        }
 
     if provenance_map:
         state.metadata["checkpoint_agent_provenance"] = provenance_map
@@ -241,12 +267,7 @@ def load_hiring_signals_checkpoint(
         raw_data = json.loads(path.read_text(encoding="utf-8"))
         checkpoint = HiringSignalsCheckpoint.model_validate(raw_data)
 
-        target_resolved = str(Path(repository_path).resolve())
-        chk_resolved = str(Path(checkpoint.repository_path).resolve())
-        if (
-            target_resolved != chk_resolved
-            and Path(repository_path).name != Path(checkpoint.repository_path).name
-        ):
+        if not _repository_paths_match(repository_path, checkpoint.repository_path):
             return None
 
         return checkpoint

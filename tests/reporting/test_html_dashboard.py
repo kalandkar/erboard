@@ -1742,7 +1742,10 @@ def test_server_api_export_pdf_endpoint(tmp_path: Path) -> None:
         def __init__(self, req_body: bytes, path: str = "/api/export-pdf"):
             self.rfile = io.BytesIO(req_body)
             self.wfile = io.BytesIO()
-            self.headers = {"Content-Length": str(len(req_body))}
+            self.headers = {
+                "Content-Length": str(len(req_body)),
+                "Content-Type": "application/json",
+            }
             self.path = path
             self.directory = str(proj_dir)
             self.entry_page = "report.html"
@@ -1798,7 +1801,10 @@ def test_server_api_export_pdf_fallback(tmp_path: Path) -> None:
         def __init__(self, req_body: bytes, path: str = "/api/export-pdf"):
             self.rfile = io.BytesIO(req_body)
             self.wfile = io.BytesIO()
-            self.headers = {"Content-Length": str(len(req_body))}
+            self.headers = {
+                "Content-Length": str(len(req_body)),
+                "Content-Type": "application/json",
+            }
             self.path = path
             self.directory = str(proj_dir)
             self.entry_page = "report.html"
@@ -1858,7 +1864,10 @@ def test_server_api_export_pdf_blocks_non_loopback_clients(tmp_path: Path) -> No
         def __init__(self, req_body: bytes, client_ip: str):
             self.rfile = io.BytesIO(req_body)
             self.wfile = io.BytesIO()
-            self.headers = {"Content-Length": str(len(req_body))}
+            self.headers = {
+                "Content-Length": str(len(req_body)),
+                "Content-Type": "application/json",
+            }
             self.path = "/api/export-pdf"
             self.directory = str(proj_dir)
             self.entry_page = "report.html"
@@ -2500,7 +2509,10 @@ def test_server_api_triage_endpoint(tmp_path: Path) -> None:
         def __init__(self, req_body: bytes, path: str = "/api/triage"):
             self.rfile = io.BytesIO(req_body)
             self.wfile = io.BytesIO()
-            self.headers = {"Content-Length": str(len(req_body))}
+            self.headers = {
+                "Content-Length": str(len(req_body)),
+                "Content-Type": "application/json",
+            }
             self.path = path
             self.directory = str(proj_dir)
             self.entry_page = "report.html"
@@ -2591,7 +2603,10 @@ def test_server_api_triage_blocks_non_loopback_clients(tmp_path: Path) -> None:
         def __init__(self, req_body: bytes, client_ip: str):
             self.rfile = io.BytesIO(req_body)
             self.wfile = io.BytesIO()
-            self.headers = {"Content-Length": str(len(req_body))}
+            self.headers = {
+                "Content-Length": str(len(req_body)),
+                "Content-Type": "application/json",
+            }
             self.path = "/api/triage"
             self.directory = str(proj_dir)
             self.entry_page = "report.html"
@@ -2627,6 +2642,296 @@ def test_server_api_triage_blocks_non_loopback_clients(tmp_path: Path) -> None:
     assert res_json == {"error": "Cannot edit: read-only mode (LAN)", "status": 403}
     assert report_file.read_text(encoding="utf-8") == original_text
     assert not (proj_dir / "triage_state.json").exists()
+
+
+def _make_mock_post_handler(
+    proj_dir: Path,
+    path: str,
+    body: bytes,
+    *,
+    headers: dict[str, str] | None = None,
+    client_ip: str = "127.0.0.1",
+):
+    import io
+
+    from erboard.reporting.server import DashboardRequestHandler
+
+    class MockPostHandler(DashboardRequestHandler):
+        def __init__(self) -> None:
+            self.rfile = io.BytesIO(body)
+            self.wfile = io.BytesIO()
+            self.headers = dict(headers) if headers is not None else {}
+            self.path = path
+            self.directory = str(proj_dir)
+            self.entry_page = "report.html"
+            self.client_address = (client_ip, 54321)
+            self._code = 0
+            self._headers: dict[str, str] = {}
+
+        def send_response(self, code: int, message: str | None = None) -> None:
+            self._code = code
+
+        def send_header(self, keyword: str, value: str) -> None:
+            self._headers[keyword] = value
+
+        def end_headers(self) -> None:
+            pass
+
+        def send_error(
+            self, code: int, message: str | None = None, explain: str | None = None
+        ) -> None:
+            self._code = code
+
+    return MockPostHandler()
+
+
+def test_server_post_content_length_caps_and_strict_parsing(tmp_path: Path) -> None:
+    """Verify /api/triage and /api/export-pdf enforce Content-Length parsing and caps."""
+    from unittest.mock import MagicMock
+
+    from erboard.reporting.server import MAX_EXPORT_PDF_BODY_BYTES, MAX_TRIAGE_BODY_BYTES
+
+    proj_dir = tmp_path / "cap-proj"
+    proj_dir.mkdir()
+
+    for path, max_bytes in (
+        ("/api/triage", MAX_TRIAGE_BODY_BYTES),
+        ("/api/export-pdf", MAX_EXPORT_PDF_BODY_BYTES),
+    ):
+        # Oversized body -> 413 without calling rfile.read
+        handler = _make_mock_post_handler(
+            proj_dir,
+            path,
+            b"{}",
+            headers={
+                "Content-Type": "application/json",
+                "Content-Length": str(max_bytes + 1),
+            },
+        )
+        spy_read = MagicMock()
+        handler.rfile = spy_read
+        handler.do_POST()
+        assert handler._code == 413
+        spy_read.read.assert_not_called()
+        err = json.loads(handler.wfile.getvalue().decode("utf-8"))
+        assert err["error"] == "Request body too large"
+
+        # Negative, non-integer, and missing Content-Length -> 400
+        for bad_headers in (
+            {"Content-Type": "application/json", "Content-Length": "-5"},
+            {"Content-Type": "application/json", "Content-Length": "abc"},
+            {"Content-Type": "application/json", "Content-Length": "10_0"},
+            {"Content-Type": "application/json"},
+        ):
+            bad = _make_mock_post_handler(proj_dir, path, b"{}", headers=bad_headers)
+            bad.do_POST()
+            assert bad._code == 400
+
+        # Non-object JSON and invalid UTF-8 -> 400
+        for bad_body in (b"[1, 2, 3]", b'"hello"', b"42", b"\xff\xfe"):
+            bad = _make_mock_post_handler(
+                proj_dir,
+                path,
+                bad_body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Content-Length": str(len(bad_body)),
+                },
+            )
+            bad.do_POST()
+            assert bad._code == 400
+
+
+def test_server_post_csrf_and_content_type_enforcement(tmp_path: Path) -> None:
+    """Verify /api/triage and /api/export-pdf enforce loopback Origin/Referer and JSON type."""
+    from unittest.mock import patch
+
+    proj_dir = tmp_path / "csrf-proj"
+    proj_dir.mkdir()
+    report_file = proj_dir / "csrf-proj_report_01012026_120000.json"
+    report_file.write_text(
+        json.dumps({"repository": "csrf-proj", "findings": [{"id": "sec:1", "title": "T"}]}),
+        encoding="utf-8",
+    )
+
+    triage_body = json.dumps(
+        {"report_filename": report_file.name, "finding_id": "sec:1", "triage_status": "open"}
+    ).encode("utf-8")
+    pdf_body = json.dumps({"html": "<html><body>Hi</body></html>", "filename": "a.pdf"}).encode(
+        "utf-8"
+    )
+
+    for path, body in (("/api/triage", triage_body), ("/api/export-pdf", pdf_body)):
+        # Cross-origin CSRF headers -> 403
+        for csrf_headers in (
+            {"Origin": "https://evil.example"},
+            {"Origin": "null"},
+            {"Origin": "ftp://127.0.0.1:8765"},
+            {"Origin": "http://[invalid"},
+            {"Referer": "https://evil.example/attack.html"},
+            {"Referer": "javascript:alert(1)"},
+            {"Sec-Fetch-Site": "cross-site"},
+            {"Sec-Fetch-Site": "CROSS-SITE"},
+        ):
+            hdrs = {
+                "Content-Type": "application/json",
+                "Content-Length": str(len(body)),
+                **csrf_headers,
+            }
+            handler = _make_mock_post_handler(proj_dir, path, body, headers=hdrs)
+            handler.do_POST()
+            assert handler._code == 403, f"Expected 403 for {path} with {csrf_headers}"
+            err = json.loads(handler.wfile.getvalue().decode("utf-8"))
+            assert err["error"] == "Cross-origin request forbidden"
+
+        # Non-JSON or missing Content-Type -> 415
+        for ct_headers in (
+            {"Content-Type": "text/plain"},
+            {"Content-Type": "application/x-www-form-urlencoded"},
+            {"Content-Type": "multipart/form-data; boundary=abc"},
+            {},
+        ):
+            hdrs = {"Content-Length": str(len(body)), **ct_headers}
+            handler = _make_mock_post_handler(proj_dir, path, body, headers=hdrs)
+            handler.do_POST()
+            assert handler._code == 415, f"Expected 415 for {path} with {ct_headers}"
+            err = json.loads(handler.wfile.getvalue().decode("utf-8"))
+            assert err["error"] == "Content-Type must be application/json"
+
+        # Loopback Origin allowed (with charset parameter on Content-Type)
+        for origin in ("http://127.0.0.1:8765", "http://localhost:8765"):
+            hdrs = {
+                "Content-Type": "application/json; charset=utf-8",
+                "Content-Length": str(len(body)),
+                "Origin": origin,
+            }
+            handler = _make_mock_post_handler(proj_dir, path, body, headers=hdrs)
+            with patch("erboard.reporting.server.render_html_to_pdf_bytes", return_value=None):
+                handler.do_POST()
+            assert handler._code in (200, 501), f"Expected 200/501 for {path} from {origin}"
+
+
+def test_server_export_pdf_sanitizes_filename_against_header_injection(tmp_path: Path) -> None:
+    """Verify CR/LF, quotes, semicolons, and traversal are stripped from Content-Disposition."""
+    from unittest.mock import patch
+
+    from erboard.reporting.server import _sanitize_pdf_filename
+
+    proj_dir = tmp_path / "hdr-proj"
+    proj_dir.mkdir()
+    fake_pdf = b"%PDF-1.4\n%%EOF"
+
+    malicious_name = '../../evil.pdf"\r\nX-Injected: true;\x00\x7f'
+    body = json.dumps(
+        {"html": "<html><body>Report</body></html>", "filename": malicious_name}
+    ).encode("utf-8")
+    handler = _make_mock_post_handler(
+        proj_dir,
+        "/api/export-pdf",
+        body,
+        headers={"Content-Type": "application/json", "Content-Length": str(len(body))},
+    )
+    with patch("erboard.reporting.server.render_html_to_pdf_bytes", return_value=fake_pdf):
+        handler.do_POST()
+
+    assert handler._code == 200
+    disposition = handler._headers["Content-Disposition"]
+    assert disposition.startswith('attachment; filename="')
+    assert disposition.endswith('"')
+    filename_part = disposition.removeprefix('attachment; filename="').removesuffix('"')
+    for forbidden in ("\r", "\n", '"', "'", ";", "\\", "/", "\x00", "\x7f"):
+        assert forbidden not in filename_part
+    assert filename_part.lower().endswith(".pdf")
+
+    assert _sanitize_pdf_filename("   ...  ") == "erb_report.pdf"
+    assert _sanitize_pdf_filename(".pdf") == "erb_report.pdf"
+    assert _sanitize_pdf_filename("\r\n\t") == "erb_report.pdf"
+    assert _sanitize_pdf_filename(None) == "erb_report.pdf"
+    assert _sanitize_pdf_filename(r"..\..\dir\nested_report") == "nested_report.pdf"
+
+
+def test_server_api_triage_returns_500_on_primary_or_state_write_failure(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Verify write failures return 500 JSON errors instead of swallowing exceptions."""
+    import logging
+    from unittest.mock import patch
+
+    from erboard.reporting.server import DashboardRequestHandler
+
+    proj_dir = tmp_path / "err-proj"
+    proj_dir.mkdir()
+    report_file = proj_dir / "err-proj_report_01012026_120000.json"
+    report_file.write_text(
+        json.dumps(
+            {
+                "repository": "err-proj",
+                "findings": [{"id": "sec:1", "category": "security", "title": "SQLi"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    req_body = json.dumps(
+        {
+            "report_filename": report_file.name,
+            "finding_id": "sec:1",
+            "triage_status": "acknowledged",
+        }
+    ).encode("utf-8")
+    req_headers = {"Content-Type": "application/json", "Content-Length": str(len(req_body))}
+
+    # 1. Target report write failure -> 500
+    h1 = _make_mock_post_handler(proj_dir, "/api/triage", req_body, headers=req_headers)
+    with patch.object(
+        DashboardRequestHandler, "_atomic_write_json", side_effect=PermissionError("read-only")
+    ):
+        with caplog.at_level(logging.ERROR):
+            h1.do_POST()
+    assert h1._code == 500
+    err1 = json.loads(h1.wfile.getvalue().decode("utf-8"))
+    assert err1["error"] == "Failed to persist triage status to report file"
+    assert any(
+        getattr(rec, "erb_event", None) == "api_triage_write_failed" for rec in caplog.records
+    )
+
+    # 2. triage_state.json write failure -> 500
+    real_write = DashboardRequestHandler._atomic_write_json
+
+    def fail_on_state(target: Path, data: object) -> None:
+        if target.name == "triage_state.json":
+            raise OSError("disk full")
+        real_write(target, data)
+
+    caplog.clear()
+    h2 = _make_mock_post_handler(proj_dir, "/api/triage", req_body, headers=req_headers)
+    with patch.object(DashboardRequestHandler, "_atomic_write_json", side_effect=fail_on_state):
+        with caplog.at_level(logging.ERROR):
+            h2.do_POST()
+    assert h2._code == 500
+    err2 = json.loads(h2.wfile.getvalue().decode("utf-8"))
+    assert err2["error"] == "Failed to persist triage_state.json"
+    assert any(
+        getattr(rec, "erb_event", None) == "api_triage_state_write_failed" for rec in caplog.records
+    )
+
+    # 3. Corrupt triage_state.json rebuilt with warning, corrupt other_json logs warning & succeeds
+    (proj_dir / "triage_state.json").write_text("{corrupt json", encoding="utf-8")
+    (proj_dir / "err-proj_report_02022026_120000.json").write_text("{broken", encoding="utf-8")
+    caplog.clear()
+    h3 = _make_mock_post_handler(proj_dir, "/api/triage", req_body, headers=req_headers)
+    with caplog.at_level(logging.WARNING):
+        h3.do_POST()
+    assert h3._code == 200
+    assert json.loads((proj_dir / "triage_state.json").read_text(encoding="utf-8"))["sec:1"] == (
+        "acknowledged"
+    )
+    assert any(
+        getattr(rec, "erb_event", None) == "api_triage_state_corrupt" for rec in caplog.records
+    )
+    assert any(
+        getattr(rec, "erb_event", None) == "api_triage_sync_failed" for rec in caplog.records
+    )
 
 
 def test_ui_ux_tech_stack_header_labels_and_unclipped_title() -> None:
