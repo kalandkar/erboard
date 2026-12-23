@@ -530,3 +530,75 @@ def test_powershell_completion_install_and_uninstall_cp1252_stdout(tmp_path: Pat
     )
     assert "[OK] Uninstalled ERBoard autocomplete scripts" in res_uninstall.stdout
     assert "UnicodeEncodeError" not in res_uninstall.stderr
+
+
+def test_install_ps1_contract_ascii_and_no_testpypi_mixing() -> None:
+    """Verify install.ps1 is pure ASCII, upgrades venv installs, and omits TestPyPI mixing."""
+    text = INSTALL_PS1.read_text(encoding="utf-8")
+    assert text.isascii(), "install.ps1 must be 100% pure 7-bit ASCII"
+    assert '@("install", "--upgrade")' in text
+
+    lower_text = text.lower()
+    for forbidden in ("unsafe-best-match", "--extra-index-url", "usetestpypi"):
+        assert forbidden not in lower_text, f"Forbidden string in install.ps1: {forbidden}"
+
+
+@pytest.mark.skipif(not pwsh_available, reason="PowerShell (pwsh) is not installed on PATH")
+@pytest.mark.e2e
+@pytest.mark.parametrize("bad_source", ["testpypi", "https://test.pypi.org/simple/"])
+def test_install_ps1_remote_mode_rejects_testpypi(tmp_path: Path, bad_source: str) -> None:
+    """Verify a remote-mode copy of install.ps1 rejects TestPyPI index mixing with exit code 1."""
+    remote_dir = tmp_path / "remote"
+    remote_dir.mkdir()
+    script_copy = remote_dir / "install.ps1"
+    shutil.copy2(INSTALL_PS1, script_copy)
+
+    env = os.environ.copy()
+    env["ERB_INSTALL_SOURCE"] = bad_source
+    env["ERB_TEST_FORCE_WINDOWS"] = "1"
+
+    res = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(script_copy)],
+        cwd=remote_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 1, (
+        f"Expected exit code 1, got {res.returncode}\nStdout: {res.stdout}\nStderr: {res.stderr}"
+    )
+    assert ".whl" in res.stderr
+
+
+@pytest.mark.skipif(not pwsh_available, reason="PowerShell (pwsh) is not installed on PATH")
+@pytest.mark.e2e
+def test_powershell_uninstall_purge_with_explicit_erb_home(tmp_path: Path) -> None:
+    """Verify uninstall.ps1 -Purge with ERB_HOME=fake_home only deletes fake_home/.erboard."""
+    fake_home = tmp_path / "fake_user"
+    fake_home.mkdir()
+    sibling_file = fake_home / "keep_me.txt"
+    sibling_file.write_text("sentinel\n", encoding="utf-8")
+
+    erb_dir = fake_home / ".erboard"
+    erb_dir.mkdir()
+    (erb_dir / ".env").write_text("ERB_GEMINI_API_KEY=test\n", encoding="utf-8")
+
+    env = os.environ.copy()
+    env["USERPROFILE"] = str(fake_home)
+    env["HOME"] = str(fake_home)
+    env["ERB_HOME"] = str(fake_home)
+    env["LOCALAPPDATA"] = str(fake_home / "AppData" / "Local")
+    env["ERB_TEST_FORCE_WINDOWS"] = "1"
+
+    res = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(UNINSTALL_PS1), "-Purge"],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, f"uninstall.ps1 -Purge failed:\n{res.stderr}"
+    assert not erb_dir.exists()
+    assert fake_home.is_dir()
+    assert sibling_file.is_file()
+    assert sibling_file.read_text(encoding="utf-8") == "sentinel\n"
