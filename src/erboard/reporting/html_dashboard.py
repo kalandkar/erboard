@@ -355,7 +355,7 @@ HIRING_SIGNALS_REPORT_FILENAME_REGEX = re.compile(
 )
 
 
-DASHBOARD_UI_VERSION = "2.0"
+DASHBOARD_UI_VERSION = "2.1"
 
 
 def scan_reports_dir(

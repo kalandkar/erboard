@@ -101,15 +101,32 @@
           <span>Copy Markdown (MD)</span>
         </button>
 
-        <!-- Export as PDF Button -->
-        <button id="export-pdf-btn" type="button" class="btn" title="Export current view as PDF">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M6 9V2h12v7"></path>
-            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-            <rect x="6" y="14" width="12" height="8"></rect>
-          </svg>
-          <span>Export PDF</span>
-        </button>
+        <!-- Export PDF Dropdown -->
+        <div class="pdf-export-dropdown-wrap no-print">
+          <button id="export-pdf-menu-btn" type="button" class="btn" aria-haspopup="true" aria-expanded="false"
+            title="Export current view as PDF">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M6 9V2h12v7"></path>
+              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+              <rect x="6" y="14" width="12" height="8"></rect>
+            </svg>
+            <span>Export PDF ▾</span>
+          </button>
+          <div id="export-pdf-dropdown" class="pdf-dropdown-menu hidden">
+            <button type="button" id="export-pdf-standard-btn" class="pdf-menu-item">
+              <div class="pdf-item-title">📄 Standard Hiring Dossier PDF (Recommended)</div>
+              <div class="pdf-item-sub">
+                Exports the active Hiring Signals view excluding Chunk Execution &amp; Token Telemetry.
+              </div>
+            </button>
+            <button type="button" id="export-pdf-with-telemetry-btn" class="pdf-menu-item">
+              <div class="pdf-item-title">📊 Full Dossier + Execution Telemetry PDF</div>
+              <div class="pdf-item-sub">
+                Exports the active Hiring Signals view including the Chunk Execution &amp; Token Telemetry table.
+              </div>
+            </button>
+          </div>
+        </div>
 
         <!-- Dark/Light Theme Toggle -->
         <button id="theme-toggle" type="button" class="btn btn-icon" title="Toggle Light/Dark Theme">
@@ -474,6 +491,42 @@
       <h3 class="empty-title">No matching signals found</h3>
       <p class="empty-desc">Try clearing your search query or adjusting your status and dimension filters.</p>
     </div>
+
+    <!-- Chunk Execution & Token Telemetry (Default-Collapsed) -->
+    <section id="chunk-telemetry-section"
+      class="chunk-telemetry-section execution-telemetry-section is-collapsed hidden">
+      <div class="chunk-telemetry-header">
+        <div class="chunk-telemetry-title-group">
+          <div class="chunk-telemetry-heading-row">
+            <h2 class="section-heading">Chunk Execution &amp; Token Telemetry</h2>
+            <button type="button" class="section-info-btn" data-doc-key="hiring_chunk_telemetry"
+              aria-label="About Chunk Execution &amp; Token Telemetry" title="What is this section?">i</button>
+          </div>
+          <p id="chunk-telemetry-subtitle" class="chunk-telemetry-subtitle">
+            Per-chunk latency, checkpoint resume status, signal deduplication, and input/output token allocation
+          </p>
+        </div>
+        <button type="button" id="toggle-chunk-telemetry-btn" class="collapse-toggle-btn no-print"
+          aria-expanded="false">
+          <span class="collapse-toggle-icon" aria-hidden="true">▾</span>
+          <span class="collapse-toggle-label">Expand</span>
+        </button>
+      </div>
+
+      <div id="chunk-telemetry-table-wrapper" class="chunk-telemetry-table-wrapper hidden is-collapsed" hidden>
+        <table class="chunk-telemetry-table">
+          <thead id="chunk-telemetry-table-head">
+            <!-- Rendered dynamically -->
+          </thead>
+          <tbody id="chunk-telemetry-table-body">
+            <!-- Rendered dynamically -->
+          </tbody>
+          <tfoot id="chunk-telemetry-table-foot">
+            <!-- Rendered dynamically with totals -->
+          </tfoot>
+        </table>
+      </div>
+    </section>
 
     <!-- Dashboard Footer -->
     <footer id="portfolio-footer" class="dashboard-footer">

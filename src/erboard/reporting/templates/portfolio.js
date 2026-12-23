@@ -30,11 +30,18 @@
   const viewModeSelector = document.getElementById("portfolio-view-mode");
   const reportSelector = document.getElementById("portfolio-report-selector");
   const copyMarkdownBtn = document.getElementById("copy-markdown-btn");
-  const exportPdfBtn = document.getElementById("export-pdf-btn");
+  const exportPdfMenuBtn = document.getElementById("export-pdf-menu-btn");
   const pdfExportDropdownWrap = document.querySelector(".pdf-export-dropdown-wrap");
-  const pdfExportMenu = document.getElementById("pdf-export-menu");
-  const exportCompactPdfBtn = document.getElementById("export-compact-pdf-btn");
-  const exportFullPdfBtn = document.getElementById("export-full-pdf-btn");
+  const exportPdfDropdown = document.getElementById("export-pdf-dropdown");
+  const exportPdfStandardBtn = document.getElementById("export-pdf-standard-btn");
+  const exportPdfWithTelemetryBtn = document.getElementById("export-pdf-with-telemetry-btn");
+  const chunkTelemetrySection = document.getElementById("chunk-telemetry-section");
+  const chunkTelemetrySubtitle = document.getElementById("chunk-telemetry-subtitle");
+  const toggleChunkTelemetryBtn = document.getElementById("toggle-chunk-telemetry-btn");
+  const chunkTelemetryTableWrapper = document.getElementById("chunk-telemetry-table-wrapper");
+  const chunkTelemetryTableHead = document.getElementById("chunk-telemetry-table-head");
+  const chunkTelemetryTableBody = document.getElementById("chunk-telemetry-table-body");
+  const chunkTelemetryTableFoot = document.getElementById("chunk-telemetry-table-foot");
   const themeToggleBtn = document.getElementById("theme-toggle");
 
   const consolidatedBanner = document.getElementById("consolidated-banner");
@@ -213,7 +220,7 @@
 
     if (!manifestData && fallbackReportData) {
       manifestData = {
-        ui_version: "2.0",
+        ui_version: "2.1",
         project_name: fallbackReportData.repository || "project",
         latest: fallbackReportData.report_filename,
         reports: [
@@ -758,6 +765,60 @@
       has_lockfile: hasLockfileAny || latestOverview.has_lockfile || false,
     };
 
+    const runTelemetry = [];
+    reportList.forEach((rep) => {
+      const ph = rep.hiring_signals || {};
+      const chunks = Array.isArray(ph.chunk_executions) ? ph.chunk_executions : [];
+      const usage = rep.total_usage || {};
+      const stats = rep.statistics || {};
+      const chunkDurSum = chunks.reduce((acc, c) => acc + (Number(c.duration_seconds) || 0), 0);
+      const rawDur = Number(rep.duration_seconds || rep.chunk_duration_seconds || 0);
+      const dur = (rawDur > 0 && rawDur >= chunkDurSum) ? rawDur : chunkDurSum;
+      const chunkInSum = chunks.reduce((acc, c) => acc + (Number(c.input_tokens) || 0), 0);
+      const chunkOutSum = chunks.reduce((acc, c) => acc + (Number(c.output_tokens) || 0), 0);
+      const chunkTotSum = chunks.reduce((acc, c) => acc + (Number(c.total_tokens) || 0), 0);
+      const inTok = Number(usage.input_tokens ?? stats.prompt_tokens ?? chunkInSum) || 0;
+      const outTok = Number(usage.output_tokens ?? stats.completion_tokens ?? chunkOutSum) || 0;
+      const totTok = Number(usage.total_tokens ?? stats.total_tokens ?? chunkTotSum) || (inTok + outTok);
+      const hasTelemetry = chunks.length > 0 || inTok > 0 || outTok > 0 || totTok > 0 || dur > 0;
+      if (!hasTelemetry) return;
+
+      const repMeta = resolveHiringProvidersAndModels(rep);
+      const repLabel = rep.generated_at
+        ? formatTimestamp(rep.generated_at)
+        : (rep.report_filename || "Evaluation Run");
+      const chunksCount = chunks.length > 0
+        ? chunks.length
+        : (Number(ph.chunks_analyzed || 0) || 0);
+      const signalsCount = Array.isArray(ph.signals) ? ph.signals.length : 0;
+
+      runTelemetry.push({
+        label: repLabel,
+        report_filename: rep.report_filename || "",
+        generated_at: rep.generated_at || "",
+        chunks_count: chunksCount,
+        signals_count: signalsCount,
+        duration_seconds: dur,
+        input_tokens: inTok,
+        output_tokens: outTok,
+        total_tokens: totTok,
+        providers: repMeta.providers,
+        models: repMeta.models,
+      });
+    });
+
+    const aggInTok = runTelemetry.reduce((acc, r) => acc + r.input_tokens, 0);
+    const aggOutTok = runTelemetry.reduce((acc, r) => acc + r.output_tokens, 0);
+    const aggTotTok = runTelemetry.reduce((acc, r) => acc + r.total_tokens, 0);
+    const aggDuration = runTelemetry.reduce((acc, r) => acc + r.duration_seconds, 0);
+    const consolidatedUsage = (aggTotTok > 0 || aggInTok > 0 || aggOutTok > 0)
+      ? {
+          input_tokens: aggInTok,
+          output_tokens: aggOutTok,
+          total_tokens: aggTotTok || (aggInTok + aggOutTok),
+        }
+      : null;
+
     return {
       repository: base.repository,
       project_types: base.project_types || base.detected_project_types || [],
@@ -768,8 +829,10 @@
       model: allModels[0] || base.model,
       providers: allProviders,
       models: allModels,
-      duration_seconds: base.duration_seconds,
+      duration_seconds: aggDuration > 0 ? aggDuration : base.duration_seconds,
+      total_usage: consolidatedUsage,
       statistics: base.statistics,
+      run_telemetry: runTelemetry,
       hiring_signals: hiringSignalsPayload,
       repository_overview: consolidatedOverview,
     };
@@ -1219,14 +1282,26 @@
         ? Number(linesCount).toLocaleString()
         : "—";
 
-    const tokensVal =
+    const actualTokensVal =
+      (report.total_usage && Number(report.total_usage.total_tokens) > 0
+        ? Number(report.total_usage.total_tokens)
+        : 0) ||
+      (!isConsolidated && Number(stats.total_tokens) > 0 ? Number(stats.total_tokens) : 0);
+    const ctxTokensVal =
       ph.context_tokens ||
       report.context_tokens ||
-      stats.total_tokens ||
       (report.data && report.data.context_tokens);
+    const tokensVal = actualTokensVal || ctxTokensVal;
+    const fpTokensLabelEl = fpTokens ? fpTokens.previousElementSibling : null;
+    if (fpTokensLabelEl && fpTokensLabelEl.classList.contains("fingerprint-label")) {
+      fpTokensLabelEl.textContent = actualTokensVal ? "Total Tokens" : "Context Tokens";
+    }
     fpTokens.textContent = tokensVal
       ? `${Number(tokensVal).toLocaleString()} tokens`
       : "—";
+    fpTokens.title = actualTokensVal && ctxTokensVal
+      ? `Actual LLM tokens: ${actualTokensVal.toLocaleString()} (Context size: ${Number(ctxTokensVal).toLocaleString()})`
+      : "";
 
     if (overview.has_lockfile !== undefined) {
       fpLockfile.textContent = overview.has_lockfile ? "Present (Verified)" : "Missing";
@@ -1294,6 +1369,9 @@
     // 7. Render Signal Cards
     renderSignalsList(signals, isConsolidated);
 
+    // 7.5 Chunk Execution & Token Telemetry Table
+    renderChunkTelemetryTable(report, isConsolidated);
+
     // 8. UI Dashboard Footer
     if (portfolioFooter) {
       const filename = isConsolidated
@@ -1314,6 +1392,281 @@
         footerMeta.textContent = `File: ${filename} | Generated: ${genAt} | ${provLabel}: ${provList.join(", ")} | ${modLabel}: ${modList.join(", ")}`;
       }
     }
+  }
+
+  function setChunkTelemetryExpanded(expanded) {
+    if (!chunkTelemetrySection || !chunkTelemetryTableWrapper || !toggleChunkTelemetryBtn) return;
+    chunkTelemetrySection.classList.toggle("is-collapsed", !expanded);
+    chunkTelemetryTableWrapper.classList.toggle("hidden", !expanded);
+    chunkTelemetryTableWrapper.classList.toggle("is-collapsed", !expanded);
+    if (expanded) {
+      chunkTelemetryTableWrapper.hidden = false;
+      chunkTelemetryTableWrapper.removeAttribute("hidden");
+    } else {
+      chunkTelemetryTableWrapper.hidden = true;
+      chunkTelemetryTableWrapper.setAttribute("hidden", "");
+    }
+    toggleChunkTelemetryBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+    const icon = toggleChunkTelemetryBtn.querySelector(".collapse-toggle-icon");
+    const label = toggleChunkTelemetryBtn.querySelector(".collapse-toggle-label");
+    if (icon) icon.textContent = expanded ? "▴" : "▾";
+    if (label) label.textContent = expanded ? "Collapse" : "Expand";
+  }
+
+  function renderChunkTelemetryTable(report, isConsolidated) {
+    if (
+      !chunkTelemetrySection ||
+      !chunkTelemetryTableHead ||
+      !chunkTelemetryTableBody ||
+      !chunkTelemetryTableFoot
+    ) {
+      return;
+    }
+
+    const reportMeta = resolveHiringProvidersAndModels(report);
+    const hasMultiProviders = reportMeta.providers.length > 1;
+    const singleReportProvider = reportMeta.providers.length === 1 ? reportMeta.providers[0] : "";
+    const singleReportModel = reportMeta.models.length === 1 ? reportMeta.models[0] : "";
+
+    if (isConsolidated) {
+      const runs = Array.isArray(report?.run_telemetry) ? report.run_telemetry : [];
+      if (runs.length === 0) {
+        chunkTelemetrySection.classList.add("hidden");
+        return;
+      }
+      chunkTelemetrySection.classList.remove("hidden");
+
+      if (chunkTelemetrySubtitle) {
+        chunkTelemetrySubtitle.textContent =
+          "Per-run wall-clock latency, chunk/signal totals, and aggregate input/output token allocation across historical evaluations";
+      }
+
+      chunkTelemetryTableHead.innerHTML = `
+        <tr>
+          <th>Run</th>
+          <th>Model / Provider</th>
+          <th class="telemetry-col-center">Signals</th>
+          <th class="telemetry-col-duration">Duration</th>
+          <th class="telemetry-col-num">Input Tokens</th>
+          <th class="telemetry-col-num">Output Tokens</th>
+          <th class="telemetry-col-num">Total Tokens</th>
+        </tr>
+      `;
+
+      const maxDur = Math.max(...runs.map((r) => Number(r.duration_seconds) || 0), 0.1);
+      chunkTelemetryTableBody.innerHTML = "";
+
+      let sumChunks = 0;
+      let sumSignals = 0;
+      let sumDur = 0;
+      let sumIn = 0;
+      let sumOut = 0;
+      let sumTot = 0;
+
+      runs.forEach((run) => {
+        const dur = Number(run.duration_seconds) || 0;
+        const inTok = Number(run.input_tokens) || 0;
+        const outTok = Number(run.output_tokens) || 0;
+        const totTok = Number(run.total_tokens) || 0;
+        const chunksCnt = Number(run.chunks_count) || 0;
+        const sigsCnt = Number(run.signals_count) || 0;
+
+        sumChunks += chunksCnt;
+        sumSignals += sigsCnt;
+        sumDur += dur;
+        sumIn += inTok;
+        sumOut += outTok;
+        sumTot += totTok;
+
+        const rProvs = Array.isArray(run.providers) ? run.providers.map(cleanMetaStr).filter(Boolean) : [];
+        const rMods = Array.isArray(run.models) ? run.models.map(cleanMetaStr).filter(Boolean) : [];
+        const modelDisplay = rProvs.length > 0 && rMods.length > 0
+          ? `${rProvs.join(", ")} / ${rMods.join(", ")}`
+          : (rMods.join(", ") || rProvs.join(", ") || "—");
+
+        const barPct = Math.max(3, Math.min(100, Math.round((dur / maxDur) * 100)));
+        const isOutlier = dur >= 20.0;
+        const barClass = isOutlier ? "duration-bar-outlier" : "duration-bar-normal";
+        const chunksDetail = chunksCnt > 0
+          ? `<div class="telemetry-signals-detail">${chunksCnt} ${chunksCnt === 1 ? "chunk" : "chunks"}</div>`
+          : "";
+
+        const tr = document.createElement("tr");
+        tr.className = "telemetry-row";
+        tr.innerHTML = `
+          <td>
+            <div class="telemetry-primary-label">${escapeHtml(run.label || "Evaluation Run")}</div>
+            ${run.report_filename ? `<div class="telemetry-secondary-label">${escapeHtml(run.report_filename)}</div>` : ""}
+          </td>
+          <td>
+            <div class="telemetry-model-name" title="${escapeHtml(modelDisplay)}">${escapeHtml(modelDisplay)}</div>
+          </td>
+          <td class="telemetry-col-center">
+            <span class="telemetry-signals-count">${sigsCnt}</span>
+            ${chunksDetail}
+          </td>
+          <td>
+            <div class="duration-cell">
+              <span class="duration-value">${dur.toFixed(2)}s</span>
+              <div class="duration-bar-track">
+                <div class="duration-bar-fill ${barClass}" style="width: ${barPct}%"></div>
+              </div>
+              ${isOutlier ? '<span class="duration-outlier-pill" title="High latency run (&gt;= 20.0s)">outlier</span>' : ""}
+            </div>
+          </td>
+          <td class="telemetry-num">${inTok.toLocaleString()}</td>
+          <td class="telemetry-num">${outTok.toLocaleString()}</td>
+          <td class="telemetry-num telemetry-num-total">${totTok.toLocaleString()}</td>
+        `;
+        chunkTelemetryTableBody.appendChild(tr);
+      });
+
+      const chunkSummaryText = sumChunks > 0
+        ? ` (${sumChunks} ${sumChunks === 1 ? "chunk" : "chunks"}, ${sumSignals} signals)`
+        : ` (${sumSignals} signals)`;
+
+      chunkTelemetryTableFoot.innerHTML = `
+        <tr class="telemetry-total-row">
+          <td colspan="3">Aggregate Across ${runs.length} ${runs.length === 1 ? "Run" : "Runs"}${escapeHtml(chunkSummaryText)}</td>
+          <td class="telemetry-duration-total">${sumDur.toFixed(2)}s total</td>
+          <td class="telemetry-num">${sumIn.toLocaleString()}</td>
+          <td class="telemetry-num">${sumOut.toLocaleString()}</td>
+          <td class="telemetry-num telemetry-num-total">${sumTot.toLocaleString()}</td>
+        </tr>
+      `;
+      return;
+    }
+
+    // Individual report mode
+    const chunks = Array.isArray(report?.hiring_signals?.chunk_executions)
+      ? report.hiring_signals.chunk_executions
+      : [];
+    if (chunks.length === 0) {
+      chunkTelemetrySection.classList.add("hidden");
+      return;
+    }
+    chunkTelemetrySection.classList.remove("hidden");
+
+    if (chunkTelemetrySubtitle) {
+      chunkTelemetrySubtitle.textContent =
+        "Per-chunk latency, checkpoint resume status, signal deduplication, and input/output token allocation";
+    }
+
+    chunkTelemetryTableHead.innerHTML = `
+      <tr>
+        <th>Chunk</th>
+        <th>Model / Status</th>
+        <th class="telemetry-col-center">Signals</th>
+        <th class="telemetry-col-duration">Duration</th>
+        <th class="telemetry-col-num">Input Tokens</th>
+        <th class="telemetry-col-num">Output Tokens</th>
+        <th class="telemetry-col-num">Total Tokens</th>
+      </tr>
+    `;
+
+    const maxDur = Math.max(...chunks.map((c) => Number(c.duration_seconds) || 0), 0.1);
+    chunkTelemetryTableBody.innerHTML = "";
+
+    let totalFiles = 0;
+    let totalDurSum = 0;
+    let totalInSum = 0;
+    let totalOutSum = 0;
+    let totalTokSum = 0;
+
+    chunks.forEach((ce, idx) => {
+      const cIdx = ce.chunk_index || idx + 1;
+      const cTotal = ce.total_chunks || chunks.length;
+      const filesCnt = Number(ce.files_count) || 0;
+      const estTok = Number(ce.estimated_tokens) || 0;
+      const dur = Number(ce.duration_seconds) || 0;
+      const inTok = Number(ce.input_tokens) || 0;
+      const outTok = Number(ce.output_tokens) || 0;
+      const totTok = Number(ce.total_tokens) || 0;
+      const rawCnt = Number(ce.raw_signals_count) || 0;
+      const addedCnt = Number(ce.added_signals_count) || 0;
+      const dedupCnt = Number(ce.deduplicated_signals_count) || 0;
+      const isResumed = Boolean(ce.resumed);
+
+      totalFiles += filesCnt;
+      totalDurSum += dur;
+      totalInSum += inTok;
+      totalOutSum += outTok;
+      totalTokSum += totTok;
+
+      const ceProv = cleanMetaStr(ce.provider) || singleReportProvider;
+      const ceMod = cleanMetaStr(ce.model) || singleReportModel;
+      const modelDisplay = (hasMultiProviders && ceProv && ceMod)
+        ? `${ceProv} / ${ceMod}`
+        : (ceMod || ceProv || "—");
+      const modelTooltip = (ceProv || ceMod)
+        ? `Provider: ${ceProv || "unknown"} · Model: ${ceMod || "default"}`
+        : "";
+
+      const statusBadge = isResumed
+        ? '<span class="chunk-status-pill chunk-status-resumed">Resumed</span>'
+        : '<span class="chunk-status-pill chunk-status-live">Live</span>';
+
+      const dedupHtml = dedupCnt > 0
+        ? `<div class="telemetry-signals-detail">${rawCnt} raw · ${dedupCnt} dedup</div>`
+        : (rawCnt > addedCnt
+          ? `<div class="telemetry-signals-detail">${rawCnt} raw</div>`
+          : "");
+
+      const barPct = Math.max(3, Math.min(100, Math.round((dur / maxDur) * 100)));
+      const isOutlier = dur >= 20.0;
+      const barClass = isOutlier ? "duration-bar-outlier" : "duration-bar-normal";
+      const fileLabel = `${filesCnt} ${filesCnt === 1 ? "file" : "files"}`;
+      const estTitle = estTok > 0 ? `Estimated input context: ${estTok.toLocaleString()} tokens` : "";
+
+      const tr = document.createElement("tr");
+      tr.className = "telemetry-row";
+      tr.innerHTML = `
+        <td>
+          <div class="telemetry-primary-label" title="${escapeHtml(estTitle)}">Chunk ${cIdx} / ${cTotal}</div>
+          <div class="telemetry-secondary-label">${escapeHtml(fileLabel)}</div>
+        </td>
+        <td>
+          <div class="telemetry-model-status-cell">
+            <div class="telemetry-model-name" title="${escapeHtml(modelTooltip)}">${escapeHtml(modelDisplay)}</div>
+            ${statusBadge}
+          </div>
+        </td>
+        <td class="telemetry-col-center">
+          <span class="telemetry-signals-count">${addedCnt}</span>
+          ${dedupHtml}
+        </td>
+        <td>
+          <div class="duration-cell">
+            <span class="duration-value">${dur.toFixed(2)}s</span>
+            <div class="duration-bar-track">
+              <div class="duration-bar-fill ${barClass}" style="width: ${barPct}%"></div>
+            </div>
+            ${isOutlier ? '<span class="duration-outlier-pill" title="High latency outlier (&gt;= 20.0s)">outlier</span>' : ""}
+          </div>
+        </td>
+        <td class="telemetry-num">${inTok.toLocaleString()}</td>
+        <td class="telemetry-num">${outTok.toLocaleString()}</td>
+        <td class="telemetry-num telemetry-num-total">${totTok.toLocaleString()}</td>
+      `;
+      chunkTelemetryTableBody.appendChild(tr);
+    });
+
+    const reportDur = Number(report?.duration_seconds || 0);
+    const finalDur = (reportDur > 0 && reportDur >= totalDurSum) ? reportDur : totalDurSum;
+    const totalUsage = report?.total_usage;
+    const finalIn = (totalUsage && Number(totalUsage.input_tokens) > 0) ? Number(totalUsage.input_tokens) : totalInSum;
+    const finalOut = (totalUsage && Number(totalUsage.output_tokens) > 0) ? Number(totalUsage.output_tokens) : totalOutSum;
+    const finalTot = (totalUsage && Number(totalUsage.total_tokens) > 0) ? Number(totalUsage.total_tokens) : totalTokSum;
+
+    chunkTelemetryTableFoot.innerHTML = `
+      <tr class="telemetry-total-row">
+        <td colspan="3">Aggregate Telemetry (${chunks.length} ${chunks.length === 1 ? "chunk" : "chunks"}, ${totalFiles} ${totalFiles === 1 ? "file" : "files"})</td>
+        <td class="telemetry-duration-total">${finalDur.toFixed(2)}s wall-clock</td>
+        <td class="telemetry-num">${finalIn.toLocaleString()}</td>
+        <td class="telemetry-num">${finalOut.toLocaleString()}</td>
+        <td class="telemetry-num telemetry-num-total">${finalTot.toLocaleString()}</td>
+      </tr>
+    `;
   }
 
   function countStatus(signals, statusName) {
@@ -2412,6 +2765,10 @@
           contributorDropdownMenu.classList.add("hidden");
           if (contributorDropdownBtn) contributorDropdownBtn.setAttribute("aria-expanded", "false");
         }
+        if (exportPdfDropdown && !exportPdfDropdown.classList.contains("hidden")) {
+          exportPdfDropdown.classList.add("hidden");
+          if (exportPdfMenuBtn) exportPdfMenuBtn.setAttribute("aria-expanded", "false");
+        }
       }
     });
 
@@ -2498,114 +2855,134 @@
       });
     }
 
-    function positionPdfExportMenu() {
-      if (!exportPdfBtn || !pdfExportMenu || pdfExportMenu.classList.contains("hidden")) {
+    function positionExportPdfDropdown() {
+      if (!exportPdfMenuBtn || !exportPdfDropdown || exportPdfDropdown.classList.contains("hidden")) {
         return;
       }
 
-      pdfExportMenu.style.position = "";
-      pdfExportMenu.style.top = "";
-      pdfExportMenu.style.left = "";
-      pdfExportMenu.style.right = "";
-      pdfExportMenu.style.width = "";
-      pdfExportMenu.style.maxWidth = "";
-      pdfExportMenu.style.maxHeight = "";
-      pdfExportMenu.style.overflowY = "";
+      exportPdfDropdown.style.position = "";
+      exportPdfDropdown.style.top = "";
+      exportPdfDropdown.style.left = "";
+      exportPdfDropdown.style.right = "";
+      exportPdfDropdown.style.width = "";
+      exportPdfDropdown.style.maxWidth = "";
+      exportPdfDropdown.style.maxHeight = "";
+      exportPdfDropdown.style.overflowY = "";
 
-      const btnRect = exportPdfBtn.getBoundingClientRect();
+      const btnRect = exportPdfMenuBtn.getBoundingClientRect();
       const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
       const vh = window.innerHeight || document.documentElement.clientHeight || 768;
       const topPx = Math.round(btnRect.bottom + 8);
       const maxHeightPx = Math.max(160, vh - Math.round(btnRect.bottom + 20));
 
-      pdfExportMenu.style.position = "fixed";
-      pdfExportMenu.style.top = `${topPx}px`;
-      pdfExportMenu.style.maxHeight = `${maxHeightPx}px`;
-      pdfExportMenu.style.overflowY = "auto";
-      pdfExportMenu.style.maxWidth = "calc(100vw - 24px)";
+      exportPdfDropdown.style.position = "fixed";
+      exportPdfDropdown.style.top = `${topPx}px`;
+      exportPdfDropdown.style.maxHeight = `${maxHeightPx}px`;
+      exportPdfDropdown.style.overflowY = "auto";
+      exportPdfDropdown.style.maxWidth = "calc(100vw - 24px)";
 
       if (vw <= 640) {
-        pdfExportMenu.style.left = "12px";
-        pdfExportMenu.style.right = "12px";
-        pdfExportMenu.style.width = "auto";
+        exportPdfDropdown.style.left = "12px";
+        exportPdfDropdown.style.right = "12px";
+        exportPdfDropdown.style.width = "auto";
       } else {
         const menuWidth = Math.min(340, vw - 24);
         const idealLeft = btnRect.right - menuWidth;
         const clampedLeft = Math.max(12, Math.min(idealLeft, vw - menuWidth - 12));
-        pdfExportMenu.style.left = `${Math.round(clampedLeft)}px`;
-        pdfExportMenu.style.right = "auto";
-        pdfExportMenu.style.width = `${Math.round(menuWidth)}px`;
+        exportPdfDropdown.style.left = `${Math.round(clampedLeft)}px`;
+        exportPdfDropdown.style.right = "auto";
+        exportPdfDropdown.style.width = `${Math.round(menuWidth)}px`;
       }
     }
 
-    // 14. PDF Export Button & Handlers
-    if (exportPdfBtn) {
-      exportPdfBtn.addEventListener("click", (e) => {
+    // 13.5 Chunk Telemetry Collapse Toggle
+    if (toggleChunkTelemetryBtn) {
+      toggleChunkTelemetryBtn.addEventListener("click", () => {
+        const isCurrentlyExpanded = toggleChunkTelemetryBtn.getAttribute("aria-expanded") === "true";
+        setChunkTelemetryExpanded(!isCurrentlyExpanded);
+      });
+    }
+
+    // 14. 2-Option PDF Export Dropdown & Handlers
+    if (exportPdfMenuBtn && exportPdfDropdown) {
+      exportPdfMenuBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (pdfExportMenu) {
-          pdfExportMenu.classList.toggle("hidden");
-          const isOpen = !pdfExportMenu.classList.contains("hidden");
-          exportPdfBtn.setAttribute("aria-expanded", isOpen);
-          if (isOpen) {
-            positionPdfExportMenu();
-          }
-        } else {
-          exportPortfolioPdf();
+        const isHidden = exportPdfDropdown.classList.toggle("hidden");
+        exportPdfMenuBtn.setAttribute("aria-expanded", isHidden ? "false" : "true");
+        if (!isHidden) {
+          positionExportPdfDropdown();
         }
       });
-      if (pdfExportMenu) {
-        window.addEventListener("resize", positionPdfExportMenu, { passive: true });
-        window.addEventListener("scroll", positionPdfExportMenu, { passive: true });
-      }
+      window.addEventListener("resize", positionExportPdfDropdown, { passive: true });
+      window.addEventListener("scroll", positionExportPdfDropdown, { passive: true });
     }
 
-    if (exportCompactPdfBtn) {
-      exportCompactPdfBtn.addEventListener("click", () => {
-        exportPortfolioPdf({ mode: "compact" });
+    if (exportPdfStandardBtn) {
+      exportPdfStandardBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (exportPdfDropdown) {
+          exportPdfDropdown.classList.add("hidden");
+          if (exportPdfMenuBtn) exportPdfMenuBtn.setAttribute("aria-expanded", "false");
+        }
+        exportPortfolioPdf({ includeTelemetry: false });
       });
     }
 
-    if (exportFullPdfBtn) {
-      exportFullPdfBtn.addEventListener("click", () => {
-        exportPortfolioPdf({ mode: "full" });
+    if (exportPdfWithTelemetryBtn) {
+      exportPdfWithTelemetryBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (exportPdfDropdown) {
+          exportPdfDropdown.classList.add("hidden");
+          if (exportPdfMenuBtn) exportPdfMenuBtn.setAttribute("aria-expanded", "false");
+        }
+        exportPortfolioPdf({ includeTelemetry: true });
       });
     }
 
     document.addEventListener("click", (e) => {
       if (
-        pdfExportMenu &&
-        !pdfExportMenu.contains(e.target) &&
-        !exportPdfBtn.contains(e.target)
+        exportPdfDropdown &&
+        exportPdfMenuBtn &&
+        !exportPdfDropdown.contains(e.target) &&
+        !exportPdfMenuBtn.contains(e.target)
       ) {
-        pdfExportMenu.classList.add("hidden");
-        exportPdfBtn.setAttribute("aria-expanded", "false");
+        exportPdfDropdown.classList.add("hidden");
+        exportPdfMenuBtn.setAttribute("aria-expanded", "false");
       }
     });
 
-    async function exportPortfolioPdf({ mode = null } = {}) {
+    async function exportPortfolioPdf({ includeTelemetry = false } = {}) {
       closeDocModal();
-      if (pdfExportMenu) pdfExportMenu.classList.add("hidden");
-      if (exportPdfBtn) exportPdfBtn.setAttribute("aria-expanded", "false");
+      if (exportPdfDropdown) exportPdfDropdown.classList.add("hidden");
+      if (exportPdfMenuBtn) exportPdfMenuBtn.setAttribute("aria-expanded", "false");
 
       const projectName = (manifestData && manifestData.project_name) || "portfolio-hiring-signals";
-      const currentRunName = (activeReportData && activeReportData.filename)
-        ? activeReportData.filename.replace(/\.json$/i, "")
+      const rawRunName = (activeReportData && (activeReportData.report_filename || activeReportData.filename)) || "";
+      const currentRunName = rawRunName
+        ? rawRunName.replace(/\.json$/i, "")
         : `${projectName}_hiring_signals`;
       const exportTitle = currentMode === "consolidated"
         ? `${projectName}_consolidated_hiring_signals`
         : currentRunName;
 
-      const originalBtnHtml = exportPdfBtn ? exportPdfBtn.innerHTML : "";
-      if (exportPdfBtn) {
-        exportPdfBtn.innerHTML = `
+      const originalBtnHtml = exportPdfMenuBtn ? exportPdfMenuBtn.innerHTML : "";
+      if (exportPdfMenuBtn) {
+        exportPdfMenuBtn.innerHTML = `
           <svg class="w-4 h-4 animate-spin shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
           </svg>
           <span>Generating PDF...</span>
         `;
-        exportPdfBtn.disabled = true;
+        exportPdfMenuBtn.disabled = true;
       }
+
+      const hasTelemetryData = Boolean(
+        chunkTelemetrySection &&
+        !chunkTelemetrySection.classList.contains("hidden") &&
+        !chunkTelemetrySection.hasAttribute("hidden")
+      );
+      const shouldIncludeTelemetry = Boolean(includeTelemetry) && hasTelemetryData;
 
       let downloadSuccess = false;
 
@@ -2620,9 +2997,14 @@
           cloneBody.setAttribute("data-theme", "light");
           cloneBody.classList.remove("dark");
           cloneBody.classList.add("light-print-mode");
+          if (shouldIncludeTelemetry) {
+            cloneBody.classList.add("print-include-telemetry");
+          } else {
+            cloneBody.classList.remove("print-include-telemetry");
+          }
         }
 
-        // Sync live details open/closed state to clone
+        // Sync live details open/closed state to clone (WYSIWYG)
         const liveDetails = document.querySelectorAll("details");
         const cloneDetails = clone.querySelectorAll("details");
         liveDetails.forEach((ld, idx) => {
@@ -2635,20 +3017,23 @@
           }
         });
 
-        // If explicit mode requested, override on clone only
-        if (mode === "compact") {
-          clone.classList.add("print-compact-mode");
-          const cloneSignals = clone.querySelector("#signals-container");
-          if (cloneSignals) cloneSignals.classList.add("compact-card-view");
-          cloneDetails.forEach((d) => d.removeAttribute("open"));
-        } else if (mode === "full") {
-          clone.classList.remove("print-compact-mode");
-          const cloneSignals = clone.querySelector("#signals-container");
-          if (cloneSignals) cloneSignals.classList.remove("compact-card-view");
-          cloneDetails.forEach((d) => d.setAttribute("open", ""));
+        // Handle Chunk Execution & Token Telemetry section in PDF clone
+        const cloneTelemetrySec = clone.querySelector("#chunk-telemetry-section");
+        const cloneTelemetryWrap = clone.querySelector("#chunk-telemetry-table-wrapper");
+        if (shouldIncludeTelemetry && cloneTelemetrySec) {
+          cloneTelemetrySec.classList.remove("hidden", "is-collapsed");
+          cloneTelemetrySec.removeAttribute("hidden");
+          if (cloneTelemetryWrap) {
+            cloneTelemetryWrap.classList.remove("hidden", "is-collapsed");
+            cloneTelemetryWrap.hidden = false;
+            cloneTelemetryWrap.removeAttribute("hidden");
+            cloneTelemetryWrap.style.display = "";
+          }
+        } else if (cloneTelemetrySec) {
+          cloneTelemetrySec.remove();
         }
 
-        clone.querySelectorAll("script").forEach(s => s.remove());
+        clone.querySelectorAll("script").forEach((s) => s.remove());
         clone.querySelectorAll(`
           header, .header-bar, .top-header, .portfolio-header,
           #portfolio-controls-bar, .header-controls,
@@ -2658,8 +3043,9 @@
           #stakeholder-lenses-section, .stakeholder-lenses-section,
           .stakeholder-lenses-wrapper, .perspectives-grid,
           .lenses-section, .perspective-card, .lens-card,
+          #toggle-chunk-telemetry-btn,
           footer, .dashboard-footer, .portfolio-footer, #portfolio-footer
-        `).forEach(el => el.remove());
+        `).forEach((el) => el.remove());
 
         const htmlSnapshot = "<!DOCTYPE html>\n" + clone.outerHTML;
 
@@ -2690,15 +3076,15 @@
       }
 
       const cleanup = () => {
-        if (exportPdfBtn) {
-          exportPdfBtn.innerHTML = originalBtnHtml;
-          exportPdfBtn.disabled = false;
+        if (exportPdfMenuBtn) {
+          exportPdfMenuBtn.innerHTML = originalBtnHtml;
+          exportPdfMenuBtn.disabled = false;
         }
       };
 
       if (downloadSuccess) {
-        if (exportPdfBtn) {
-          exportPdfBtn.innerHTML = `
+        if (exportPdfMenuBtn) {
+          exportPdfMenuBtn.innerHTML = `
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="text-emerald-500">
               <polyline points="20 6 9 17 4 12"></polyline>
             </svg>
@@ -2710,12 +3096,19 @@
         }
         showToast(`Exported ${exportTitle}.pdf successfully`);
       } else {
-        if (exportPdfBtn) {
-          exportPdfBtn.innerHTML = originalBtnHtml;
-          exportPdfBtn.disabled = false;
+        if (exportPdfMenuBtn) {
+          exportPdfMenuBtn.innerHTML = originalBtnHtml;
+          exportPdfMenuBtn.disabled = false;
         }
         const wasDark = document.documentElement.classList.contains("dark");
         const prevTheme = document.documentElement.getAttribute("data-theme");
+        const prevIncludeTelemetry = document.body
+          ? document.body.classList.contains("print-include-telemetry")
+          : false;
+        const prevTelemetryExpanded = toggleChunkTelemetryBtn
+          ? toggleChunkTelemetryBtn.getAttribute("aria-expanded") === "true"
+          : false;
+
         document.documentElement.classList.remove("dark");
         document.documentElement.setAttribute("data-theme", "light");
         document.documentElement.classList.add("light-print-mode");
@@ -2723,6 +3116,10 @@
           document.body.classList.remove("dark");
           document.body.setAttribute("data-theme", "light");
           document.body.classList.add("light-print-mode");
+          document.body.classList.toggle("print-include-telemetry", shouldIncludeTelemetry);
+        }
+        if (shouldIncludeTelemetry) {
+          setChunkTelemetryExpanded(true);
         }
         const previousTitle = document.title;
         document.title = exportTitle;
@@ -2746,6 +3143,10 @@
             if (prevTheme) document.body.setAttribute("data-theme", prevTheme);
             else document.body.removeAttribute("data-theme");
             document.body.classList.remove("light-print-mode");
+            document.body.classList.toggle("print-include-telemetry", prevIncludeTelemetry);
+          }
+          if (shouldIncludeTelemetry) {
+            setChunkTelemetryExpanded(prevTelemetryExpanded);
           }
           cleanup();
           window.removeEventListener("afterprint", printCleanup);
@@ -2755,16 +3156,8 @@
       }
     }
 
-    if (exportCompactPdfBtn) {
-      exportCompactPdfBtn.addEventListener("click", () => exportPortfolioPdf({ mode: "compact" }));
-    }
-
-    if (exportFullPdfBtn) {
-      exportFullPdfBtn.addEventListener("click", () => exportPortfolioPdf({ mode: "full" }));
-    }
-
     window.addEventListener("afterprint", () => {
-      document.body.classList.remove("print-compact-mode");
+      document.body.classList.remove("print-include-telemetry");
       if (!allExcerptsExpanded) {
         document
           .querySelectorAll("details.evidence-accordion")
