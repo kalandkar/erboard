@@ -1885,6 +1885,285 @@ html.dark .consolidated-banner {
   }
 }
 
+/* Chunk Execution & Token Telemetry Section */
+.chunk-telemetry-section {
+  margin-top: 1.75rem;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-app);
+  border-radius: 0.875rem;
+  padding: 1.25rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.chunk-telemetry-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.chunk-telemetry-title-group {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.chunk-telemetry-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.chunk-telemetry-subtitle {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 0.25rem;
+}
+
+.collapse-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  background-color: var(--bg-card-alt);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-app);
+  flex-shrink: 0;
+}
+
+.collapse-toggle-btn:hover {
+  background-color: var(--bg-card-subtle);
+  color: var(--text-primary);
+  border-color: var(--border-focus);
+}
+
+.collapse-toggle-icon {
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.chunk-telemetry-table-wrapper {
+  margin-top: 1rem;
+  overflow-x: auto;
+  border-top: 1px solid var(--border-app);
+  padding-top: 0.5rem;
+}
+
+.chunk-telemetry-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.75rem;
+}
+
+.chunk-telemetry-table thead th {
+  padding: 0.625rem 0.75rem;
+  border-bottom: 1px solid var(--border-app);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+  font-size: 0.6875rem;
+  white-space: nowrap;
+}
+
+.chunk-telemetry-table tbody tr {
+  border-bottom: 1px solid var(--border-app);
+  transition: background-color 0.15s ease;
+}
+
+.chunk-telemetry-table tbody tr:last-child {
+  border-bottom: none;
+}
+
+.telemetry-row:hover {
+  background-color: rgba(99, 102, 241, 0.04);
+}
+
+html.dark .telemetry-row:hover {
+  background-color: rgba(99, 102, 241, 0.08);
+}
+
+.chunk-telemetry-table td {
+  padding: 0.625rem 0.75rem;
+  vertical-align: middle;
+  color: var(--text-secondary);
+}
+
+.telemetry-col-center {
+  text-align: center;
+}
+
+.telemetry-col-duration {
+  min-width: 165px;
+}
+
+.telemetry-col-num,
+.telemetry-num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.telemetry-num-total {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.telemetry-primary-label {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.telemetry-secondary-label {
+  font-size: 0.6875rem;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  margin-top: 0.1rem;
+  word-break: break-all;
+}
+
+.telemetry-model-status-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.telemetry-model-name {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
+  max-width: 240px;
+  overflow-wrap: anywhere;
+}
+
+.chunk-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.45rem;
+  border-radius: 9999px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+}
+
+.chunk-status-live {
+  background-color: var(--demonstrated-bg);
+  border-color: var(--demonstrated-border);
+  color: var(--demonstrated-text);
+}
+
+.chunk-status-resumed {
+  background-color: var(--potential-bg);
+  border-color: var(--potential-border);
+  color: var(--potential-text);
+}
+
+.telemetry-signals-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 9999px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--bg-card-alt);
+  color: var(--text-primary);
+}
+
+.telemetry-signals-detail {
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  margin-top: 0.15rem;
+  white-space: nowrap;
+}
+
+.duration-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.duration-value {
+  min-width: 3.4rem;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.duration-bar-track {
+  flex: 1 1 auto;
+  height: 0.5rem;
+  max-width: 120px;
+  min-width: 48px;
+  background-color: var(--bg-card-alt);
+  border-radius: 9999px;
+  overflow: hidden;
+}
+
+.duration-bar-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 0.3s ease;
+}
+
+.duration-bar-normal {
+  background: #6366f1;
+}
+
+.duration-bar-outlier {
+  background: linear-gradient(90deg, #f59e0b 0%, #ef4444 100%);
+}
+
+.duration-outlier-pill {
+  font-size: 0.625rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.25rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  background-color: #fee2e2;
+  color: #b91c1c;
+  flex-shrink: 0;
+}
+
+html.dark .duration-outlier-pill {
+  background-color: rgba(153, 27, 27, 0.35);
+  color: #fca5a5;
+}
+
+.chunk-telemetry-table tfoot td {
+  padding: 0.75rem;
+  border-top: 2px solid var(--border-app);
+  font-weight: 700;
+  color: var(--text-primary);
+  background-color: var(--bg-card-subtle);
+}
+
+.telemetry-duration-total {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.telemetry-total-row .telemetry-num-total {
+  color: var(--indigo-primary);
+}
+
 /* Dashboard Footer (UI Only) */
 .dashboard-footer,
 #portfolio-footer {
@@ -3201,7 +3480,9 @@ html:not(.dark) .candidate-footprint-card .badge {
   .export-dropdown,
   .pdf-export-dropdown-wrap,
   .pdf-dropdown-menu,
-  #export-pdf-btn,
+  #export-pdf-menu-btn,
+  #toggle-chunk-telemetry-btn,
+  .collapse-toggle-btn,
   #copy-markdown-btn,
   #copy-md-btn,
   .theme-toggle-btn,
@@ -3602,9 +3883,74 @@ html:not(.dark) .candidate-footprint-card .badge {
     cursor: default !important;
   }
 
-  /* Compact Mode fallback / live compact card view */
-  .print-compact-mode .evidence-accordion,
-  .print-compact-mode details.evidence-accordion,
+  /* Exclude Chunk Execution & Token Telemetry from PDF by default */
+  #chunk-telemetry-section,
+  .chunk-telemetry-section,
+  .execution-telemetry-section {
+    display: none !important;
+  }
+
+  /* Include Chunk Execution & Token Telemetry only when Full Dossier + Execution Telemetry is selected */
+  body.print-include-telemetry #chunk-telemetry-section:not(.hidden):not([hidden]) {
+    display: block !important;
+    visibility: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    padding: 10px 12px !important;
+    margin-top: 12px !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
+
+  body.print-include-telemetry #chunk-telemetry-section:not(.hidden):not([hidden]) #chunk-telemetry-table-wrapper {
+    display: block !important;
+    visibility: visible !important;
+    overflow: visible !important;
+  }
+
+  body.print-include-telemetry .chunk-telemetry-table {
+    width: 100% !important;
+    font-size: 7.5pt !important;
+    border-collapse: collapse !important;
+  }
+
+  body.print-include-telemetry .chunk-telemetry-table thead th,
+  body.print-include-telemetry .chunk-telemetry-table tbody td,
+  body.print-include-telemetry .chunk-telemetry-table tfoot td {
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+    background: #ffffff !important;
+    padding: 4px 6px !important;
+  }
+
+  body.print-include-telemetry .chunk-telemetry-table tfoot td {
+    background: #f8fafc !important;
+  }
+
+  body.print-include-telemetry .duration-bar-track {
+    background: #e2e8f0 !important;
+  }
+
+  body.print-include-telemetry .chunk-status-live {
+    background: #f0fdf4 !important;
+    color: #15803d !important;
+    border-color: #86efac !important;
+  }
+
+  body.print-include-telemetry .chunk-status-resumed {
+    background: #eff6ff !important;
+    color: #1d4ed8 !important;
+    border-color: #93c5fd !important;
+  }
+
+  body.print-include-telemetry .duration-outlier-pill {
+    background: #fef2f2 !important;
+    color: #b91c1c !important;
+  }
+
+  /* Live compact card view */
   .signals-container.compact-card-view details.evidence-accordion,
   .signals-container.compact-card-view .signal-content-grid {
     display: none !important;

@@ -1,5 +1,5 @@
 {
-  "version": "2.0",
+  "version": "2.1",
   "sections": {
     "report_controls": {
       "title": "Historical Runs, Delta Comparison & Quality Gate",
@@ -334,7 +334,7 @@
       "what_it_does": [
         "Switches smoothly between inspecting a single point-in-time report and viewing cumulative portfolio progress across multiple runs.",
         "Copies a complete recruiting summary formatted as clean Markdown.",
-        "Exports the active Hiring Signals view as a clean PDF matching your current Compact/Detailed layout and expanded code excerpts."
+        "Opens the 2-option Export PDF dropdown to export either the Standard Hiring Dossier PDF (Recommended, excluding telemetry) or the Full Dossier + Execution Telemetry PDF (including the Chunk Execution & Token Telemetry table)."
       ],
       "how_to_use_tip": "Use Consolidated Mode during interview debriefs to see which strengths show up consistently across runs and whether earlier portfolio gaps were fixed over time."
     },
@@ -533,6 +533,27 @@
         "1-click Expand / Collapse All Code Excerpts."
       ],
       "how_to_use_tip": "When evaluating multi-contributor or capstone repositories, select the candidate from the Contributor Filter dropdown to isolate their verified contributions and review their candidate footprint banner."
+    },
+    "hiring_chunk_telemetry": {
+      "title": "Chunk Execution & Token Telemetry",
+      "dashboard": "Hiring Signals Dashboard",
+      "what_it_is": "A default-collapsed execution and token-accounting table that records chunk-level runtime metrics in Individual Report mode and per-run summaries in Consolidated (All Reports) mode.",
+      "what_it_represents": [
+        "Individual Report Mode: Shows each repository chunk with its file count, provider/model, Live vs. Resumed checkpoint status, added/raw/deduplicated signal counts, wall-clock duration bar, and actual Input / Output / Total LLM tokens.",
+        "Consolidated (All Reports) Mode: Aggregates historical evaluation runs that carry telemetry data into per-run summary rows covering chunk count, signal count, latency, and token consumption.",
+        "Duration Outlier Threshold: Chunks or runs taking 20.0 seconds or longer are highlighted with a gradient bar and an 'outlier' pill to surface rate-limit backoff or oversized prompt latency.",
+        "Backward Compatibility: Older saved reports without chunk_executions or token totals hide this section automatically with zero errors."
+      ],
+      "formula_or_logic": [
+        "Slow Run Warning (Duration Outlier): Marked with an 'outlier' badge when duration_seconds >= 20.0.",
+        "Totals Row: Reconciles aggregate chunk Input / Output / Total tokens with report.total_usage when present, and displays wall-clock duration."
+      ],
+      "what_it_does": [
+        "Starts collapsed on page load so hiring teams see signals first; click 'Expand' to inspect chunk timing, deduplication, and token usage.",
+        "Excluded by default from 'Standard Hiring Dossier PDF (Recommended)'.",
+        "Automatically expanded and included when you choose 'Full Dossier + Execution Telemetry PDF' from the Export PDF dropdown."
+      ],
+      "how_to_use_tip": "When debugging a slow or resumed --hiring-signals run, expand this table to verify which chunks came from checkpoints (Resumed), how many signals were deduplicated per chunk, and whether actual LLM token usage spiked."
     }
   }
 }

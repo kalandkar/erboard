@@ -782,3 +782,217 @@ def test_hiring_signals_chunk_checkpoint_preserves_per_chunk_provider_and_model(
     chunk2_only = next(f for f in result.findings if "Benchmark Harness" in f.title)
     assert chunk2_only.providers == ["openrouter"]
     assert chunk2_only.models == ["anthropic/claude-3.5-sonnet"]
+
+
+def test_hiring_signals_run_chunked_records_chunk_executions_live_and_resumed(
+    tmp_path: Path,
+) -> None:
+    """run_chunked() records structured per-chunk telemetry for resumed and live chunks."""
+    from erboard.llm.models import LLMUsage
+    from erboard.reporting.html_dashboard import sanitize_project_name
+    from erboard.review.checkpoint import (
+        HiringSignalsCheckpoint,
+        HiringSignalsChunkEntry,
+        save_hiring_signals_checkpoint,
+    )
+
+    repo_dir = tmp_path / "repo_exec"
+    repo_dir.mkdir()
+    chk_dir = tmp_path / "chk_exec"
+
+    for i in range(2):
+        (repo_dir / f"mod_{i}.py").write_text(f"value_{i} = {i}\n", encoding="utf-8")
+
+    state = ReviewState()
+    context = AgentContext(
+        repository_path=str(repo_dir),
+        repository_name=repo_dir.name,
+        files=["mod_0.py", "mod_1.py"],
+        review_state=state,
+    )
+    proj_name = sanitize_project_name(repo_dir.name)
+
+    chk = HiringSignalsCheckpoint(
+        project_name=proj_name,
+        repository_path=str(repo_dir.resolve()),
+        provider="gemini",
+        model="gemini-3.5-flash-lite",
+        total_chunks=2,
+        total_files=2,
+        total_tokens=120,
+        completed_chunks={
+            "1": HiringSignalsChunkEntry(
+                chunk_index=1,
+                provider="gemini",
+                model="gemini-3.5-flash-lite",
+                duration_seconds=3.456,
+                usage={"input_tokens": 500, "output_tokens": 120, "total_tokens": 620},
+                result={
+                    "agent_name": "hiring-signals",
+                    "summary": "Chunk 1 summary",
+                    "findings": [
+                        {
+                            "category": "hiring_signals",
+                            "severity": "info",
+                            "title": "[DEMONSTRATED] Clean Modular Architecture",
+                            "description": "Clean modules in mod_0.",
+                            "impact": "Maintainable.",
+                            "recommendation": "Highlight.",
+                            "confidence": 0.9,
+                            "evidence_ids": ["mod_0.py"],
+                        }
+                    ],
+                },
+            )
+        },
+    )
+    save_hiring_signals_checkpoint(chk, base_dir=chk_dir)
+
+    class LiveChunk2LLM(MockLLMProvider):
+        def generate_structured(self, system_prompt, user_prompt, response_model):
+            return AgentResult(
+                agent_name="hiring-signals",
+                summary="Chunk 2 summary",
+                usage=LLMUsage(input_tokens=700, output_tokens=200, total_tokens=900),
+                findings=[
+                    Finding(
+                        category=FindingCategory.HIRING_SIGNALS,
+                        severity=FindingSeverity.INFO,
+                        title="[DEMONSTRATED] Clean Modular Architecture",
+                        description="Clean modules in mod_1 too.",
+                        impact="Maintainable.",
+                        recommendation="Highlight.",
+                        confidence=0.95,
+                        evidence_ids=["mod_1.py"],
+                    ),
+                    Finding(
+                        category=FindingCategory.HIRING_SIGNALS,
+                        severity=FindingSeverity.LOW,
+                        title="[POTENTIAL] Benchmark Harness",
+                        description="Benchmark hooks in mod_1.",
+                        impact="Good.",
+                        recommendation="Verify.",
+                        confidence=0.8,
+                        evidence_ids=["mod_1.py"],
+                    ),
+                ],
+            )
+
+    agent = HiringSignalAgent(
+        llm=LiveChunk2LLM(),
+        provider="openrouter",
+        model="anthropic/claude-3.5-sonnet",
+    )
+    result = agent.run_chunked(
+        context,
+        max_chunk_tokens=30,
+        resume=True,
+        checkpoint_dir=chk_dir,
+    )
+
+    chunk_execs = result.data["chunk_executions"]
+    assert len(chunk_execs) == 2
+
+    c1, c2 = chunk_execs
+    assert c1["chunk_index"] == 1
+    assert c1["total_chunks"] == 2
+    assert c1["files_count"] >= 1
+    assert c1["estimated_tokens"] > 0
+    assert c1["duration_seconds"] == pytest.approx(3.456)
+    assert c1["input_tokens"] == 500
+    assert c1["output_tokens"] == 120
+    assert c1["total_tokens"] == 620
+    assert c1["raw_signals_count"] == 1
+    assert c1["added_signals_count"] == 1
+    assert c1["deduplicated_signals_count"] == 0
+    assert c1["resumed"] is True
+    assert c1["provider"] == "gemini"
+    assert c1["model"] == "gemini-3.5-flash-lite"
+
+    assert c2["chunk_index"] == 2
+    assert c2["total_chunks"] == 2
+    assert c2["files_count"] >= 1
+    assert c2["estimated_tokens"] > 0
+    assert isinstance(c2["duration_seconds"], float)
+    assert c2["duration_seconds"] >= 0.0
+    assert c2["input_tokens"] == 700
+    assert c2["output_tokens"] == 200
+    assert c2["total_tokens"] == 900
+    assert c2["raw_signals_count"] == 2
+    assert c2["added_signals_count"] == 1
+    assert c2["deduplicated_signals_count"] == 1
+    assert c2["resumed"] is False
+    assert c2["provider"] == "openrouter"
+    assert c2["model"] == "anthropic/claude-3.5-sonnet"
+
+    assert result.usage is not None
+    assert result.usage.input_tokens == 1200
+    assert result.usage.output_tokens == 320
+    assert result.usage.total_tokens == 1520
+
+
+def test_hiring_signals_run_chunked_captures_llm_last_usage_when_result_usage_is_none(
+    tmp_path: Path,
+) -> None:
+    """Regression: live chunk usage exposed via llm.last_usage must not be dropped."""
+    from erboard.llm.models import LLMUsage
+
+    (tmp_path / "app_a.py").write_text("a = 1\n", encoding="utf-8")
+    (tmp_path / "app_b.py").write_text("b = 2\n", encoding="utf-8")
+
+    state = ReviewState()
+    context = AgentContext(
+        repository_path=str(tmp_path),
+        repository_name=tmp_path.name,
+        files=["app_a.py", "app_b.py"],
+        review_state=state,
+    )
+
+    class LastUsageOnlyLLM:
+        def __init__(self) -> None:
+            self.last_usage: LLMUsage | None = None
+            self.calls = 0
+
+        def generate_structured(self, system_prompt, user_prompt, response_model):
+            self.calls += 1
+            self.last_usage = LLMUsage(input_tokens=1200, output_tokens=300, total_tokens=1500)
+            return AgentResult(
+                agent_name="hiring-signals",
+                summary=f"Chunk {self.calls} summary.",
+                usage=None,
+                findings=[
+                    Finding(
+                        category=FindingCategory.HIRING_SIGNALS,
+                        severity=FindingSeverity.INFO,
+                        title=f"[DEMONSTRATED] Distinct Signal {self.calls}",
+                        description=f"Verified detail {self.calls}.",
+                        impact="Strong craft.",
+                        recommendation="Discuss.",
+                        confidence=0.9,
+                        evidence_ids=[f"app_{'a' if self.calls == 1 else 'b'}.py"],
+                    )
+                ],
+            )
+
+    llm = LastUsageOnlyLLM()
+    agent = HiringSignalAgent(llm=llm, provider="gemini", model="gemini-test")
+    result = agent.run_chunked(
+        context,
+        max_chunk_tokens=30,
+        resume=False,
+        checkpoint_dir=tmp_path / "chk",
+    )
+
+    assert llm.calls == 2
+    chunk_execs = result.data["chunk_executions"]
+    assert len(chunk_execs) == 2
+    for ce in chunk_execs:
+        assert ce["input_tokens"] == 1200
+        assert ce["output_tokens"] == 300
+        assert ce["total_tokens"] == 1500
+        assert ce["resumed"] is False
+
+    assert result.usage is not None
+    assert result.usage.input_tokens == 2400
+    assert result.usage.output_tokens == 600
+    assert result.usage.total_tokens == 3000

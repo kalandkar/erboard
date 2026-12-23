@@ -599,6 +599,25 @@ class HiringSignalItem(BaseModel):
         return FindingSeverity.INFO
 
 
+class ChunkExecutionReport(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    chunk_index: int = 1
+    total_chunks: int = 1
+    files_count: int = 0
+    estimated_tokens: int = 0
+    duration_seconds: float = 0.0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+    raw_signals_count: int = 0
+    added_signals_count: int = 0
+    deduplicated_signals_count: int = 0
+    resumed: bool = False
+    provider: str | None = None
+    model: str | None = None
+
+
 class HiringSignalsReport(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -614,6 +633,7 @@ class HiringSignalsReport(BaseModel):
     context_tokens: int | None = None
     total_files_analyzed: int | None = None
     chunks_analyzed: int | None = None
+    chunk_executions: list[ChunkExecutionReport] = Field(default_factory=list)
     signals: list[HiringSignalItem] = Field(default_factory=list)
     demonstrated_count: int = 0
     potential_count: int = 0
@@ -1502,6 +1522,18 @@ class FinalReviewReport(BaseModel):
                 if (ph_agent_res and ph_agent_res.data)
                 else None
             )
+            raw_chunk_execs = (
+                port_data.get("chunk_executions", []) if isinstance(port_data, dict) else []
+            )
+            chunk_executions: list[ChunkExecutionReport] = []
+            if isinstance(raw_chunk_execs, list):
+                for raw_ce in raw_chunk_execs:
+                    if not isinstance(raw_ce, dict):
+                        continue
+                    try:
+                        chunk_executions.append(ChunkExecutionReport.model_validate(raw_ce))
+                    except Exception:
+                        continue
 
             hiring_signals_report = HiringSignalsReport(
                 enabled=True,
@@ -1516,6 +1548,7 @@ class FinalReviewReport(BaseModel):
                 context_tokens=ctx_toks,
                 total_files_analyzed=files_analyzed,
                 chunks_analyzed=chunks_cnt,
+                chunk_executions=chunk_executions,
                 signals=signal_items,
                 demonstrated_count=sum(1 for s in signal_items if s.status == "demonstrated"),
                 potential_count=sum(1 for s in signal_items if s.status == "potential"),
@@ -1585,6 +1618,20 @@ class FinalReviewReport(BaseModel):
             synthesis_usage = state.execution.synthesis_usage
             synthesis_provider = getattr(state.execution, "synthesis_provider", None)
             synthesis_model = getattr(state.execution, "synthesis_model", None)
+        elif total_usage is None and port_result is not None:
+            port_usage = getattr(port_result, "usage", None)
+            if port_usage is not None:
+                total_usage = port_usage
+            elif hiring_signals_report is not None and hiring_signals_report.chunk_executions:
+                sum_in = sum(ce.input_tokens for ce in hiring_signals_report.chunk_executions)
+                sum_out = sum(ce.output_tokens for ce in hiring_signals_report.chunk_executions)
+                sum_tot = sum(ce.total_tokens for ce in hiring_signals_report.chunk_executions)
+                if sum_tot > 0 or sum_in > 0 or sum_out > 0:
+                    total_usage = LLMUsage(
+                        input_tokens=sum_in,
+                        output_tokens=sum_out,
+                        total_tokens=sum_tot or (sum_in + sum_out),
+                    )
 
         stats = ReviewStatistics(
             agents_executed=agents_executed,

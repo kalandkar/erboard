@@ -963,7 +963,7 @@ def test_manifest_contains_ui_version_and_indexes_multiple_reports(
     manifest_data = json.loads(manifest_file.read_text(encoding="utf-8"))
 
     assert manifest_data.get("ui_version") == DASHBOARD_UI_VERSION
-    assert manifest_data["ui_version"] == "2.0"
+    assert manifest_data["ui_version"] == "2.1"
     assert manifest_data["project_name"] == "multi-run-project"
     assert len(manifest_data["reports"]) == 2
     report_files = [r["filename"] for r in manifest_data["reports"]]
@@ -1357,8 +1357,15 @@ def test_persist_hiring_signals_dashboard_contract(
     assert 'data-lens="recruiter"' in html_content
     assert 'data-lens="architect"' in html_content
 
-    # PDF Export Button & 2-Tier Header
-    assert 'id="export-pdf-btn"' in html_content
+    # 2-Option PDF Export Dropdown, Chunk Telemetry & 2-Tier Header
+    assert 'id="export-pdf-menu-btn"' in html_content
+    assert 'id="export-pdf-dropdown"' in html_content
+    assert 'id="export-pdf-standard-btn"' in html_content
+    assert 'id="export-pdf-with-telemetry-btn"' in html_content
+    assert 'id="chunk-telemetry-section"' in html_content
+    assert 'id="chunk-telemetry-table-wrapper"' in html_content
+    assert 'id="toggle-chunk-telemetry-btn"' in html_content
+    assert 'id="export-pdf-btn"' not in html_content
     assert "header-tier-1" in html_content
     assert "header-tier-2" in html_content
     assert 'id="fp-engine"' in html_content
@@ -1375,15 +1382,20 @@ def test_persist_hiring_signals_dashboard_contract(
     assert 'id="toggle-density-btn"' in html_content
     assert 'id="toggle-excerpts-btn"' in html_content
 
-    # JS aggregation, deduplication, and lens logic
+    # JS aggregation, deduplication, telemetry, PDF dropdown, and lens logic
     assert "loadAllReportsForConsolidatedView" in js_content
     assert "synthesizeConsolidatedReport" in js_content
     assert "renderReport" in js_content
+    assert "renderChunkTelemetryTable" in js_content
+    assert "positionExportPdfDropdown" in js_content
     assert "consolidateSignals" in js_content
     assert "areSimilarSignals" in js_content
     assert "formatLensText" in js_content
     assert "setLensFilter" in js_content
-    assert "print-compact-mode" in js_content
+    assert "print-include-telemetry" in js_content
+    assert "pdf-export-menu" not in js_content
+    assert "export-compact-pdf-btn" not in js_content
+    assert "export-full-pdf-btn" not in js_content
     assert "occurrence_count" in js_content
     assert "total_reports_count" in js_content
     assert "Verified in" in js_content
@@ -1399,7 +1411,8 @@ def test_persist_hiring_signals_dashboard_contract(
     assert ".signal-card" in css_content
     assert "@media print" in css_content
     assert "white-space: pre-wrap !important" in css_content
-    assert ".print-compact-mode" in css_content
+    assert "body.print-include-telemetry #chunk-telemetry-section" in css_content
+    assert ".print-compact-mode" not in css_content
 
 
 def test_signal_dimension_classification_guardrails():
@@ -1628,6 +1641,7 @@ def test_all_doc_keys_in_html_dashboards_match_docs_json() -> None:
         "lens_senior_architect",
         "dimension_matrix",
         "hiring_signals_explorer",
+        "hiring_chunk_telemetry",
     }
 
     assert expected_report_keys.issubset(report_keys)
@@ -4142,7 +4156,7 @@ def test_zero_shift_triage_badge_and_mobile_pdf_dropdown_templates() -> None:
     assert "max-width: calc(100vw - 24px);" in mobile_block
 
     # 3. Portfolio dashboard symmetry
-    assert "function positionPdfExportMenu()" in portfolio_js
+    assert "function positionExportPdfDropdown()" in portfolio_js
     assert "max-width: calc(100vw - 24px);" in portfolio_css
 
 
@@ -4216,3 +4230,124 @@ def test_brand_lockup_typography_alignment_and_tabular_numerals_parity() -> None
     # 5. Empty evHeading spacer removed & formatLensText trims narratives
     assert "evHeading" not in main_js
     assert "String(rawText).trim()" in portfolio_js
+
+
+def test_hiring_signals_chunk_executions_and_usage_persistence_and_backcompat(
+    tmp_path: Path,
+) -> None:
+    """Verify ChunkExecutionReport, isolated usage aggregation, persistence, and backcompat."""
+    from erboard.core.agent import AgentResult
+    from erboard.core.findings import Finding, FindingCategory, FindingSeverity
+    from erboard.llm.models import LLMUsage
+    from erboard.reporting import ChunkExecutionReport, HiringSignalsReport
+    from erboard.review.state import ReviewState
+
+    assert DASHBOARD_UI_VERSION == "2.1"
+
+    # 1. Backward compatibility: legacy HiringSignalsReport without chunk_executions
+    legacy = HiringSignalsReport.model_validate(
+        {
+            "enabled": True,
+            "project_types": ["cli"],
+            "executive_summary": "Legacy summary.",
+            "context_tokens": 5000,
+        }
+    )
+    assert legacy.chunk_executions == []
+
+    # 2. Isolated hiring-signals run with usage=None falls back to chunk_executions sum
+    state_sum = ReviewState()
+    state_sum.add_result(
+        AgentResult(
+            agent_name="hiring-signals",
+            summary="Executive Summary: Good craft.",
+            usage=None,
+            findings=[
+                Finding(
+                    category=FindingCategory.HIRING_SIGNALS,
+                    severity=FindingSeverity.INFO,
+                    title="[DEMONSTRATED] Strong Architecture",
+                    description="Clear modules.",
+                    impact="Easy to evolve.",
+                    recommendation="Highlight.",
+                    confidence=0.92,
+                    evidence_ids=["ev-1"],
+                )
+            ],
+            data={
+                "chunks_analyzed": 2,
+                "context_tokens": 4200,
+                "total_files_analyzed": 12,
+                "chunk_duration_seconds": 14.25,
+                "providers": ["gemini"],
+                "models": ["gemini-3.5-flash-lite"],
+                "chunk_executions": [
+                    {
+                        "chunk_index": 1,
+                        "total_chunks": 2,
+                        "files_count": 6,
+                        "estimated_tokens": 2100,
+                        "duration_seconds": 6.0,
+                        "input_tokens": 1100,
+                        "output_tokens": 250,
+                        "total_tokens": 1350,
+                        "raw_signals_count": 1,
+                        "added_signals_count": 1,
+                        "deduplicated_signals_count": 0,
+                        "resumed": True,
+                        "provider": "gemini",
+                        "model": "gemini-3.5-flash-lite",
+                    },
+                    "malformed-entry-skipped",
+                    {
+                        "chunk_index": 2,
+                        "total_chunks": 2,
+                        "files_count": 6,
+                        "estimated_tokens": 2100,
+                        "duration_seconds": 8.25,
+                        "input_tokens": 900,
+                        "output_tokens": 150,
+                        "total_tokens": 1050,
+                        "raw_signals_count": 2,
+                        "added_signals_count": 1,
+                        "deduplicated_signals_count": 1,
+                        "resumed": False,
+                        "provider": "gemini",
+                        "model": "gemini-3.5-flash-lite",
+                    },
+                ],
+            },
+        )
+    )
+
+    report_sum = FinalReviewReport.from_review_state(state_sum)
+    assert report_sum.hiring_signals is not None
+    assert len(report_sum.hiring_signals.chunk_executions) == 2
+    assert isinstance(report_sum.hiring_signals.chunk_executions[0], ChunkExecutionReport)
+    assert report_sum.total_usage == LLMUsage(
+        input_tokens=2000, output_tokens=400, total_tokens=2400
+    )
+    assert report_sum.statistics.prompt_tokens == 2000
+    assert report_sum.statistics.completion_tokens == 400
+    assert report_sum.statistics.total_tokens == 2400
+
+    # 3. Persisted JSON carries chunk_executions, total_usage, statistics, and legacy fields
+    review_cfg = resolve_review_config(repository=tmp_path)
+    _, json_path = persist_hiring_signals_dashboard(
+        report=report_sum,
+        review_config=review_cfg,
+        base_dir=tmp_path / "reports",
+    )
+    assert json_path is not None
+    saved = json.loads(json_path.read_text(encoding="utf-8"))
+    assert len(saved["hiring_signals"]["chunk_executions"]) == 2
+    assert saved["total_usage"] == {
+        "input_tokens": 2000,
+        "output_tokens": 400,
+        "total_tokens": 2400,
+    }
+    assert saved["statistics"]["prompt_tokens"] == 2000
+    assert saved["statistics"]["completion_tokens"] == 400
+    assert saved["statistics"]["total_tokens"] == 2400
+    assert saved["context_tokens"] == 4200
+    assert saved["total_files_analyzed"] == 12

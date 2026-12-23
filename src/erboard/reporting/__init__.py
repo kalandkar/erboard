@@ -24,6 +24,7 @@ from erboard.reporting.html_dashboard import (
 )
 from erboard.reporting.models import (
     AgentExecutionReport,
+    ChunkExecutionReport,
     ContributorAttribution,
     FinalReviewReport,
     HiringSignalItem,
@@ -56,6 +57,7 @@ __all__ = [
     "render_terminal_qr",
     "AgentExecutionReport",
     "ArchetypeProfile",
+    "ChunkExecutionReport",
     "ContributorAttribution",
     "DIVIDER",
     "FinalReviewReport",

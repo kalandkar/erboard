@@ -784,7 +784,8 @@ def test_csp_headers_allow_defects_and_signals_with_zero_console_errors(
         page.locator("#doc-modal-close-btn").click()
 
         with page.expect_download() as sig_dl_info:
-            page.locator("#export-pdf-btn").click()
+            page.locator("#export-pdf-menu-btn").click()
+            page.locator("#export-pdf-standard-btn").click()
         assert sig_dl_info.value.suggested_filename.endswith(".pdf")
 
         signals_csp = page.evaluate("() => window.__cspViolations")
@@ -800,3 +801,262 @@ def test_csp_headers_allow_defects_and_signals_with_zero_console_errors(
         assert console_errors == [], f"Console errors detected: {console_errors}"
     finally:
         server.stop()
+
+
+def test_signals_chunk_telemetry_and_two_option_pdf_export(
+    tmp_path: Path,
+    page: Page,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify /signals default-collapsed chunk telemetry, consolidated view, and 2-option PDF."""
+    from erboard.reporting import server as server_mod
+    from erboard.reporting.html_dashboard import refresh_portfolio_dashboard_ui
+    from tests.support.dashboard import serve_dashboard
+
+    reports_dir = tmp_path / "telemetry-signals"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+
+    captured_html: list[str] = []
+
+    def _fake_pdf(html: str, *args, **kwargs) -> bytes:
+        captured_html.append(html)
+        return b"%PDF-1.4\n%%EOF"
+
+    monkeypatch.setattr(server_mod, "render_html_to_pdf_bytes", _fake_pdf)
+
+    report_v2_name = "telemetry-signals_hiring-signals_report_02012026_120000.json"
+    report_v2 = {
+        "repository": "telemetry-signals",
+        "report_filename": report_v2_name,
+        "generated_at": "2026-01-02T12:00:00Z",
+        "duration_seconds": 28.4,
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "providers": ["gemini"],
+        "models": ["gemini-3.5-flash-lite"],
+        "total_usage": {"input_tokens": 3000, "output_tokens": 750, "total_tokens": 3750},
+        "statistics": {
+            "agents_executed": 1,
+            "prompt_tokens": 3000,
+            "completion_tokens": 750,
+            "total_tokens": 3750,
+        },
+        "hiring_signals": {
+            "enabled": True,
+            "demonstrated_count": 1,
+            "context_tokens": 9000,
+            "total_files_analyzed": 10,
+            "chunks_analyzed": 2,
+            "chunk_executions": [
+                {
+                    "chunk_index": 1,
+                    "total_chunks": 2,
+                    "files_count": 5,
+                    "estimated_tokens": 4500,
+                    "duration_seconds": 5.2,
+                    "input_tokens": 1400,
+                    "output_tokens": 350,
+                    "total_tokens": 1750,
+                    "raw_signals_count": 1,
+                    "added_signals_count": 1,
+                    "deduplicated_signals_count": 0,
+                    "resumed": True,
+                    "provider": "gemini",
+                    "model": "gemini-3.5-flash-lite",
+                },
+                {
+                    "chunk_index": 2,
+                    "total_chunks": 2,
+                    "files_count": 5,
+                    "estimated_tokens": 4500,
+                    "duration_seconds": 23.2,
+                    "input_tokens": 1600,
+                    "output_tokens": 400,
+                    "total_tokens": 2000,
+                    "raw_signals_count": 2,
+                    "added_signals_count": 1,
+                    "deduplicated_signals_count": 1,
+                    "resumed": False,
+                    "provider": "gemini",
+                    "model": "gemini-3.5-flash-lite",
+                },
+            ],
+            "signals": [
+                {
+                    "id": "hiring:1",
+                    "title": "Clean Architecture Boundaries",
+                    "status": "demonstrated",
+                    "signal_dimension": "Architecture",
+                    "summary": "Clear domain separation.",
+                    "confidence": 0.94,
+                }
+            ],
+        },
+        "repository_overview": {"total_files": 10, "languages": ["Python"]},
+    }
+    report_v1_name = "telemetry-signals_hiring-signals_report_01012026_120000.json"
+    report_v1 = {
+        "repository": "telemetry-signals",
+        "report_filename": report_v1_name,
+        "generated_at": "2026-01-01T12:00:00Z",
+        "duration_seconds": 8.0,
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "total_usage": {"input_tokens": 1000, "output_tokens": 250, "total_tokens": 1250},
+        "hiring_signals": {
+            "enabled": True,
+            "demonstrated_count": 1,
+            "context_tokens": 4000,
+            "chunks_analyzed": 1,
+            "signals": [
+                {
+                    "id": "hiring:1",
+                    "title": "Clean Architecture Boundaries",
+                    "status": "demonstrated",
+                    "signal_dimension": "Architecture",
+                    "summary": "Clear domain separation.",
+                    "confidence": 0.9,
+                }
+            ],
+        },
+        "repository_overview": {"total_files": 8, "languages": ["Python"]},
+    }
+    (reports_dir / report_v2_name).write_text(json.dumps(report_v2, indent=2), encoding="utf-8")
+    (reports_dir / report_v1_name).write_text(json.dumps(report_v1, indent=2), encoding="utf-8")
+    refresh_portfolio_dashboard_ui(
+        reports_dir, project_name="telemetry-signals", project_types=["python"]
+    )
+
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    page.on(
+        "console",
+        lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+    )
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+    server = serve_dashboard(reports_dir)
+    try:
+        page.goto(f"{server.url}/signals")
+
+        # 1. With chunk_executions: visible & collapsed by default
+        sec = page.locator("#chunk-telemetry-section")
+        wrapper = page.locator("#chunk-telemetry-table-wrapper")
+        toggle_btn = page.locator("#toggle-chunk-telemetry-btn")
+        expect(sec).to_be_visible()
+        expect(wrapper).to_be_hidden()
+        expect(toggle_btn).to_have_attribute("aria-expanded", "false")
+        expect(page.locator("#fp-tokens")).to_contain_text("3,750 tokens")
+
+        # 2. Expanding shows chunk rows, badges, dedup detail, outlier, and totals footer
+        toggle_btn.click()
+        expect(toggle_btn).to_have_attribute("aria-expanded", "true")
+        expect(wrapper).to_be_visible()
+        body_text = page.locator("#chunk-telemetry-table-body").inner_text()
+        assert "Chunk 1 / 2" in body_text
+        assert "Chunk 2 / 2" in body_text
+        assert "RESUMED" in body_text.upper()
+        assert "LIVE" in body_text.upper()
+        assert "1 dedup" in body_text
+        assert "OUTLIER" in body_text.upper()
+        foot_text = page.locator("#chunk-telemetry-table-foot").inner_text()
+        assert "3,750" in foot_text
+        assert "28.40s" in foot_text
+
+        # 3. Consolidated mode shows per-run rows
+        page.locator("#portfolio-view-mode").select_option("consolidated")
+        expect(page.locator("#chunk-telemetry-table-body")).to_contain_text("1,250")
+        expect(page.locator("#chunk-telemetry-table-body")).to_contain_text("3,750")
+        expect(page.locator("#chunk-telemetry-table-foot")).to_contain_text("5,000")
+
+        # Switch back to Individual and collapse telemetry before PDF checks
+        page.locator("#portfolio-view-mode").select_option("individual")
+        toggle_btn.click()
+        expect(wrapper).to_be_hidden()
+
+        # 4. Standard PDF omits #chunk-telemetry-section
+        with page.expect_download():
+            page.locator("#export-pdf-menu-btn").click()
+            page.locator("#export-pdf-standard-btn").click()
+        assert len(captured_html) == 1
+        assert 'id="chunk-telemetry-section"' not in captured_html[0]
+        assert "print-include-telemetry" not in captured_html[0]
+
+        # 5. Full Dossier + Telemetry PDF includes expanded telemetry even when collapsed on screen
+        with page.expect_download():
+            page.locator("#export-pdf-menu-btn").click()
+            page.locator("#export-pdf-with-telemetry-btn").click()
+        assert len(captured_html) == 2
+        assert 'id="chunk-telemetry-section"' in captured_html[1]
+        assert "print-include-telemetry" in captured_html[1]
+        assert (
+            'id="chunk-telemetry-table-wrapper" class="chunk-telemetry-table-wrapper"'
+            in captured_html[1]
+        )
+
+        # 6. Mobile 375x812 dropdown stays inside viewport
+        page.set_viewport_size({"width": 375, "height": 812})
+        page.locator("#export-pdf-menu-btn").click()
+        dropdown = page.locator("#export-pdf-dropdown")
+        expect(dropdown).to_be_visible()
+        box = dropdown.bounding_box()
+        assert box is not None
+        assert box["x"] >= 0
+        assert box["x"] + box["width"] <= 375
+        page.keyboard.press("Escape")
+        expect(dropdown).to_be_hidden()
+
+        assert page_errors == [], f"Page errors detected: {page_errors}"
+        assert console_errors == [], f"Console errors detected: {console_errors}"
+    finally:
+        server.stop()
+
+    # 7. Older report without chunk_executions hides #chunk-telemetry-section cleanly
+    legacy_dir = tmp_path / "legacy-signals"
+    legacy_dir.mkdir(parents=True, exist_ok=True)
+    legacy_name = "legacy-signals_hiring-signals_report_01012026_120000.json"
+    legacy_report = {
+        "repository": "legacy-signals",
+        "report_filename": legacy_name,
+        "generated_at": "2026-01-01T12:00:00Z",
+        "hiring_signals": {
+            "enabled": True,
+            "demonstrated_count": 1,
+            "context_tokens": 2500,
+            "signals": [
+                {
+                    "id": "hiring:1",
+                    "title": "Legacy Signal",
+                    "status": "demonstrated",
+                    "signal_dimension": "Architecture",
+                    "summary": "Legacy report without chunk telemetry.",
+                    "confidence": 0.9,
+                }
+            ],
+        },
+        "repository_overview": {"total_files": 4, "languages": ["Python"]},
+    }
+    (legacy_dir / legacy_name).write_text(json.dumps(legacy_report, indent=2), encoding="utf-8")
+    refresh_portfolio_dashboard_ui(
+        legacy_dir, project_name="legacy-signals", project_types=["python"]
+    )
+
+    legacy_errors: list[str] = []
+    legacy_console: list[str] = []
+    page.on(
+        "console",
+        lambda msg: legacy_console.append(msg.text) if msg.type == "error" else None,
+    )
+    page.on("pageerror", lambda err: legacy_errors.append(str(err)))
+
+    legacy_server = serve_dashboard(legacy_dir)
+    try:
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.goto(f"{legacy_server.url}/signals")
+        expect(page.locator("#project-name")).to_be_visible()
+        expect(page.locator("#chunk-telemetry-section")).to_be_hidden()
+        expect(page.locator("#fp-tokens")).to_contain_text("2,500 tokens")
+        assert legacy_errors == []
+        assert legacy_console == []
+    finally:
+        legacy_server.stop()

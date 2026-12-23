@@ -564,6 +564,7 @@ class HiringSignalAgent(Agent):
         live_duration_seconds = 0.0
         chunk_providers: list[str] = []
         chunk_models: list[str] = []
+        chunk_executions: list[dict[str, Any]] = []
 
         total_chunks = len(dump.chunks)
         hs_chk_path = get_hiring_signals_checkpoint_path(proj_name, base_dir=checkpoint_dir)
@@ -740,6 +741,8 @@ class HiringSignalAgent(Agent):
                         chunk_model = active_model
 
                         chunk_usage = resolve_llm_usage(chunk_result, self.llm)
+                        if chunk_usage is not None:
+                            chunk_result.usage = chunk_usage
 
                         # Record request usage in adaptive rate pacer
                         actual_input_tokens = (
@@ -799,10 +802,11 @@ class HiringSignalAgent(Agent):
                         chunk_models.append(chunk_model)
 
                     # Accumulate chunk outputs
-                    if getattr(chunk_result, "usage", None):
-                        u = chunk_result.usage
+                    if chunk_usage is not None:
                         total_usage = (
-                            (total_usage + u) if total_usage is not None else u.model_copy()
+                            (total_usage + chunk_usage)
+                            if total_usage is not None
+                            else chunk_usage.model_copy()
                         )
 
                     if chunk_result.summary:
@@ -926,6 +930,31 @@ class HiringSignalAgent(Agent):
                             )
                             previous_signal_summaries.append(f"[{status_label}] {clean_title}")
 
+                    chunk_executions.append(
+                        {
+                            "chunk_index": chunk_idx,
+                            "total_chunks": total_chunks,
+                            "files_count": len(chunk.file_paths),
+                            "estimated_tokens": chunk.estimated_tokens,
+                            "duration_seconds": round(float(chunk_duration), 3),
+                            "input_tokens": int(chunk_usage.input_tokens or 0)
+                            if chunk_usage
+                            else 0,
+                            "output_tokens": int(chunk_usage.output_tokens or 0)
+                            if chunk_usage
+                            else 0,
+                            "total_tokens": int(chunk_usage.total_tokens or 0)
+                            if chunk_usage
+                            else 0,
+                            "raw_signals_count": len(chunk_result.findings),
+                            "added_signals_count": chunk_added_count,
+                            "deduplicated_signals_count": chunk_dedup_count,
+                            "resumed": was_resumed,
+                            "provider": chunk_provider or active_provider,
+                            "model": chunk_model or active_model,
+                        }
+                    )
+
                     log_event(
                         _logger,
                         logging.INFO,
@@ -988,6 +1017,7 @@ class HiringSignalAgent(Agent):
                 "models": chunk_models,
                 "restored_duration_seconds": restored_duration_seconds,
                 "chunk_duration_seconds": restored_duration_seconds + live_duration_seconds,
+                "chunk_executions": chunk_executions,
             },
         )
 
